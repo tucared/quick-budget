@@ -32,7 +32,8 @@ up)
     localhost/pi-proxy >/dev/null
 
   # The server and the agents' tools: internal network only, egress through the spike proxy.
-  podman run -d --name roam-spike \
+  # --init: pi-roam's CLI rejects a server whose pid is 1 (isPid in src/local-socket.ts), so it can't be PID 1.
+  podman run -d --name roam-spike --init \
     --network "$net:ip=10.89.8.3" \
     --memory=2g --memory-swap=2g --pids-limit=1024 \
     --cap-drop=ALL --security-opt=no-new-privileges \
