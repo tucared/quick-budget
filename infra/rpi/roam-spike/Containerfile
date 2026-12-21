@@ -1,0 +1,26 @@
+# Throwaway spike: Pi Roam's whole server inside one hardened container ("This device" = the container).
+# Same base image as Containerfile.proxy.
+FROM docker.io/library/debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+# socat: Roam listens on 127.0.0.1 only (hard-coded), so start.sh exposes it on the container's own address.
+# git, tar: Roam's plugin sources need them. libcap2-bin: capsh for the isolation check.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bash ca-certificates curl git libcap2-bin procps socat tar \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 -s /bin/bash roam && mkdir /data && chown roam:roam /data
+
+USER roam
+WORKDIR /home/roam
+
+# Spike only, NOT pinned: whatever dl.earendil.com's channel holds today (the installer checks each piece's sha256
+# against the channel manifest). A real setup would pin a build. Installs Node, pi-env and Pi Roam under ~/.local.
+RUN curl -fsSL https://pi.dev/roam/install.sh -o /tmp/install.sh \
+  && sh /tmp/install.sh \
+  && rm /tmp/install.sh \
+  && (command -v pi-roam || ls -la ~/.local/bin ~/.local/share/pi/install 2>/dev/null || true)
+
+ENV PATH=/home/roam/.local/bin:/home/roam/.local/share/pi/install/bin:$PATH
+
+COPY --chown=roam:roam start.sh /home/roam/start.sh
+ENTRYPOINT ["/home/roam/start.sh"]
