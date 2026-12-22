@@ -94,3 +94,33 @@ git -C ~/sandbox-src worktree remove ~/roam-spike-src
 ```
 
 Then delete the spike OpenRouter key.
+
+## Results (2026-12-21, Pi Roam 1.10.0, Raspberry Pi arm64, 8 GB)
+
+All seven checks passed.
+
+| # | Result |
+|---|---|
+| 1 | Loads on the phone over `https://<machine>.<tailnet>.ts.net:8443`, home-screen icon works |
+| 2 | Run kept going with the phone locked; page and session list caught up on reopen |
+| 3 | Agent's `hostname` is the container ID, `uid=1000(roam)`, empty capability sets, `no-new-privs` |
+| 4 | Model calls and pi.dev's catalog go through the spike proxy (`NODE_USE_ENV_PROXY=1` works); `example.com` refused |
+| 5 | No key-like env vars (the OpenRouter key lives in Roam's vault on the volume) |
+| 6 | `roam-spike` about 290 MB, front and proxy about 1 MB each; host had 7 GB available |
+| 7 | No refusals of hosts Roam needs |
+
+What it took, beyond the steps above:
+
+- **PID 1:** `pi-roam`'s CLI rejects a server whose pid is 1 (`isPid` in `apps/roam/src/local-socket.ts`), so
+  `link` failed until the container ran with `--init`. Worth an upstream issue: running the server as a container's
+  PID 1 is a normal setup.
+- **Port 443 is Pi-hole's** on this rpi (`pihole-FTL` listens on `0.0.0.0:443`), so `tailscale serve` uses
+  `--https=8443`, and the Public address entry is the `ts.net` name with `:8443`.
+- **Tailnet policy:** `tag:rpi` only allowed SSH and mosh; the spike needed `tcp:8443` added to that rule (tailscaled
+  logged `Drop: … no rules matched`). Remove it when the spike is over.
+- **Phone:** the browser reaches the tailnet only through the Tailscale app, not Termux's userspace `tailscaled`. For
+  the first sign-in, the owner link from `./roam-spike.sh link` works on the `ts.net` address too (same path and `#…`).
+  Use a browser that keeps cookies (DuckDuckGo clears them on close).
+- **Logs:** repeated `host: {"kind":"link_closed","reason":"heartbeat","role":"child"}` lines; nothing visibly broke.
+
+Not tested here: keys outside the box, a machine per profile (phase 2), long-term stability, upgrades.
