@@ -1,0 +1,16 @@
+[Unit]
+Description=Pi Roam and the quick-budget machine
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=%h/sandbox-src/infra/rpi/roam start
+ExecStop=%h/sandbox-src/infra/rpi/roam stop
+TimeoutStartSec=20min
+TimeoutStopSec=2min
+# At boot the network can come up after this unit.
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

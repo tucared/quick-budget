@@ -1,0 +1,346 @@
+#!/usr/bin/env bash
+# Pi Roam on the rpi, with one machine: quick-budget. Run `roam` for a menu, `roam help` for the list.
+# Runs on the host from ~/sandbox-src, a clone of main that no agent can write to. Design: README.md.
+set -euo pipefail
+self="$(readlink -f "$0")"
+here="$(dirname "$self")"
+envfile="${XDG_CONFIG_HOME:-$HOME/.config}/roam/.env"
+port=8443
+data_volume=roam-spike-data # from the trial; renaming it would mean copying every conversation
+
+roam_net=roam-internal            # 10.89.8.0/24: proxy .2, Roam .3, front .4
+machine_net=quick-budget-internal # 10.89.9.0/24: proxy .2, quick-budget .3, Roam .4
+# In stop order: Roam first, so it closes its connections and stores.
+containers=(roam-front roam quick-budget quick-budget-proxy roam-proxy)
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+confirm() { local answer; read -rp "$1 [y/N] " answer || return 1; [[ $answer == [yY]* ]]; }
+pause() { local _; read -rp "Press Enter when done. " _ || exit 1; }
+running() { [[ $(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null) == true ]]; }
+state_of() { if running "$1"; then echo running; else echo stopped; fi; }
+# Runs a command on the machine the way Roam does: over SSH, from the Roam container.
+on_machine() {
+  podman exec roam ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR \
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/roam-check-known-hosts quick-budget "$1"
+}
+# This Pi's Tailscale name, never written in the repo (it is public).
+tailscale_name() { tailscale status --json 2>/dev/null | sed -n '/"Self"/,$ s/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1; }
+
+build() {
+  # Roam's version changes only with `roam upgrade`.
+  podman image exists localhost/roam-base || podman build -t localhost/roam-base -f "$here/Containerfile.roam-base" "$here"
+  podman build -t localhost/roam -f "$here/Containerfile.roam" "$here"
+  podman build -t localhost/quick-budget -f "$here/Containerfile.quick-budget" "$here"
+  podman build -t localhost/roam-proxy -f "$here/Containerfile.proxy" "$here"
+}
+
+run_proxy() { # name, network, allowlist
+  podman run -d --name "$1" \
+    --network "$2" --network roam-egress \
+    --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    -v "$here/$3:/etc/tinyproxy/allowlist:ro" \
+    localhost/roam-proxy >/dev/null
+}
+
+start() {
+  local name up=yes
+  for name in "${containers[@]}"; do running "$name" || up=no; done
+  if [[ $up == yes ]]; then
+    say "Already running. To start again: roam restart"
+    return
+  fi
+  for name in roam quick-budget roam-proxy; do podman image exists "localhost/$name" || { build; break; }; done
+  podman network exists "$roam_net" || podman network create --internal --subnet 10.89.8.0/24 "$roam_net" >/dev/null
+  podman network exists "$machine_net" || podman network create --internal --subnet 10.89.9.0/24 "$machine_net" >/dev/null
+  podman network exists roam-egress || podman network create roam-egress >/dev/null
+  stop quiet
+
+  local proxy=http://10.89.8.2:8888 key='' try
+  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" allowlist.roam.txt
+  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" allowlist.quick-budget.txt
+
+  # --init: pi-roam's CLI rejects a server whose pid is 1.
+  podman run -d --name roam --init \
+    --network "$roam_net:ip=10.89.8.3" --network "$machine_net:ip=10.89.9.4" \
+    --memory=2g --memory-swap=2g --pids-limit=1024 \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --log-opt max-size=10mb \
+    -e HTTPS_PROXY=$proxy -e HTTP_PROXY=$proxy -e https_proxy=$proxy -e http_proxy=$proxy \
+    -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 -e NODE_USE_ENV_PROXY=1 \
+    -v "$data_volume:/data" \
+    localhost/roam >/dev/null
+
+  for ((try = 0; try < 30; try++)); do
+    key=$(podman exec roam cat /data/machine-ssh/id_ed25519.pub 2>/dev/null) && [[ -n $key ]] && break
+    sleep 1
+  done
+  [[ -n $key ]] || die "the Roam container did not start; see: roam logs"
+
+  proxy=http://10.89.9.2:8888
+  # Passed by name, so it is not in the process list.
+  GH_TOKEN=$([[ ! -f $envfile ]] || { . "$envfile"; printf %s "${GH_TOKEN:-}"; })
+  export GH_TOKEN
+  [[ -n $GH_TOKEN ]] || say "Warning: no GH_TOKEN in $envfile: agents can't push or open PRs."
+  podman run -d --name quick-budget --init \
+    --network "$machine_net:ip=10.89.9.3" \
+    --memory=3g --memory-swap=3g --pids-limit=2048 \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --log-opt max-size=10mb \
+    -e HTTPS_PROXY=$proxy -e HTTP_PROXY=$proxy -e https_proxy=$proxy -e http_proxy=$proxy \
+    -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 -e NODE_USE_ENV_PROXY=1 \
+    -e GH_TOKEN -e ROAM_PUBLIC_KEY="$key" \
+    -v quick-budget-home:/home/node \
+    -v "$here/machine-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
+    localhost/quick-budget >/dev/null
+  unset GH_TOKEN
+
+  # The front door: only a forwarder, on the host's own 127.0.0.1.
+  podman run -d --name roam-front \
+    --network roam-egress --network "$roam_net:ip=10.89.8.4" \
+    -p 127.0.0.1:8787:8787 \
+    --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint socat \
+    localhost/roam TCP-LISTEN:8787,fork,reuseaddr TCP:10.89.8.3:8788 >/dev/null
+
+  say "Started. Waiting for quick-budget (the first start clones the repo)..."
+  for ((try = 0; try < 60; try++)); do
+    if on_machine true 2>/dev/null; then say "Ready."; return; fi
+    sleep 2
+  done
+  die "quick-budget does not answer; see: roam logs"
+}
+
+stop() {
+  local name
+  for name in "${containers[@]}"; do
+    podman container exists "$name" || continue
+    podman stop -t 20 "$name" >/dev/null 2>&1 || true
+    podman rm -f "$name" >/dev/null
+  done
+  [[ ${1:-} == quiet ]] || say "Stopped. Conversations and files are kept."
+}
+
+link() {
+  running roam || die "Roam is stopped; run: roam start"
+  local name url
+  name=$(tailscale_name)
+  [[ -n $name ]] || die "Tailscale gave no name for this Pi; is it connected?"
+  url=$(podman exec roam pi-roam --dir /data/pi | grep -oE 'https?://[^[:space:]]+/sign-in/owner/#[^[:space:]]+' | head -n 1) ||
+    die "Roam gave no sign-in link; wait a minute, then try again"
+  say "Open this in the browser you use for Roam. It works once, for 10 minutes."
+  say "Don't share it: it signs in as the owner."
+  say ""
+  say "https://$name:$port/${url#*://*/}"
+}
+
+status() {
+  local name
+  for name in "${containers[@]}"; do printf '%-20s %s\n' "$name" "$(state_of "$name")"; done
+  say ""
+  podman stats --no-stream --format '{{.Name}}  {{.MemUsage}}' 2>/dev/null || true
+  say ""
+  free -h | sed -n 1,2p
+  df -h / | tail -n 1 | awk '{print "SD card: " $4 " free of " $2}'
+  tailscale serve status 2>/dev/null | grep -q ":$port" || say "Tailscale does not publish Roam. Run: sudo tailscale serve --bg --https=$port 8787"
+}
+
+failures=0
+result() { # what, 0 when it passed
+  if [[ $2 == 0 ]]; then say "  ok    $1"; else say "  FAIL  $1"; failures=$((failures + 1)); fi
+}
+passes() { local what=$1 code=0; shift; "$@" >/dev/null 2>&1 || code=1; result "$what" "$code"; }
+# A refused connection must not look the same as a broken check: the caller tests that SSH works first.
+refused() { local what=$1 code=1; shift; "$@" >/dev/null 2>&1 || code=0; result "$what" "$code"; }
+
+check() {
+  failures=0
+  running roam && running quick-budget || die "not running; run: roam start"
+  on_machine true || die "Roam can't reach quick-budget over SSH; see: roam logs"
+  say "Works:"
+  passes "Roam reaches quick-budget over SSH" on_machine true
+  passes "the repo is there" on_machine 'git -C ~/quick-budget rev-parse HEAD'
+  passes "GitHub accepts the token" on_machine 'gh api repos/tucared/quick-budget'
+  passes "npm registry" on_machine 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
+  say "Blocked:"
+  refused "quick-budget to Roam (machine network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
+  refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
+  refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
+  refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
+  passes "no container privileges" on_machine 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
+  passes "no OpenRouter or Supabase key in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
+  say ""
+  if ((failures == 0)); then
+    say "All good. By hand, in a Quick Budget session: ask the agent to work on This device. It must be refused."
+  else
+    say "$failures failed. See: roam logs"
+    return 1
+  fi
+}
+
+logs() {
+  local name
+  for name in roam quick-budget; do
+    say "== $name"
+    podman logs --tail "${1:-40}" "$name" 2>&1 || true
+  done
+  say "== refused websites"
+  for name in roam-proxy quick-budget-proxy; do
+    podman logs --tail 200 "$name" 2>&1 | grep -iE 'filtered|refused' | tail -n 10 || true
+  done
+}
+
+update() {
+  [[ $(git -C "$here" branch --show-current) == main ]] || die "$here is not on main; run: git -C $here checkout main"
+  git -C "$here" fetch --quiet origin main
+  if git -C "$here" diff --quiet HEAD...FETCH_HEAD -- .; then
+    git -C "$here" merge --quiet --ff-only FETCH_HEAD
+    say "Already the latest version."
+    return
+  fi
+  say "New changes:"
+  git -C "$here" log --oneline HEAD..FETCH_HEAD -- .
+  confirm "Install them? Roam restarts, so running work stops." || return 0
+  git -C "$here" merge --quiet --ff-only FETCH_HEAD
+  systemctl --user daemon-reload || true
+  exec "$self" rebuild
+}
+
+# Roam changes its data when it upgrades, and there is no backup: an older Roam may not read it again.
+upgrade() {
+  say "This installs the newest Pi Roam. You can't go back, and there is no backup of your conversations."
+  confirm "Continue? Roam restarts, so running work stops." || return 0
+  podman build --no-cache -t localhost/roam-base -f "$here/Containerfile.roam-base" "$here"
+  rebuild
+}
+
+rebuild() { build; stop quiet; start; }
+
+setup() {
+  say "First-time setup. It is safe to run it again."
+  say ""
+  say "Step 1 of 6: build and start"
+  if [[ ! -f $envfile ]]; then
+    local token
+    say "Paste the GitHub token for the agents (HOST.md, section 5). It stays hidden."
+    read -rsp "GH_TOKEN: " token || exit 1
+    say ""
+    mkdir -p "$(dirname "$envfile")"
+    (umask 077; printf 'GH_TOKEN=%s\n' "$token" > "$envfile")
+  fi
+  mkdir -p "$HOME/.local/bin"
+  ln -sfn "$self" "$HOME/.local/bin/roam"
+  [[ :$PATH: == *":$HOME/.local/bin:"* ]] || say "The word 'roam' works after you log in again."
+  start
+  # Starts everything after a reboot (needs lingering, HOST.md section 1).
+  systemctl --user enable "$here/roam.service"
+  say ""
+  say "Step 2 of 6: publish Roam to your phone"
+  if tailscale serve status 2>/dev/null | grep -q ":$port"; then
+    say "Already done."
+  else
+    say "In another terminal, run:  sudo tailscale serve --bg --https=$port 8787"
+    pause
+  fi
+  say ""
+  say "Step 3 of 6: sign in on the phone"
+  say "  A new, empty Roam refuses the Tailscale address at first: do HOST.md section 6 before this step."
+  if confirm "Do you need a sign-in link?"; then link; pause; fi
+  say ""
+  say "Step 4 of 6: add the machine, on the Roam page"
+  say "  Open Global's Settings (the gear). Under Machines, add a new SSH host:"
+  say "    Host:              quick-budget   (Port becomes 2222 and User becomes node)"
+  say "    How Pi signs in:   This machine's SSH setup   (leave Identity file empty)"
+  say "  Tap Test connection. Compare the fingerprint with this one, then tap Trust this key:"
+  podman exec quick-budget ssh-keygen -lf /home/node/.ssh-server/host_key.pub | awk '{print "    " $2}'
+  say "  Name it quick-budget and make it."
+  pause
+  say ""
+  say "Step 5 of 6: add the project, on the Roam page"
+  say "  New project:"
+  say "    Name:      Quick Budget"
+  say "    Machine:   quick-budget"
+  say "    Folder:    /home/node/quick-budget"
+  say "  Then, in the Quick Budget project's Settings, find This device, open its menu, and tap Disable here."
+  say "  Always start sessions inside this project. Elsewhere, agents can still use This device, next to your key."
+  pause
+  say ""
+  say "Step 6 of 6: the model key, on the Roam page"
+  say "  In Global's Settings, open the OpenRouter provider and enter its API key. Do this only after step 5."
+  pause
+  say ""
+  check
+}
+
+delete_everything() {
+  say "This deletes all Roam conversations, settings and keys, and all quick-budget files that were not pushed."
+  local answer
+  read -rp "Type DELETE to continue: " answer || return 1
+  [[ $answer == DELETE ]] || { say "Nothing deleted."; return; }
+  systemctl --user disable roam.service || true
+  stop quiet
+  podman volume rm -f "$data_volume" quick-budget-home
+  podman network rm -f "$roam_net" "$machine_net" roam-egress || true
+  podman rmi -f localhost/roam localhost/quick-budget localhost/roam-proxy localhost/roam-base || true
+  rm -f "$HOME/.local/bin/roam"
+  say "Deleted. Also run: sudo tailscale serve --https=$port off"
+  say "And remove tcp:$port from the tailnet policy."
+}
+
+help() {
+  cat <<'TEXT'
+roam            the menu
+roam start      start everything
+roam stop       stop everything (keeps conversations and files)
+roam link       sign in a new browser
+roam status     what runs, memory, disk
+roam check      test that everything works and stays blocked
+roam logs       what went wrong?
+roam update     get our latest setup from main
+roam upgrade    install the newest Pi Roam
+roam setup      first-time steps, one by one
+
+Less often:
+roam restart    stop, then start
+roam rebuild    build the containers again
+roam shell      a shell in quick-budget
+roam delete-everything
+TEXT
+}
+
+menu() {
+  local choice
+  say ""
+  say "Roam: $(state_of roam)     quick-budget: $(state_of quick-budget)"
+  cat <<'TEXT'
+
+  1  start     start everything
+  2  stop      stop everything
+  3  link      sign in a new browser
+  4  status    what runs, memory, disk
+  5  check     test that everything works
+  6  logs      what went wrong?
+  7  update    get our latest setup from main
+  8  upgrade   install the newest Pi Roam
+  9  setup     first-time steps, one by one
+
+TEXT
+  read -rp "Choose a number, or q to quit: " choice || exit 0
+  case $choice in
+  1) start ;; 2) stop ;; 3) link ;; 4) status ;; 5) check ;; 6) logs ;; 7) update ;; 8) upgrade ;; 9) setup ;;
+  q | '') ;;
+  *) die "no such choice: $choice" ;;
+  esac
+}
+
+command=${1:-menu}
+case $command in
+menu | start | link | status | check | update | upgrade | rebuild | setup | help) "$command" ;;
+stop) stop ;;
+restart) stop quiet; start ;;
+logs) logs "${2:-40}" ;;
+shell) podman exec -it quick-budget bash ;;
+delete-everything) delete_everything ;;
+-h | --help) help ;;
+*) say "Unknown command: $command"; say ""; help; exit 1 ;;
+esac

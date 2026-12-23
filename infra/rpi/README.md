@@ -1,57 +1,70 @@
-# pi sandbox on the Raspberry Pi
+# Pi Roam on the Raspberry Pi
 
-Runs the [pi](https://pi.dev) coding agent on this repo inside a rootless podman container. Setting up the host from scratch: [HOST.md](./HOST.md). What's next: [ROADMAP.md](./ROADMAP.md). The container sits on an internal-only network; its only way out is a tinyproxy that allows the hosts in `allowlist.txt` plus the Dev Supabase host.
+[Pi Roam](https://pi.dev/roam) is a web page for the [pi](https://pi.dev) coding agent. It runs here in rootless podman containers and is used from the phone over Tailscale. Setting up the host from scratch: [HOST.md](./HOST.md). What's next: [ROADMAP.md](./ROADMAP.md).
+
+## Commands
+
+On the rpi (`tailscale ssh max@rpi`), type `roam` for a menu.
+
+| Command | What it does |
+|---|---|
+| `roam start` / `roam stop` | Start or stop everything. Conversations and files are kept |
+| `roam link` | A sign-in link for a new browser, ready to open |
+| `roam status` | What runs, memory, disk |
+| `roam check` | Test that everything works, and that what must be blocked is blocked |
+| `roam logs` | What went wrong, refused websites included |
+| `roam update` | Show new changes to this folder on `main`, then install them. Roam keeps its version |
+| `roam upgrade` | Install the newest Pi Roam. No way back, and there is no backup |
+| `roam setup` | The first-time steps, one by one |
+| `roam restart`, `rebuild`, `shell` | Less often needed |
+| `roam delete-everything` | Deletes conversations and unpushed files, after you type `DELETE` |
+
+`roam.service` starts everything after a reboot.
+
+## Shape
 
 ```
-tmux "pi" ── run.sh ── pi container (pi-internal, no route out)
-                          │ HTTPS_PROXY
-                          ▼
-                       pi-proxy (pi-internal + pi-egress) ── allowlisted hosts
+phone ─► tailscale serve :8443 ─► host 127.0.0.1:8787 ─► roam-front ─► roam (page, agents, vault) ─► roam-proxy ─► openrouter.ai, pi.dev
+                                                                        │ SSH
+                                                                        ▼
+                                                                   quick-budget (read, write, edit, bash) ─► quick-budget-proxy ─► GitHub, npm
 ```
 
-| Host path | Purpose | Visible to pi |
+| | `roam` | `quick-budget` |
 |---|---|---|
-| `~/sandbox-src/infra/rpi/` | these files, run from a host-only clone that tracks `main` | no |
-| `~/.config/pi-sandbox/.env` | secrets (API keys, tokens) | no |
-| `~/.local/share/pi-sandbox/agent` | pi settings, sessions, global `AGENTS.md`, `extensions/` (re-copied on each launch; `extensions/` is replaced wholesale) | yes |
-| `~/.local/share/pi-sandbox/npm` | npm cache | yes |
-| `~/github/tucared/quick-budget` | pi's clone of the repo | yes |
+| In Roam's words | the server, "This device" | an SSH host, the agents' machine |
+| Keys | OpenRouter key, in Roam's vault | `GH_TOKEN`, readable by agents |
+| Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, the SSH host key |
+| Reaches | `allowlist.roam.txt`, `quick-budget` | `allowlist.quick-budget.txt` |
 
-The host never runs scripts from pi's clone: pi can write to it, so it could rewrite `run.sh` or the allowlist. `~/sandbox-src` is a separate clone (not a worktree — that would share pi's `.git`) that only ever pulls reviewed `main`.
+Both have no route out except their proxy, no capabilities, and a memory limit. The host never runs scripts an agent can write: these files run from `~/sandbox-src`, a host-only clone of `main`.
 
-## Deploy changes
+## Why this shape
 
-After the change is merged to `main`:
-
-```bash
-ssh rpi 'git -C ~/sandbox-src pull --ff-only'
-ssh rpi sandbox-src/infra/rpi/build.sh       # only if a Containerfile changed
-```
-
-Then relaunch pi (`run.sh` below). Reinstall `pi-tmux.service` if it changed (HOST.md §5).
-
-To try a PR before merging: `git -C ~/sandbox-src fetch origin <branch> && git -C ~/sandbox-src checkout FETCH_HEAD`, then `pi-run`; go back with `git -C ~/sandbox-src checkout main`. Only do this for PRs you've read — it runs on the host.
+- **Agents work outside Roam's container.** Whoever runs commands as Roam's user can read the vault key, and so the OpenRouter key. On `quick-budget` there is only `GH_TOKEN`.
+- **SSH, not podman.** Access to podman is access to the host user's files. Roam only sees a machine it can reach over SSH.
+- **Roam can't be reached from `quick-budget`.** Its forwarder listens on the front network only.
+- **`--init`:** Roam's command line refuses a server whose pid is 1.
+- **Port 8443:** Pi-hole has 443.
 
 ## Use
 
-- `cmux ssh-tmux rpi` (desktop) or `mosh rpi -- tmux attach -t pi` (phone)
-- Window 1 runs pi; when it exits you get a host shell — `pi-run` relaunches (aliases from HOST.md §5)
-- Shell in the running container: `podman exec -it pi bash`; standalone shell: `pi-run shell`
-- After merging an `infra/rpi` change: `pi-deploy && pi-run` (pulls `~/sandbox-src`, rebuilds, relaunches)
-- Proxy log (denied hosts show up here): `podman logs -f pi-proxy | grep -i filtered`. `pi.dev` (pi's own startup check) is denied on purpose.
+- Start sessions inside the **Quick Budget** project. All its sessions share one folder, `~/quick-budget`: let one at a time change files, and ask the agent for a fresh `origin/main` when you want one.
+- [machine-instructions.md](./machine-instructions.md) is mounted read-only as the machine's `~/.config/pi/AGENTS.md`. Only sessions on this machine read it.
+- Use a browser that keeps its data. Roam's sign-in lives there, and clearing it means a new `roam link`.
 
-## Dogfooding
+## Known limits
 
-The image ships Debian's Chromium (Chrome for Testing has no Linux ARM build); `AGENT_BROWSER_EXECUTABLE_PATH` and `AGENT_BROWSER_PROXY` point agent-browser at it and the proxy, and `chromium-policy.json` turns off its Google background services. `run.sh` writes a Dev `.env.local` into the workspace on first launch. pi starts `next dev` itself; dev server + browser use about 1.5 GB of the 5 GB cap.
-
-## Supabase MCP
-
-`run.sh` writes `~/.pi/agent/mcp.json` pointing at `mcp.supabase.com` for the Dev project (`database,docs` tools), authenticated by `SUPABASE_DEV_MCP_TOKEN`: a personal access token scoped to Dev only, Database read-write, no Migrations, so `apply_migration` fails and Prod is unreachable. Check with `pi mcp list`.
-
-## Storage
-
-Rootless podman must use `overlay` via `fuse-overlayfs` (HOST.md §1.6). The `vfs` fallback copies every layer in full — tens of GB on the SD card and builds that stall the whole host, Pi-hole included. `build.sh` ends with a throwaway `--userns=keep-id` run so any first-run ownership remapping happens at build time, not when `run.sh` starts.
+- **"This device" is blocked per project.** "Disable here" in the Quick Budget project stops its agents from using it. A session started outside the project can still use it, next to the vault key.
+- Agents can read and misuse `GH_TOKEN`, and the hosts they reach can receive data.
+- No Supabase access and no browser on `quick-budget`: check UI changes on the PR's preview or from another machine.
+- There is no backup. A dead SD card loses the conversations and any unpushed work. A copy of `roam-spike-data` would hold the vault key: treat it as a secret.
+- Roam itself is not pinned (`Containerfile.roam-base`). Its image is built once and kept. If it is deleted, the next build takes the newest Roam.
 
 ## Pins
 
-Every input is pinned in the Containerfiles: base images by digest, pi by version (`--before` caps its transitive deps), jj and gh by sha256. Only bump to releases at least 7 days old.
+Everything else is pinned in the Containerfiles: base images by digest, gh by sha256. Only bump to releases at least 7 days old.
+
+## Storage
+
+Rootless podman must use `overlay` via `fuse-overlayfs` (HOST.md §1.6). The `vfs` fallback copies every layer in full: tens of GB on the SD card, and builds that stall the whole host, Pi-hole included.
