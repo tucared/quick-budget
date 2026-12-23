@@ -289,6 +289,7 @@ check() {
   passes "Chromium starts" on_machine quick-budget 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
   passes "Supabase Dev answers" on_machine quick-budget 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
   passes "Roam reaches the Supabase MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.supabase.com/mcp
+  passes "Roam reaches the Parallel MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.parallel.ai/mcp
   say "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
@@ -363,6 +364,13 @@ mcp() {
   say "     If the last page doesn't load, copy its address and paste it in Roam."
   say "  3. Its status must say connected, and Tools must list execute_sql."
   say "The sign-in stays in Roam's vault: agents use the tools, but can't read it."
+  say ""
+  say "Give research sessions web search (Parallel, free, no account). On the Roam page:"
+  say "  1. Open the Research project's Settings, tap + New, then MCP server. Not in Quick Budget, not in Global."
+  say "     Name:         parallel-search"
+  say "     Web address:  https://mcp.parallel.ai/mcp"
+  say "  2. Don't sign in and don't enter a key: it works without, at lower rate limits."
+  say "  3. Its status must say connected, and Tools must list web_search and web_fetch."
 }
 
 settings_changed=
@@ -465,7 +473,7 @@ setup() {
   say "  In Global's Settings, open the OpenRouter provider and enter its API key. Do this only after step 5."
   pause
   say ""
-  say "Step 8 of 8: the Supabase tools"
+  say "Step 8 of 8: the Supabase and web search tools"
   mcp
   pause
   say ""
@@ -505,7 +513,7 @@ roam setup      first-time steps, one by one
 Less often:
 roam github     connect the GitHub App the agents act as
 roam github-token  renew the agents' GitHub token now
-roam mcp        how to give agents the Supabase tools
+roam mcp        how to give agents the Supabase and web search tools
 roam restart    stop, then start
 roam rebuild    build the containers again
 roam shell      a shell in quick-budget (or: roam shell web)

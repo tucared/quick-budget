@@ -42,7 +42,7 @@ To manage it: `ssh rpi`, then `roam`. Without a word after it, it shows a menu.
 | `roam upgrade` | Newest Pi Roam. No way back, and there is no backup |
 | `roam github` | Connects the GitHub App, or its new key |
 | `roam github-token` | Renews the agents' GitHub token now. A timer does it every 30 minutes |
-| `roam mcp` | Shows how to give agents the Supabase tools |
+| `roam mcp` | Shows how to give agents the Supabase and web search tools |
 | `roam setup` | All first-time steps, one by one. Safe to repeat |
 | `roam rebuild` / `shell` | Build the containers again / a shell in `quick-budget` (`roam shell web` for `web`) |
 | `roam delete-everything` | Conversations, settings, keys and unpushed files, after you type `DELETE` |
@@ -55,7 +55,7 @@ To manage it: `ssh rpi`, then `roam`. Without a word after it, it shows a menu.
 phone
   │ Tailscale, :8443
   ▼
-rpi host ─ 127.0.0.1:8787 ─► roam-front ─► roam ──────────► roam-proxy ─────────► model, Supabase MCP
+rpi host ─ 127.0.0.1:8787 ─► roam-front ─► roam ──────────► roam-proxy ─────────► model, Supabase and Parallel MCP
   │                                         │ SSH
   │ new GitHub token every 30 min           ├──────────────────────► web ──────────────────► web-proxy ────────────► the internet, minus private addresses
   │                                         ▼
@@ -104,6 +104,7 @@ The host runs them from `~/sandbox-src`, a clone of `main` that no agent can wri
 - **Agents act as a GitHub App.** `main` needs one approval and an author can't approve their own PR, so an agent can't merge into production, or into the scripts the host runs.
 - **SSH, not podman.** Access to podman is access to the host user's files. So Roam can't create machines: the `roam` script does.
 - **The Supabase MCP is added in Roam, not on the machine.** The sign-in stays in the vault. The CLI would need a powerful token on the machine, and database ports the proxy blocks. A local Supabase needs Docker.
+- **Web search is Parallel's MCP, added in Roam for the Research project only.** It needs no account or key, so there is none to leak or spend. In Quick Budget it would be a way around the allowlist.
 - **One shared clone, no worktrees.** Simplest with one session at a time. For parallel work, add a second identical machine.
 - **The machine that reads the internet has no key.** Web pages carry instructions for agents; on `web` they can reach nothing but more web pages. The machine with the token, `quick-budget`, reaches a short allowlist. A person carries findings from one to the other, and reads them first.
 - **Squid for `web`, tinyproxy for the rest.** An allowlist can go by names. "Everything but the home network" can't: any public name may point to a private address. Squid resolves the name, then checks the address.
@@ -122,6 +123,7 @@ Start with `roam check`.
 | An agent can't reach a website | Expected if it isn't on the allowlist: `roam logs` names it, CHANGING.md adds it |
 | `gh: no GitHub token` or 401 | `roam github-token`. If that fails: `roam github` |
 | Supabase tools are missing | Open the MCP server in the project's Settings: sign in again or Reconnect |
+| Web search is missing or refused in Research | Missing: `roam mcp` shows the setup. Refused: probably the free rate limit; wait, or let the agent open pages with `curl` |
 | The machine is "Unavailable" | `roam start`, then `roam logs` |
 | `web` can't open a website | Expected for a private address, or a port other than 80 and 443. Anything else: `roam check`, then `roam logs` |
 | `ssh rpi` shows a link | Normal: Tailscale asks you to confirm every 12 hours |
@@ -134,5 +136,6 @@ Start with `roam check`.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
 - The Tricount sync can't be tested here: its API is not on the allowlist.
 - `web` keeps nothing an agent makes. A document written in Roam survives; a clone in `/tmp` doesn't.
+- Web searches go to Parallel, a company outside: don't research anything private with them. It doesn't publish its free limits.
 - No backup. A dead SD card loses the conversations, unpushed work, Roam's settings and sign-ins, and the App key. HOST.md rebuilds the rest, with a new App key. A copy of `roam-spike-data` would hold the vault key.
 - Pi Roam can't be pinned (`Containerfile.roam-base`): its image is built once and kept. Base images and `gh` are pinned; Debian packages, Chromium included, are as new as the last time their image layer was built.
