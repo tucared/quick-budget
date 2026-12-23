@@ -1,0 +1,51 @@
+name: Raspberry Pi
+
+# Builds and starts the containers of infra/rpi for real, on the rpi's processor type, and tries what must be blocked.
+# Agents write these scripts but can't run podman where they work, and a mistake there stops Roam on the owner's phone.
+
+on:
+  pull_request:
+    paths:
+      - "infra/rpi/**"
+      - ".github/workflows/rpi.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infra/rpi/**"
+      - ".github/workflows/rpi.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quick:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: infra/rpi/test/quick.sh
+      - run: shellcheck -S warning infra/rpi/roam infra/rpi/*.sh infra/rpi/test/*.sh
+
+  containers:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Give podman a user session, as on the rpi
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          podman version
+      - run: infra/rpi/test/containers.sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
