@@ -25,8 +25,11 @@ const nextConfig = {
 
     const csp = [
       "default-src 'self'",
-      // Next.js App Router requires unsafe-inline for hydration scripts
-      "script-src 'self' 'unsafe-inline'",
+      // Next.js App Router requires unsafe-inline for hydration scripts;
+      // React's dev-mode debugging features require unsafe-eval in development only
+      process.env.NODE_ENV === "development"
+        ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+        : "script-src 'self' 'unsafe-inline'",
       // Tailwind CSS v4 uses inline styles
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",

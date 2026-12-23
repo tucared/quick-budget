@@ -40,7 +40,7 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
       >
         <ChevronLeft className="h-5 w-5" />
       </Button>
-      <span className="text-lg font-semibold min-w-[160px] text-center">
+      <span className="text-lg font-semibold min-w-0 sm:min-w-[160px] text-center">
         {format(current, "MMMM yyyy")}
       </span>
       <Button
