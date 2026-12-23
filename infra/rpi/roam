@@ -4,7 +4,10 @@
 set -euo pipefail
 self="$(readlink -f "$0")"
 here="$(dirname "$self")"
-envfile="${XDG_CONFIG_HOME:-$HOME/.config}/roam/.env"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/roam"
+envfile="$config/.env"
+app_key="$config/github-app.pem"
+repo=tucared/quick-budget
 port=8443
 data_volume=roam-spike-data # from the trial; renaming it would mean copying every conversation
 
@@ -28,6 +31,39 @@ on_machine() {
 }
 # This Pi's Tailscale name, never written in the repo (it is public).
 tailscale_name() { tailscale status --json 2>/dev/null | sed -n '/"Self"/,$ s/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1; }
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+# Calls GitHub as the App itself. The header goes through stdin, so it is not in the process list.
+as_app() { # jwt, then curl arguments
+  local jwt=$1
+  shift
+  printf 'Authorization: Bearer %s\n' "$jwt" | curl -fsS -m 20 -H @- -H 'Accept: application/vnd.github+json' "$@"
+}
+# Prints a token for this one repo that lasts an hour. The App's key never leaves the host.
+mint_token() {
+  local id now unsigned jwt installation token
+  id=$(setting GITHUB_APP_ID)
+  [[ -n $id && -f $app_key ]] || return 1
+  now=$(date +%s)
+  unsigned=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$id" | b64url)
+  jwt=$unsigned.$(printf %s "$unsigned" | openssl dgst -sha256 -sign "$app_key" -binary | b64url) || return 1
+  installation=$(as_app "$jwt" "https://api.github.com/repos/$repo/installation" | grep -oE '"id": *[0-9]+' | head -n 1 | grep -oE '[0-9]+') || return 1
+  token=$(as_app "$jwt" -X POST -d "{\"repositories\":[\"${repo#*/}\"]}" \
+    "https://api.github.com/app/installations/$installation/access_tokens" | grep -oE '"token": *"[^"]+"' | cut -d '"' -f 4) || return 1
+  [[ -n $token ]] || return 1
+  printf %s "$token"
+}
+# Replaces the machine's token. Runs at each start, and every 30 minutes from roam-github-token.timer.
+github_token() {
+  local token
+  running quick-budget || return 0
+  if ! token=$(mint_token); then
+    say "Warning: no new GitHub token, so agents can't push or open PRs. Run: roam github"
+    return 1
+  fi
+  printf %s "$token" | podman exec -i quick-budget sh -c \
+    'cd /home/node/.ssh-server && umask 077 && cat > github-token.new && mv github-token.new github-token'
+}
 
 build() {
   # Roam's version changes only with `roam upgrade`.
@@ -94,10 +130,6 @@ start() {
   [[ -n $key ]] || die "the Roam container did not start; see: roam logs"
 
   proxy=http://10.89.9.2:8888
-  # Passed by name, so it is not in the process list.
-  GH_TOKEN=$(setting GH_TOKEN)
-  export GH_TOKEN
-  [[ -n $GH_TOKEN ]] || say "Warning: no GH_TOKEN in $envfile: agents can't push or open PRs."
   podman run -d --name quick-budget --init \
     --network "$machine_net:ip=10.89.9.3" \
     --memory=3g --memory-swap=3g --pids-limit=2048 --shm-size=1g \
@@ -106,12 +138,11 @@ start() {
     -e HTTPS_PROXY=$proxy -e HTTP_PROXY=$proxy -e https_proxy=$proxy -e http_proxy=$proxy \
     -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 -e NODE_USE_ENV_PROXY=1 \
     -e AGENT_BROWSER_PROXY=$proxy -e AGENT_BROWSER_PROXY_BYPASS=localhost,127.0.0.1 \
-    -e GH_TOKEN -e ROAM_PUBLIC_KEY="$key" \
+    -e ROAM_PUBLIC_KEY="$key" \
     -e SUPABASE_DEV_URL="$dev_url" -e SUPABASE_DEV_PUBLISHABLE_KEY="$dev_key" \
     -v quick-budget-home:/home/node \
     -v "$here/machine-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
     localhost/quick-budget >/dev/null
-  unset GH_TOKEN
 
   # The front door: only a forwarder, on the host's own 127.0.0.1.
   podman run -d --name roam-front \
@@ -123,7 +154,11 @@ start() {
 
   say "Started. Waiting for quick-budget (the first start clones the repo)..."
   for ((try = 0; try < 60; try++)); do
-    if on_machine true 2>/dev/null; then say "Ready."; return; fi
+    if on_machine true 2>/dev/null; then
+      github_token || true
+      say "Ready."
+      return
+    fi
     sleep 2
   done
   die "quick-budget does not answer; see: roam logs"
@@ -178,7 +213,7 @@ check() {
   say "Works:"
   passes "Roam reaches quick-budget over SSH" on_machine true
   passes "the repo is there" on_machine 'git -C ~/quick-budget rev-parse HEAD'
-  passes "GitHub accepts the token" on_machine 'gh api repos/tucared/quick-budget'
+  passes "GitHub accepts the App's token" on_machine 'gh api installation/repositories'
   passes "npm registry" on_machine 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
   # Like agent-browser in a container: Chromium's own sandbox can't start without privileges.
   passes "Chromium starts" on_machine 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
@@ -188,6 +223,8 @@ check() {
   refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
   refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
+  passes "main needs your approval" on_machine \
+    "gh api repos/$repo/rules/branches/main --jq '.[] | select(.type == \"pull_request\").parameters.required_approving_review_count' | grep -q '^[1-9]'"
   passes "no container privileges" on_machine 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
   passes "no OpenRouter key or Supabase token in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
   say ""
@@ -220,7 +257,10 @@ update() {
     return
   fi
   say "New changes:"
-  git -C "$here" log --oneline HEAD..FETCH_HEAD -- .
+  git -C "$here" --no-pager log --oneline HEAD..FETCH_HEAD -- .
+  git -C "$here" --no-pager diff --stat HEAD...FETCH_HEAD -- .
+  # These files run on the host, and agents can write PRs: titles alone don't show what a change does.
+  if confirm "Read the full changes first? (q closes them)"; then git -C "$here" diff HEAD...FETCH_HEAD -- .; fi
   confirm "Install them? Roam restarts, so running work stops." || return 0
   git -C "$here" merge --quiet --ff-only FETCH_HEAD
   systemctl --user daemon-reload || true
@@ -237,6 +277,7 @@ upgrade() {
 
 rebuild() { build; stop quiet; start; }
 
+settings_changed=
 ask_setting() { # name, what to ask; does nothing when it is already set
   local value
   [[ -z $(setting "$1") ]] || return 0
@@ -244,19 +285,46 @@ ask_setting() { # name, what to ask; does nothing when it is already set
   say ""
   mkdir -p "$(dirname "$envfile")"
   (umask 077; printf "%s='%s'\n" "$1" "$value" >> "$envfile")
+  settings_changed=yes
+}
+
+github() {
+  local id
+  say "Connect the GitHub App the agents act as. Making it: HOST.md, section 5."
+  if [[ ! -f $app_key ]]; then
+    say "First copy the App's private key here. On the device that downloaded it:"
+    say "  ssh rpi 'umask 077; mkdir -p ~/.config/roam; cat > ~/.config/roam/github-app.pem' < the-file.pem"
+    say "Then run: roam github"
+    return 1
+  fi
+  chmod 600 "$app_key"
+  read -rp "App ID (a number, on the App's page): " id || return 1
+  [[ $id =~ ^[0-9]+$ ]] || die "the App ID is a number"
+  touch "$envfile"
+  chmod 600 "$envfile"
+  # GH_TOKEN: the personal token used before the App.
+  sed -i '/^GITHUB_APP_ID=/d; /^GH_TOKEN=/d' "$envfile"
+  printf 'GITHUB_APP_ID=%s\n' "$id" >> "$envfile"
+  mint_token >/dev/null || die "GitHub refused. Check the App ID, the key, and that the App is installed on $repo"
+  systemctl --user link "$here/roam-github-token.service"
+  systemctl --user enable --now "$here/roam-github-token.timer"
+  github_token
+  say "Connected. Agents now act as the App, with a token that lasts an hour."
 }
 
 setup() {
   say "First-time setup. It is safe to run it again."
   say ""
   say "Step 1 of 6: build and start"
-  ask_setting GH_TOKEN "GitHub token for the agents (HOST.md, section 5)"
   ask_setting SUPABASE_DEV_REF "Supabase Dev project ID"
   ask_setting SUPABASE_DEV_PUBLISHABLE_KEY "Supabase Dev publishable key"
   mkdir -p "$HOME/.local/bin"
   ln -sfn "$self" "$HOME/.local/bin/roam"
   [[ :$PATH: == *":$HOME/.local/bin:"* ]] || say "The word 'roam' works after you log in again."
+  # Running containers keep their old settings.
+  [[ -z $settings_changed ]] || stop quiet
   start
+  mint_token >/dev/null 2>&1 || github
   # Starts everything after a reboot (needs lingering, HOST.md section 1).
   systemctl --user enable "$here/roam.service"
   say ""
@@ -302,14 +370,16 @@ delete_everything() {
   local answer
   read -rp "Type DELETE to continue: " answer || return 1
   [[ $answer == DELETE ]] || { say "Nothing deleted."; return; }
+  systemctl --user disable --now roam-github-token.timer || true
   systemctl --user disable roam.service || true
   stop quiet
   podman volume rm -f "$data_volume" quick-budget-home
   podman network rm -f "$roam_net" "$machine_net" roam-egress || true
   podman rmi -f localhost/roam localhost/quick-budget localhost/roam-proxy localhost/roam-base || true
+  rm -rf "$config" "$HOME/.local/share/roam"
   rm -f "$HOME/.local/bin/roam"
   say "Deleted. Also run: sudo tailscale serve --https=$port off"
-  say "And remove tcp:$port from the tailnet policy."
+  say "Remove tcp:$port from the tailnet policy, and delete the GitHub App."
 }
 
 help() {
@@ -326,6 +396,7 @@ roam upgrade    install the newest Pi Roam
 roam setup      first-time steps, one by one
 
 Less often:
+roam github     connect the GitHub App the agents act as
 roam restart    stop, then start
 roam rebuild    build the containers again
 roam shell      a shell in quick-budget
@@ -360,10 +431,11 @@ TEXT
 
 command=${1:-menu}
 case $command in
-menu | start | link | status | check | update | upgrade | rebuild | setup | help) "$command" ;;
+menu | start | link | status | check | update | upgrade | rebuild | setup | github | help) "$command" ;;
 stop) stop ;;
 restart) stop quiet; start ;;
 logs) logs "${2:-40}" ;;
+github-token) github_token ;;
 shell) podman exec -it quick-budget bash ;;
 delete-everything) delete_everything ;;
 -h | --help) help ;;

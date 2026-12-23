@@ -1,0 +1,8 @@
+[Unit]
+Description=Give quick-budget a fresh GitHub token (each lasts an hour)
+
+[Timer]
+OnCalendar=*:0/30
+
+[Install]
+WantedBy=timers.target

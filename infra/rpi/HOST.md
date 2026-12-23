@@ -105,7 +105,7 @@ sudo unattended-upgrade --dry-run 2>&1 | grep -i 'allowed origins'
 
 Have ready:
 
-- a GitHub fine-grained token (`rpi-pi-agent`): `quick-budget` only, Contents + Pull requests + Issues read/write, nothing else
+- the GitHub App below: its App ID and private key
 - the Supabase Dev project ID and its publishable key (Dev only, never Prod)
 - an OpenRouter key with a spending limit; it goes in Roam's page, never in a file here
 
@@ -113,7 +113,19 @@ Have ready:
 ~/sandbox-src/infra/rpi/roam setup
 ```
 
-It asks for the token and the two Supabase values (kept in `~/.config/roam/.env`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
+It asks for the App ID and the two Supabase values (kept in `~/.config/roam/`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
+
+### GitHub App
+
+Agents act as this App, so the owner's approval means something.
+
+1. GitHub → Settings → Developer settings → GitHub Apps → New. Webhook off, "Only on this account". Repository permissions: Contents, Pull requests and Issues read and write; Actions, Checks and Commit statuses read-only. Nothing else: no Workflows, no Administration.
+2. Install it on `quick-budget` only.
+3. Generate a private key and copy it to the rpi as `~/.config/roam/github-app.pem`, then delete the download. `roam github` asks for the App ID and connects it.
+4. Repo → Settings → Rules → `main`: 1 required approval, dismiss stale approvals when new commits are pushed. Bypass list: Repository admin, for pull requests only. Never the App.
+5. Repo → Settings → Actions → General: GitHub Actions may not create or approve pull requests.
+
+`roam check` tests the token and the approval rule. To replace the key: generate a new one, copy it over the old file, run `roam github`, delete the old key on GitHub.
 
 ## 6. First sign-in on a new Roam
 

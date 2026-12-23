@@ -1,0 +1,6 @@
+[Unit]
+Description=Give quick-budget a fresh GitHub token
+
+[Service]
+Type=oneshot
+ExecStart=%h/sandbox-src/infra/rpi/roam github-token

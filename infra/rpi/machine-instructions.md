@@ -3,7 +3,8 @@
 You work in a container on a Raspberry Pi, only for the repo in `~/quick-budget`. All sessions share that folder.
 
 - **Git:** use plain git, not jj. Start new work on a new branch from a fresh `origin/main`. If the folder has uncommitted work you did not make, ask before you touch it.
-- **Never push to `main`.** Push your branch and open a PR with `gh pr create`. Use `gh api` or the REST forms if a `gh` command fails. The token can't change `.github/workflows/`.
+- **Never push to `main`, and never merge a PR.** Push your branch and open a PR with `gh pr create`: the user reviews and merges. Use `gh api` or the REST forms if a `gh` command fails.
+- **GitHub access** is a GitHub App's, through `gh` and git. Its token lasts an hour and is replaced for you, so don't copy it. It can't change `.github/workflows/`: propose those edits to the user.
 - End commit messages with `Assisted-by: pi (<model id>)`.
 - **Network:** only GitHub, the npm registry, the Dev Supabase project and `api.frankfurter.dev` are reachable, through a proxy. Any other host fails by design: tell the user, don't work around it.
 - **npm** runs with `ignore-scripts`. Run `npm ci` when `node_modules` is missing or `package-lock.json` changed.
