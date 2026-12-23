@@ -16,6 +16,7 @@ On the rpi (`tailscale ssh max@rpi`), type `roam` for a menu.
 | `roam update` | Show new changes to this folder on `main`, then install them. Roam keeps its version |
 | `roam upgrade` | Install the newest Pi Roam. No way back, and there is no backup |
 | `roam setup` | The first-time steps, one by one |
+| `roam github` | Connect the GitHub App the agents act as |
 | `roam restart`, `rebuild`, `shell` | Less often needed |
 | `roam delete-everything` | Deletes conversations and unpushed files, after you type `DELETE` |
 
@@ -33,7 +34,7 @@ phone ─► tailscale serve :8443 ─► host 127.0.0.1:8787 ─► roam-front 
 | | `roam` | `quick-budget` |
 |---|---|---|
 | In Roam's words | the server, "This device" | an SSH host, the agents' machine |
-| Keys | OpenRouter key, in Roam's vault | `GH_TOKEN`, readable by agents |
+| Keys | OpenRouter key, in Roam's vault | a GitHub App token that lasts an hour, readable by agents |
 | Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, the SSH host key |
 | Reaches | `allowlist.roam.txt`, `quick-budget` | `allowlist.quick-budget.txt` and the Supabase Dev project |
 
@@ -41,7 +42,8 @@ Both have no route out except their proxy, no capabilities, and a memory limit. 
 
 ## Why this shape
 
-- **Agents work outside Roam's container.** Whoever runs commands as Roam's user can read the vault key, and so the OpenRouter key. On `quick-budget` there is only `GH_TOKEN`.
+- **Agents work outside Roam's container.** Whoever runs commands as Roam's user can read the vault key, and so the OpenRouter key. On `quick-budget` there is only a short-lived GitHub token.
+- **Agents act as a GitHub App, not as you.** `main` needs one approval, and an author can't approve their own PR, so an agent can't merge its work into production or into the scripts the host runs. The App's key stays on the host, which gives the machine a new token every 30 minutes (`roam-github-token.timer`).
 - **SSH, not podman.** Access to podman is access to the host user's files. Roam only sees a machine it can reach over SSH.
 - **Roam can't be reached from `quick-budget`.** Its forwarder listens on the front network only.
 - **`--init`:** Roam's command line refuses a server whose pid is 1.
@@ -55,14 +57,15 @@ Both have no route out except their proxy, no capabilities, and a memory limit. 
 
 ## Dogfooding
 
-At each start, `roam` writes the repo's `.env.local` with the Supabase Dev address and publishable key, and allows that one project in the proxy. Both values are public ones, kept in `~/.config/roam/.env` with `GH_TOKEN`. Agents sign in to the app with the seeded test account.
+At each start, `roam` writes the repo's `.env.local` with the Supabase Dev address and publishable key, and allows that one project in the proxy. Both values are public ones, kept in `~/.config/roam/.env`. Agents sign in to the app with the seeded test account.
 
 The image ships Debian's Chromium (Chrome for Testing has no Linux ARM build). `AGENT_BROWSER_EXECUTABLE_PATH` and `AGENT_BROWSER_PROXY` point agent-browser at it and the proxy, and `chromium-policy.json` turns off its Google background services. agent-browser comes from the repo's devDependencies, so run it as `npx agent-browser` in `~/quick-budget`. The machine is capped at 3 GB: stop `next dev` and run `npx agent-browser close` when done.
 
 ## Known limits
 
 - **"This device" is blocked per project.** "Disable here" in the Quick Budget project stops its agents from using it. A session started outside the project can still use it, next to the vault key.
-- Agents can read and misuse `GH_TOKEN`, and the hosts they reach can receive data.
+- Agents can read and misuse the GitHub token while it lasts: push branches, open and edit PRs and issues. Labels too, so a PR labelled `apply-to-dev` can run its migrations on Supabase Dev. The hosts they reach can receive data.
+- The approval rule only holds for agents that act as the App. Claude Code sessions act as the owner.
 - Agents can change data in Supabase Dev through the app. It resets daily. There is no Supabase MCP or SQL access.
 - There is no backup. A dead SD card loses the conversations and any unpushed work. A copy of `roam-spike-data` would hold the vault key: treat it as a secret.
 - Roam itself is not pinned (`Containerfile.roam-base`). Its image is built once and kept. If it is deleted, the next build takes the newest Roam.

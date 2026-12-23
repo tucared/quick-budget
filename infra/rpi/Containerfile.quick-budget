@@ -13,8 +13,11 @@ RUN apt-get update \
 RUN cd /tmp \
   && curl -fsSLo gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_arm64.tar.gz" \
   && echo "${GH_SHA256}  gh.tgz" | sha256sum -c - \
-  && tar -xzf gh.tgz -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_arm64/bin/gh" \
+  && mkdir -p /usr/local/libexec \
+  && tar -xzf gh.tgz -C /usr/local/libexec --strip-components=2 "gh_${GH_VERSION}_linux_arm64/bin/gh" \
   && rm -f gh.tgz
+
+COPY gh.sh /usr/local/bin/gh
 
 RUN git config --system credential.https://github.com.helper '!gh auth git-credential' \
   && git config --system user.name "Tucared (pi)" \
