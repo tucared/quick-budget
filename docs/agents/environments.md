@@ -2,16 +2,17 @@
 
 The rules in `AGENTS.md` hold everywhere. The tools don't: find your row first.
 
-| | Raspberry Pi (Pi Roam) | Claude Code web | A computer |
-|---|---|---|---|
-| You are here if | your folder is `/home/node/quick-budget` | `docs/agents/cloud-environment.md` matches what you see | neither |
-| App runs against | Supabase Dev | Supabase Dev | local Supabase (`supabase start`), or Dev through `.env.local` |
-| SQL and advisors | Supabase MCP `supabase_dev`, Dev only | Supabase MCP, Dev **and** Prod: tell them apart first | MCP `supabase-local` (`.mcp.json`) |
-| Supabase CLI, Docker | no | no | yes |
-| Browser | `npx agent-browser` | `npx agent-browser` with extra flags | `agent-browser` |
-| Internet | allowlist only | see its doc | open |
-| On GitHub you are | the App `tucared-pi-agent`: can't merge | the owner: could merge | the owner: could merge |
-| Details | [infra/rpi/README.md](../../infra/rpi/README.md) | [cloud-environment.md](./cloud-environment.md) | [README.md](../../README.md) |
+| | Raspberry Pi, `quick-budget` (Pi Roam) | Raspberry Pi, `web` (Pi Roam) | Claude Code web | A computer |
+|---|---|---|---|---|
+| You are here if | your folder is `/home/node/quick-budget` and `git status` works there | your folder is `/home/node`, there is no `quick-budget` folder, and `~/.config/pi/AGENTS.md` starts with "The web machine" | `docs/agents/cloud-environment.md` matches what you see | neither |
+| Job | change the repo | research: read the internet, write a document in Roam | | |
+| App runs against | Supabase Dev | no app | Supabase Dev | local Supabase (`supabase start`), or Dev through `.env.local` |
+| SQL and advisors | Supabase MCP `supabase_dev`, Dev only | none | Supabase MCP, Dev **and** Prod: tell them apart first | MCP `supabase-local` (`.mcp.json`) |
+| Supabase CLI, Docker | no | no | no | yes |
+| Browser | `npx agent-browser` | no browser | `npx agent-browser` with extra flags | `agent-browser` |
+| Internet | allowlist only | open, private addresses refused | see its doc | open |
+| On GitHub you are | the App `tucared-pi-agent`: can't merge | nobody: a public clone, nothing pushed | the owner: could merge | the owner: could merge |
+| Details | [infra/rpi/README.md](../../infra/rpi/README.md) | [web-instructions.md](../../infra/rpi/web-instructions.md) | [cloud-environment.md](./cloud-environment.md) | [README.md](../../README.md) |
 
 The owner merges, everywhere, also where GitHub would let you.
 

@@ -14,6 +14,14 @@ Host quick-budget
   IdentityFile /data/machine-ssh/id_ed25519
   IdentitiesOnly yes
 CONFIG
+
+Host web
+  HostName 10.89.10.3
+  Port 2222
+  User node
+  IdentityFile /data/machine-ssh/id_ed25519
+  IdentitiesOnly yes
+CONFIG
 umask 022
 
 # Roam listens on 127.0.0.1 only. The forwarder listens on the front network's address alone, never on the

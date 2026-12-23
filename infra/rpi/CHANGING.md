@@ -12,7 +12,7 @@ For something Roam itself needs, such as a new model provider or MCP server, use
 
 ## Add a tool to the machine
 
-Add it to `Containerfile.quick-budget`: a Debian package, or a release checked by sha256 like `gh`. Agents have no root and can't install packages. For a tool of the app, use the repo's `package.json` instead.
+Add it to `Containerfile.quick-budget` (or `Containerfile.web`): a Debian package, or a release checked by sha256 like `gh`. Agents have no root and can't install packages. For a tool of the app, use the repo's `package.json` instead.
 
 ## Add an MCP server
 
@@ -44,7 +44,7 @@ Rules that keep machines apart:
 
 In this folder, with `NAME` for the machine and the next free network, `10.89.10.0/24`:
 
-1. `Containerfile.NAME` and `start-NAME.sh`, from the `quick-budget` ones. Keep the SSH server part as it is; change the repo and the variables.
+1. `Containerfile.NAME` and `start-NAME.sh`, from the `quick-budget` ones. Keep the SSH server part as it is; change the repo and the variables. For a machine that needs no repo, start from the `web` ones.
 2. `allowlist.NAME.txt`, an `Allow 10.89.10.0/24` line in `tinyproxy.conf`, and an instructions file for its agents.
 3. `start-roam.sh`: a `Host NAME` block with `HostName 10.89.10.3`.
 4. `roam`, everywhere `quick-budget` appears (`grep -n quick-budget roam`):
@@ -57,9 +57,9 @@ In this folder, with `NAME` for the machine and the next free network, `10.89.10
    - `delete_everything`: its volume, network and images
 5. README.md: the diagram and the tables. `docs/agents/environments.md`: a row. Give the clone another folder name, because agents recognise their row by the folder.
 
-The allowlist needs `github.com`, or the first clone fails. An identical machine can reuse the `quick-budget` image, instructions and allowlist: only names, network and volume differ.
+The allowlist needs `github.com`, or the first clone fails. An identical machine can reuse the `quick-budget` image, instructions and allowlist: only names, network and volume differ. The steps above made `web`: a `grep -n web roam` shows each place.
 
-Memory: Roam may use 2 GB and `quick-budget` 3 GB of the rpi's 8. A busy third machine needs a lower limit somewhere.
+Memory: Roam may use 2 GB, `quick-budget` 3 GB and `web` 1 GB of the rpi's 8. A busy fourth machine needs a lower limit somewhere.
 
 Then the owner, on the Roam page:
 
@@ -67,4 +67,8 @@ Then the owner, on the Roam page:
 2. New project on that machine. In its Settings, **Disable here** for "This device" and for every other machine.
 3. In every other project: Disable here for the new machine. SSH hosts added at Global show up everywhere.
 
-**A machine with open internet** also needs a different proxy, with its own image and `run_` function. tinyproxy filters names, not addresses, so a name that points to a private address would let agents reach Pi-hole and the home network. Use one that checks the address it connects to (Squid's `dst` rules, for example), and test that in `check`. Give it no keys at all.
+## A machine with open internet
+
+`web` is the one machine that reaches everything. Its proxy (`web-proxy`) runs the same tinyproxy image with `tinyproxy-open.conf`: every host is allowed except the names in `denylist.web.txt`. To refuse more, add a line there (anchored on both ends), then `roam restart`. Give such a machine no key at all: it reads whatever the internet says, and a page can carry instructions as well as facts.
+
+Known gap: tinyproxy filters the **name** asked for, never the address it resolves to, so a public name that points to a private address would reach Pi-hole and the home network. `roam check` tests names and addresses as written, not this case. Closing it means a proxy that checks the address it connects to (Squid's `dst` rules, for example), with its own image and a test in `check`.

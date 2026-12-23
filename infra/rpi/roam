@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pi Roam on the rpi, with one machine: quick-budget. Run `roam` for a menu, `roam help` for the list.
+# Pi Roam on the rpi, with two machines: quick-budget and web. Run `roam` for a menu, `roam help` for the list.
 # Runs on the host from ~/sandbox-src, a clone of main that no agent can write to. Design: README.md.
 set -euo pipefail
 self="$(readlink -f "$0")"
@@ -13,8 +13,10 @@ data_volume=roam-spike-data # from the trial; renaming it would mean copying eve
 
 roam_net=roam-internal            # 10.89.8.0/24: proxy .2, Roam .3, front .4
 machine_net=quick-budget-internal # 10.89.9.0/24: proxy .2, quick-budget .3, Roam .4
+web_net=web-internal               # 10.89.10.0/24: proxy .2, web .3, Roam .4
+web_ssh_volume=web-ssh            # only the host key: nothing an agent makes is kept
 # In stop order: Roam first, so it closes its connections and stores.
-containers=(roam-front roam quick-budget quick-budget-proxy roam-proxy)
+containers=(roam-front roam quick-budget web web-proxy quick-budget-proxy roam-proxy)
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
@@ -25,9 +27,9 @@ setting() { [[ ! -f $envfile ]] || (. "$envfile"; printf %s "${!1:-}"); }
 running() { [[ $(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null) == true ]]; }
 state_of() { if running "$1"; then echo running; else echo stopped; fi; }
 # Runs a command on the machine the way Roam does: over SSH, from the Roam container.
-on_machine() {
+on_machine() { # machine, command
   podman exec roam ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR \
-    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/roam-check-known-hosts quick-budget "$1"
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/roam-check-known-hosts "$1" "$2"
 }
 # This Pi's Tailscale name, never written in the repo (it is public).
 tailscale_name() { tailscale status --json 2>/dev/null | sed -n '/"Self"/,$ s/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1; }
@@ -70,14 +72,16 @@ build() {
   podman image exists localhost/roam-base || podman build -t localhost/roam-base -f "$here/Containerfile.roam-base" "$here"
   podman build -t localhost/roam -f "$here/Containerfile.roam" "$here"
   podman build -t localhost/quick-budget -f "$here/Containerfile.quick-budget" "$here"
+  podman build -t localhost/web -f "$here/Containerfile.web" "$here"
   podman build -t localhost/roam-proxy -f "$here/Containerfile.proxy" "$here"
 }
 
-run_proxy() { # name, network, allowlist file
+run_proxy() { # name, network, filter file, config file
   podman run -d --name "$1" \
     --network "$2" --network roam-egress \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     -v "$3:/etc/tinyproxy/allowlist:ro" \
+    -v "$4:/etc/tinyproxy/tinyproxy.conf:ro" \
     localhost/roam-proxy >/dev/null
 }
 
@@ -88,14 +92,15 @@ start() {
     say "Already running. To start again: roam restart"
     return
   fi
-  for name in roam quick-budget roam-proxy; do podman image exists "localhost/$name" || { build; break; }; done
+  for name in roam quick-budget web roam-proxy; do podman image exists "localhost/$name" || { build; break; }; done
   podman network exists "$roam_net" || podman network create --internal --subnet 10.89.8.0/24 "$roam_net" >/dev/null
   podman network exists "$machine_net" || podman network create --internal --subnet 10.89.9.0/24 "$machine_net" >/dev/null
+  podman network exists "$web_net" || podman network create --internal --subnet 10.89.10.0/24 "$web_net" >/dev/null
   podman network exists roam-egress || podman network create roam-egress >/dev/null
   stop quiet
 
   local proxy=http://10.89.8.2:8888 key='' try
-  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" "$here/allowlist.roam.txt"
+  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" "$here/allowlist.roam.txt" "$here/tinyproxy.conf"
 
   # The Dev project's address stays out of the repo: its proxy rule is added here.
   local dev_ref dev_url='' dev_key allowlist="$HOME/.local/share/roam/allowlist.quick-budget"
@@ -110,11 +115,12 @@ start() {
   else
     say "Warning: no Supabase Dev settings in $envfile: the app can't run on quick-budget. Add them with: roam setup"
   fi
-  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist"
+  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist" "$here/tinyproxy.conf"
+  run_proxy web-proxy "$web_net:ip=10.89.10.2" "$here/denylist.web.txt" "$here/tinyproxy-open.conf"
 
   # --init: pi-roam's CLI rejects a server whose pid is 1.
   podman run -d --name roam --init \
-    --network "$roam_net:ip=10.89.8.3" --network "$machine_net:ip=10.89.9.4" \
+    --network "$roam_net:ip=10.89.8.3" --network "$machine_net:ip=10.89.9.4" --network "$web_net:ip=10.89.10.4" \
     --memory=2g --memory-swap=2g --pids-limit=1024 \
     --cap-drop=ALL --security-opt=no-new-privileges \
     --log-opt max-size=10mb \
@@ -144,6 +150,20 @@ start() {
     -v "$here/machine-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
     localhost/quick-budget >/dev/null
 
+  # Open internet, no key, no volume but the SSH host key. Its instructions say to clone into /tmp.
+  proxy=http://10.89.10.2:8888
+  podman run -d --name web --init \
+    --network "$web_net:ip=10.89.10.3" \
+    --memory=1g --memory-swap=1g --pids-limit=512 \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --log-opt max-size=10mb \
+    -e HTTPS_PROXY=$proxy -e HTTP_PROXY=$proxy -e https_proxy=$proxy -e http_proxy=$proxy \
+    -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 \
+    -e ROAM_PUBLIC_KEY="$key" \
+    -v "$web_ssh_volume:/home/node/.ssh-server" \
+    -v "$here/web-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
+    localhost/web >/dev/null
+
   # The front door: only a forwarder, on the host's own 127.0.0.1.
   podman run -d --name roam-front \
     --network roam-egress --network "$roam_net:ip=10.89.8.4" \
@@ -152,16 +172,17 @@ start() {
     --entrypoint socat \
     localhost/roam TCP-LISTEN:8787,fork,reuseaddr TCP:10.89.8.3:8788 >/dev/null
 
-  say "Started. Waiting for quick-budget (the first start clones the repo)..."
-  for ((try = 0; try < 60; try++)); do
-    if on_machine true 2>/dev/null; then
-      github_token || true
-      say "Ready."
-      return
-    fi
-    sleep 2
+  say "Started. Waiting for the machines (the first start clones the repo)..."
+  local machine
+  for machine in quick-budget web; do
+    for ((try = 0; try < 60; try++)); do
+      if on_machine "$machine" true 2>/dev/null; then break; fi
+      sleep 2
+    done
+    running "$machine" && on_machine "$machine" true 2>/dev/null || die "$machine does not answer; see: roam logs"
   done
-  die "quick-budget does not answer; see: roam logs"
+  github_token || true
+  say "Ready."
 }
 
 stop() {
@@ -205,30 +226,50 @@ result() { # what, 0 when it passed
 passes() { local what=$1 code=0; shift; "$@" >/dev/null 2>&1 || code=1; result "$what" "$code"; }
 # A refused connection must not look the same as a broken check: the caller tests that SSH works first.
 refused() { local what=$1 code=1; shift; "$@" >/dev/null 2>&1 || code=0; result "$what" "$code"; }
+# The web proxy must answer 403 itself: a port that never speaks HTTP would look refused even if the proxy let it through.
+denied() { passes "$1 (403 from the proxy)" on_machine web "curl -s -m 5 -o /dev/null -w '%{http_code}' -x http://10.89.10.2:8888 $2 | grep -qx 403"; }
 
 check() {
   failures=0
-  running roam && running quick-budget || die "not running; run: roam start"
-  on_machine true || die "Roam can't reach quick-budget over SSH; see: roam logs"
+  running roam && running quick-budget && running web || die "not running; run: roam start"
+  on_machine quick-budget true || die "Roam can't reach quick-budget over SSH; see: roam logs"
+  on_machine web true || die "Roam can't reach web over SSH; see: roam logs"
   say "Works:"
-  passes "Roam reaches quick-budget over SSH" on_machine true
-  passes "the repo is there" on_machine 'git -C ~/quick-budget rev-parse HEAD'
-  passes "GitHub accepts the App's token" on_machine 'gh api installation/repositories'
-  passes "npm registry" on_machine 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
+  passes "Roam reaches quick-budget over SSH" on_machine quick-budget true
+  passes "Roam reaches web over SSH" on_machine web true
+  passes "the repo is there" on_machine quick-budget 'git -C ~/quick-budget rev-parse HEAD'
+  passes "GitHub accepts the App's token" on_machine quick-budget 'gh api installation/repositories'
+  passes "npm registry" on_machine quick-budget 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
   # Like agent-browser in a container: Chromium's own sandbox can't start without privileges.
-  passes "Chromium starts" on_machine 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
-  passes "Supabase Dev answers" on_machine 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
+  passes "Chromium starts" on_machine quick-budget 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
+  passes "Supabase Dev answers" on_machine quick-budget 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
   passes "Roam reaches the Supabase MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.supabase.com/mcp
+  passes "web reaches the internet" on_machine web 'curl -fsS -m 20 https://github.com -o /dev/null'
+  passes "web reads the repo from GitHub" on_machine web 'git ls-remote -q https://github.com/tucared/quick-budget HEAD | grep -q refs'
   say "Blocked:"
-  refused "quick-budget to Roam (machine network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
-  refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
-  refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
-  refused "quick-budget to the Supabase MCP and account API" on_machine 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
-  refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
-  passes "main needs your approval" on_machine \
+  refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
+  refused "quick-budget to Roam (front network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
+  refused "quick-budget to another website" on_machine quick-budget 'curl -fsS -m 10 https://example.com'
+  refused "quick-budget to the Supabase MCP and account API" on_machine quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
+  refused "quick-budget to the internet without the proxy" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
+  refused "quick-budget to web" on_machine quick-budget 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.10.3/2222"'
+  # Through its proxy: a private name or address must get the proxy's refusal (403), whoever resolves it.
+  denied "web to localhost" http://localhost/
+  denied "web to Roam (machine networks)" http://10.89.9.4:8788
+  denied "web to Roam (front network)" http://10.89.8.3:8788
+  denied "web to quick-budget" http://10.89.9.3:2222
+  denied "web to the Pi and the home network" http://192.168.1.77/
+  denied "web to a name without a dot" http://rpi/
+  denied "web to a private name" http://quick-budget.internal/
+  denied "web to a literal IPv6 address" 'http://[::1]/'
+  refused "web to the internet without the proxy" on_machine web 'curl -sS -m 5 --noproxy "*" https://github.com'
+  refused "web to another machine without the proxy" on_machine web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
+  passes "main needs your approval" on_machine quick-budget
     "gh api repos/$repo/rules/branches/main --jq '.[] | select(.type == \"pull_request\").parameters.required_approving_review_count' | grep -q '^[1-9]'"
-  passes "no container privileges" on_machine 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
-  passes "no OpenRouter key or Supabase token in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
+  passes "no container privileges" on_machine quick-budget 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
+  passes "no OpenRouter key or Supabase token in quick-budget" on_machine quick-budget '! env | grep -qiE "openrouter|supabase"'
+  passes "no key at all in web" on_machine web '! env | grep -qiE "token|key|supabase|openrouter|gh_"'
+  passes "no repo copy in web" on_machine web '[[ ! -e ~/quick-budget ]]'
   say ""
   if ((failures == 0)); then
     say "All good. By hand, in a Quick Budget session: ask the agent to work on This device. It must be refused."
@@ -240,12 +281,12 @@ check() {
 
 logs() {
   local name
-  for name in roam quick-budget; do
+  for name in roam quick-budget web; do
     say "== $name"
     podman logs --tail "${1:-40}" "$name" 2>&1 || true
   done
   say "== refused websites"
-  for name in roam-proxy quick-budget-proxy; do
+  for name in roam-proxy quick-budget-proxy web-proxy; do
     podman logs --tail 200 "$name" 2>&1 | grep -iE 'filtered|refused' | tail -n 10 || true
   done
 }
@@ -331,7 +372,7 @@ github() {
 setup() {
   say "First-time setup. It is safe to run it again."
   say ""
-  say "Step 1 of 7: build and start"
+  say "Step 1 of 8: build and start"
   ask_setting SUPABASE_DEV_REF "Supabase Dev project ID"
   ask_setting SUPABASE_DEV_PUBLISHABLE_KEY "Supabase Dev publishable key"
   mkdir -p "$HOME/.local/bin"
@@ -344,7 +385,7 @@ setup() {
   # Starts everything after a reboot (needs lingering, HOST.md section 1).
   systemctl --user enable "$here/roam.service"
   say ""
-  say "Step 2 of 7: publish Roam to your phone"
+  say "Step 2 of 8: publish Roam to your phone"
   if tailscale serve status 2>/dev/null | grep -q ":$port"; then
     say "Already done."
   else
@@ -352,11 +393,11 @@ setup() {
     pause
   fi
   say ""
-  say "Step 3 of 7: sign in on the phone"
+  say "Step 3 of 8: sign in on the phone"
   say "  A new, empty Roam refuses the Tailscale address at first: do HOST.md section 6 before this step."
   if confirm "Do you need a sign-in link?"; then link; pause; fi
   say ""
-  say "Step 4 of 7: add the machine, on the Roam page"
+  say "Step 4 of 8: add the machine, on the Roam page"
   say "  Open Global's Settings (the gear). Under Machines, add a new SSH host:"
   say "    Host:              quick-budget   (Port becomes 2222 and User becomes node)"
   say "    How Pi signs in:   This machine's SSH setup   (leave Identity file empty)"
@@ -365,20 +406,35 @@ setup() {
   say "  Name it quick-budget and make it."
   pause
   say ""
-  say "Step 5 of 7: add the project, on the Roam page"
+  say "Step 5 of 8: add the project, on the Roam page"
   say "  New project:"
   say "    Name:      Quick Budget"
   say "    Machine:   quick-budget"
   say "    Folder:    /home/node/quick-budget"
   say "  Then, in the Quick Budget project's Settings, find This device, open its menu, and tap Disable here."
   say "  Always start sessions inside this project. Elsewhere, agents can still use This device, next to your key."
+  say "  In its Settings, also Disable here for the machine web."
   pause
   say ""
-  say "Step 6 of 7: the model key, on the Roam page"
+  say "Step 6 of 8: add the web machine and its project, on the Roam page"
+  say "  web has the open internet and no key: for research, on this repo or anything else."
+  say "  Global's Settings → Machines → new SSH host:"
+  say "    Host:              web   (Port becomes 2222 and User becomes node)"
+  say "    How Pi signs in:   This machine's SSH setup   (leave Identity file empty)"
+  say "  Tap Test connection. Compare the fingerprint with this one, then tap Trust this key:"
+  podman exec web ssh-keygen -lf /home/node/.ssh-server/host_key.pub | awk '{print "    " $2}'
+  say "  Name it web and make it. Then a new project:"
+  say "    Name:      Research   (or any name; use it for general questions too)"
+  say "    Machine:   web"
+  say "    Folder:    /home/node"
+  say "  In its Settings, Disable here for This device and for quick-budget."
+  pause
+  say ""
+  say "Step 7 of 8: the model key, on the Roam page"
   say "  In Global's Settings, open the OpenRouter provider and enter its API key. Do this only after step 5."
   pause
   say ""
-  say "Step 7 of 7: the Supabase tools"
+  say "Step 8 of 8: the Supabase tools"
   mcp
   pause
   say ""
@@ -393,9 +449,9 @@ delete_everything() {
   systemctl --user disable --now roam-github-token.timer || true
   systemctl --user disable roam.service || true
   stop quiet
-  podman volume rm -f "$data_volume" quick-budget-home
-  podman network rm -f "$roam_net" "$machine_net" roam-egress || true
-  podman rmi -f localhost/roam localhost/quick-budget localhost/roam-proxy localhost/roam-base || true
+  podman volume rm -f "$data_volume" quick-budget-home "$web_ssh_volume"
+  podman network rm -f "$roam_net" "$machine_net" "$web_net" roam-egress || true
+  podman rmi -f localhost/roam localhost/quick-budget localhost/web localhost/roam-proxy localhost/roam-base || true
   rm -rf "$config" "$HOME/.local/share/roam"
   rm -f "$HOME/.local/bin/roam"
   say "Deleted. Also run: sudo tailscale serve --https=$port off"
@@ -421,7 +477,7 @@ roam github-token  renew the agents' GitHub token now
 roam mcp        how to give agents the Supabase tools
 roam restart    stop, then start
 roam rebuild    build the containers again
-roam shell      a shell in quick-budget
+roam shell      a shell in quick-budget (or: roam shell web)
 roam delete-everything
 TEXT
 }
@@ -429,7 +485,7 @@ TEXT
 menu() {
   local choice
   say ""
-  say "Roam: $(state_of roam)     quick-budget: $(state_of quick-budget)"
+  say "Roam: $(state_of roam)     quick-budget: $(state_of quick-budget)     web: $(state_of web)"
   cat <<'TEXT'
 
   1  start     start everything
@@ -458,7 +514,7 @@ stop) stop ;;
 restart) stop quiet; start ;;
 logs) logs "${2:-40}" ;;
 github-token) github_token ;;
-shell) podman exec -it quick-budget bash ;;
+shell) podman exec -it "${2:-quick-budget}" bash ;;
 delete-everything) delete_everything ;;
 -h | --help) help ;;
 *) say "Unknown command: $command"; say ""; help; exit 1 ;;
