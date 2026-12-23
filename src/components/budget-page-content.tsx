@@ -192,9 +192,10 @@ export function BudgetPageContent({
             variant="outline"
             size="sm"
             onClick={() => setEditOpen(true)}
+            aria-label={isEmpty ? "Set Budget" : "Edit Budget"}
           >
             <Pencil className="h-4 w-4 mr-1" />
-            {isEmpty ? "Set Budget" : "Edit Budget"}
+            {isEmpty ? "Set" : "Edit"}
           </Button>
         </div>
       </div>
@@ -211,7 +212,7 @@ export function BudgetPageContent({
           <p className="text-sm mb-4">
             Set up your budget allocations to start tracking spending.
           </p>
-          <Button onClick={() => setEditOpen(true)}>Set Budget</Button>
+          <Button onClick={() => setEditOpen(true)} aria-label="Set Budget">Set</Button>
         </div>
       ) : (
         <div className="space-y-6">
