@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:db": "npm ci --prefix scripts/test-database --silent && node scripts/test-database/run.mjs",
     "types:generate": "supabase gen types typescript --local > src/lib/database.types.ts",
     "seed:reset": "supabase db reset",
     "setup:signing-keys": "node scripts/generate-signing-keys.mjs"
