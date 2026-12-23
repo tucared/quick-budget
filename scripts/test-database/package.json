@@ -1,0 +1,8 @@
+{
+  "name": "test-database",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@electric-sql/pglite": "0.4.6"
+  }
+}

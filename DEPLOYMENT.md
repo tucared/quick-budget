@@ -114,7 +114,8 @@ Every PR goes through the following gates before it can deploy:
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `checks.yml` | Every PR; push to `main` | `npm run lint` + `npm run typecheck` + `npm test` (Vitest) |
-| `database.yml` | Every PR; passes at once if `supabase/` is untouched | Builds a throwaway database from all migrations and seeds, then runs `supabase/tests/` |
+| `database.yml` | Every PR | `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
+| `supabase-build.yml` | PR touching `supabase/**` | The same build and tests on the real Supabase image. Slower and not required, but don't merge a migration while it is red |
 | `audit-packages.yml` | PR touching `package.json`/`package-lock.json`; push to `main` | `npm audit --omit=dev --audit-level=high` (fails on high/critical CVEs in prod deps; devDeps intentionally excluded) |
 | `generate-migration.yml` | PR touching `supabase/schemas/**` | Boots a local Postgres (via `supabase db start`), runs `supabase db diff`, auto-commits the generated migration back to the PR branch. No-op if schemas are in sync. |
 | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | `supabase db push` to prod, then `supabase db advisors --level error --fail-on error` to catch missing RLS |

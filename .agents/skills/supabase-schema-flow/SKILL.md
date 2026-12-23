@@ -55,7 +55,10 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 
 ## Tests
 
-The `database` check (`.github/workflows/database.yml`) builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). With Docker: `supabase db start && supabase test db`.
+`npm run test:db` builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). It takes seconds and needs no Docker: run it before you push. Two checks run the same files:
+
+- `database`, on every PR: that command. It uses PGlite, with what Supabase provides itself stubbed in `scripts/test-database/supabase-stub.sql`. If a migration needs more of Supabase, extend the stub.
+- `supabase`, on PRs that touch `supabase/`: the real Supabase image, about a minute. It alone can tell that Prod would refuse a statement for lack of rights, because PGlite runs as superuser.
 
 - **New table**: `01_household_isolation` fails until you give households A and B a row in it, or add it to `shared_tables` if every signed-in user may read it.
 - **New or changed budget function**: add its case to `02_budget_math`.
@@ -93,7 +96,8 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 | Workflow | When | What |
 |---|---|---|
 | `Generate Migration` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
-| `Database` | Every PR; tests only if `supabase/` changed | Migrations + seeds on a throwaway database, then `supabase/tests/` |
+| `Database` | Every PR | `npm run test:db` |
+| `Supabase build` | PR touching `supabase/**` | The same files on the real Supabase image |
 | `Migrate Prod` | Push to main touching `supabase/migrations/**` | `supabase db push` to Prod + security advisors gate |
 | `Reset Dev` | Daily 05:00 UTC + push to main touching `supabase/**` | Wipes Dev and reapplies main's migration chain |
 | `Backup Prod` | Daily 03:00 UTC | `pg_dump` of Prod |
