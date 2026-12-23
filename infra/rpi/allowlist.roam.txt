@@ -3,3 +3,5 @@
 ^mcp\.supabase\.com$
 ^api\.supabase\.com$
 ^mcp\.parallel\.ai$
+^api\.anthropic\.com$
+^platform\.claude\.com$

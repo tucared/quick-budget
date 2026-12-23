@@ -69,7 +69,7 @@ Seven rootless podman containers. `roam` and each machine have no way out except
 | Job | page, sessions, model calls | the agents' files and commands | research: reads the internet, changes nothing |
 | Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, SSH host key | `web-ssh`: the SSH host key only |
 | Reaches | `allowlist.roam.txt` | `allowlist.quick-budget.txt`, plus the one Supabase Dev project | the public internet on ports 80 and 443 (`squid.conf`). Not this Pi, the other containers, Tailscale or the home network |
-| Keys | OpenRouter, Supabase sign-in | the App's GitHub token (an hour), Supabase Dev's public values | none. It reads the repo from GitHub like anyone |
+| Keys | OpenRouter, Supabase sign-in, Anthropic | the App's GitHub token (an hour), Supabase Dev's public values | none. It reads the repo from GitHub like anyone |
 | Memory limit | 2 GB | 3 GB | 1 GB |
 
 ### Keys
@@ -77,6 +77,7 @@ Seven rootless podman containers. `roam` and each machine have no way out except
 | Key | Kept | Can an agent read it? | Limits |
 |---|---|---|---|
 | OpenRouter | Roam's vault | no | spending limit on OpenRouter |
+| Anthropic | Roam's vault | no | Console key with a spending limit, or the plan's usage limits / extra usage |
 | Supabase sign-in (MCP) | Roam's vault | no, only use its tools | the server address allows Dev only; the sign-in itself covers the organization |
 | GitHub App key | `~/.config/roam/` on the host | no | |
 | Roam's SSH key for the machines | `roam-spike-data` | no | opens the machines only |

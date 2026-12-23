@@ -289,6 +289,8 @@ check() {
   passes "Chromium starts" on_machine quick-budget 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
   passes "Supabase Dev answers" on_machine quick-budget 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
   passes "Roam reaches the Supabase MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.supabase.com/mcp
+  # Not platform.claude.com: it rate-limits datacenter IPs, such as the GitHub runner that runs this.
+  passes "Roam reaches Anthropic" podman exec roam curl -sS -m 20 -o /dev/null https://api.anthropic.com/v1/models
   passes "Roam reaches the Parallel MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.parallel.ai/mcp
   say "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
@@ -471,6 +473,7 @@ setup() {
   say ""
   say "Step 7 of 8: the model key, on the Roam page"
   say "  In Global's Settings, open the OpenRouter provider and enter its API key. Do this only after step 5."
+  say "  Or add Anthropic: an API key from its Console is the reliable way; the plan sign-in uses extra usage."
   pause
   say ""
   say "Step 8 of 8: the Supabase and web search tools"
