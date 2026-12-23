@@ -53,6 +53,17 @@ Steady-state options and grants are owned by `supabase/migrations/20260515190000
 
 Real body changes (new columns exposed, join restructured, etc.) are hand-authored: write a migration that does `CREATE OR REPLACE VIEW … WITH (security_invoker = true) AS …` plus the four grant statements. Column drops or renames on view-referenced columns also need a hand-authored migration that drops the view first (or modifies it to no longer reference the column) — Postgres will error during `migration up` if the dependency is left dangling, which is loud and correct.
 
+## Tests
+
+The `database` check (`.github/workflows/database.yml`) builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). With Docker: `supabase db start && supabase test db`.
+
+- **New table**: `01_household_isolation` fails until you give households A and B a row in it, or add it to `shared_tables` if every signed-in user may read it.
+- **New or changed budget function**: add its case to `02_budget_math`.
+- A failing test means the migration is wrong until shown otherwise. Say so in the PR if you change what a test expects.
+- **After the bot commits a migration**, no check runs on its commit: GitHub doesn't start workflows for it. Pull it and push your next commit, or ask the owner to close and reopen the PR.
+
+It uses fake data, so it can't catch a migration that fails only on Prod's rows (a new `NOT NULL` or `CHECK`): look for those yourself.
+
 ## Dogfooding on Dev
 
 Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily 05:00 UTC `Reset Dev` cron.
@@ -82,6 +93,7 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 | Workflow | When | What |
 |---|---|---|
 | `Generate Migration` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
+| `Database` | Every PR; tests only if `supabase/` changed | Migrations + seeds on a throwaway database, then `supabase/tests/` |
 | `Migrate Prod` | Push to main touching `supabase/migrations/**` | `supabase db push` to Prod + security advisors gate |
 | `Reset Dev` | Daily 05:00 UTC + push to main touching `supabase/**` | Wipes Dev and reapplies main's migration chain |
 | `Backup Prod` | Daily 03:00 UTC | `pg_dump` of Prod |
