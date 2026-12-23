@@ -78,12 +78,14 @@ case "$*" in *access_tokens) echo '{ "token": "ghs_test" }' ;; *) echo '{ "id": 
 X
 openssl genrsa -out "$t/home/.config/roam/github-app.pem" 2048 2>/dev/null
 openssl rsa -in "$t/home/.config/roam/github-app.pem" -pubout -out "$t/public.pem" 2>/dev/null
+printf "SUPABASE_DEV_REF='madeupproject'\nSUPABASE_DEV_PUBLISHABLE_KEY='made-up'\n" > "$t/home/.config/roam/.env"
 roam() { run "$here/roam" "$@" 2>&1; }
 
 out=$(echo 123 | roam github) || bad "roam github: $out"
 out=$(roam start) || bad "roam start: $out"
 grep -q '^Ready' <<<"$out" || bad "roam start: $out"
 [[ $(cat "$t/token") == ghs_test ]] || bad "quick-budget got no GitHub token"
+grep -qF '^madeupproject\.supabase\.co$' "$t/home/.local/share/roam/allowlist.quick-budget" || bad "the Dev project is not on the allowlist"
 ok "roam start, with a GitHub token"
 
 out=$(roam check) || true

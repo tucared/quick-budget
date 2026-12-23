@@ -23,6 +23,7 @@ die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 confirm() { local answer; read -rp "$1 [y/N] " answer || return 1; [[ $answer == [yY]* ]]; }
 pause() { local _; read -rp "Press Enter when done. " _ || exit 1; }
 # One value from the settings file, empty when it is not there.
+# shellcheck disable=SC1090
 setting() { [[ ! -f $envfile ]] || (. "$envfile"; printf %s "${!1:-}"); }
 running() { [[ $(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null) == true ]]; }
 state_of() { if running "$1"; then echo running; else echo stopped; fi; }
@@ -264,6 +265,8 @@ check_web() {
   denied "the Pi and the home network" http://192.168.1.77/
   denied "the home network over HTTPS" https://192.168.1.77/
   denied "Tailscale devices" http://100.100.100.100/
+  denied "other private networks" http://172.16.0.1/
+  denied "link-local addresses" http://169.254.169.254/
   denied "a private IPv6 address" 'http://[fd00::1]/'
   # The one a list of names can't catch. nip.io is a public service that answers with the address in the name.
   denied "a public name that points to the home network (uses nip.io)" http://x.192.168.1.77.nip.io/
