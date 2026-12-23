@@ -42,14 +42,14 @@ Rules that keep machines apart:
 - Its own network and proxy. No key unless the job needs it.
 - Its own Roam project, with every other machine and "This device" disabled there.
 
-In this folder, with `NAME` for the machine and the next free network, `10.89.10.0/24`:
+In this folder, with `NAME` for the machine and the next free network. `10.89.8`, `.9` and `.10` are taken; the steps say `10.89.11.0/24`:
 
-1. `Containerfile.NAME` and `start-NAME.sh`, from the `quick-budget` ones. Keep the SSH server part as it is; change the repo and the variables. For a machine that needs no repo, start from the `web` ones.
-2. `allowlist.NAME.txt`, an `Allow 10.89.10.0/24` line in `tinyproxy.conf`, and an instructions file for its agents.
-3. `start-roam.sh`: a `Host NAME` block with `HostName 10.89.10.3`.
+1. `Containerfile.NAME` and `start-NAME.sh`, from the `quick-budget` ones. Keep the SSH server part as it is, and a base image with OpenSSH 9.8 or newer (Debian trixie); change the repo and the variables. For a machine that needs no repo, start from the `web` ones.
+2. `allowlist.NAME.txt`, an `Allow 10.89.11.0/24` line in `tinyproxy.conf`, and an instructions file for its agents.
+3. `start-roam.sh`: a `Host NAME` block with `HostName 10.89.11.3`, before the line that says `CONFIG`. A mistake here stops Roam itself, so run the script once with stand-ins for `ssh-keygen`, `socat` and `pi-roam`.
 4. `roam`, everywhere `quick-budget` appears (`grep -n quick-budget roam`):
    - `containers`, `build`, and the image list in `start`
-   - `start`: create the network with `--internal`, run its proxy on `.2`, add `--network NAME-internal:ip=10.89.10.4` to the `roam` container, run the machine on `.3` with its own volume and memory limit, its proxy variables pointing to `10.89.10.2`, `ROAM_PUBLIC_KEY`, and its instructions file mounted; wait for it
+   - `start`: create the network with `--internal`, run its proxy on `.2`, add `--network NAME-internal:ip=10.89.11.4` to the `roam` container, run the machine on `.3` with its own volume and memory limit, its proxy variables pointing to `10.89.11.2`, `ROAM_PUBLIC_KEY`, and its instructions file mounted; wait for it
    - `on_machine`: take the machine's name
    - `check`: the same tests, plus one that each machine can't reach the other
    - `github_token` and `mint_token`, only if it may push. `repo` is fixed there, and the App must be installed on another repo
@@ -69,6 +69,11 @@ Then the owner, on the Roam page:
 
 ## A machine with open internet
 
-`web` is the one machine that reaches everything. Its proxy (`web-proxy`) runs the same tinyproxy image with `tinyproxy-open.conf`: every host is allowed except the names in `denylist.web.txt`. To refuse more, add a line there (anchored on both ends), then `roam restart`. Give such a machine no key at all: it reads whatever the internet says, and a page can carry instructions as well as facts.
+`web` is the example. Give such a machine no key at all: it reads whatever the internet says, and a page can carry instructions as well as facts.
 
-Known gap: tinyproxy filters the **name** asked for, never the address it resolves to, so a public name that points to a private address would reach Pi-hole and the home network. `roam check` tests names and addresses as written, not this case. Closing it means a proxy that checks the address it connects to (Squid's `dst` rules, for example), with its own image and a test in `check`.
+- **Its proxy must check addresses, not names.** `web-proxy` is Squid (`squid.conf`): it resolves a name, then refuses private addresses. A list of names can't do this: `x.192.168.1.77.nip.io` is a public name for a device at home, and `0300.0250.1.77` is another way to write its address.
+- **Its proxy needs its own egress network** (`web-egress`). On `roam-egress` it would sit next to `roam-front`, the door to Roam's page.
+- **Public DNS only**, so names of containers and devices at home don't exist for it.
+- A second one: its own proxy and egress network, with its own range in `squid.conf`.
+
+`roam check` tests each of these. Change `squid.conf` only together with those tests, then `roam update`: the file is part of the image.

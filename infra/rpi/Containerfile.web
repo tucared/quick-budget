@@ -1,17 +1,18 @@
 # The web machine: open internet for research, no key, no repo of its own. Agents clone what they need into /tmp.
-FROM docker.io/library/debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+# Same base as quick-budget: start-web.sh needs its OpenSSH (9.8 or newer).
+FROM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
 
 # The packaged SSH host keys are removed: the machine makes its own at its first start.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bash ca-certificates curl fd-find git less openssh-server procps ripgrep \
   && ln -s /usr/bin/fdfind /usr/local/bin/fd \
-  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
-  && useradd -m -u 1000 -s /bin/bash node
+  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
 # No gh, no credential helper, no token: GitHub answers a public clone to anyone, and nothing can be pushed.
 
-# Made here so the home folder has it, owned by node; `roam` mounts the real file over it.
+# Made here so both exist and belong to node: `roam` mounts the instructions over one, the host key's volume over the other.
 RUN install -d -o node -g node /home/node/.config /home/node/.config/pi \
+  && install -d -o node -g node -m 700 /home/node/.ssh-server \
   && install -o node -g node -m 644 /dev/null /home/node/.config/pi/AGENTS.md
 
 COPY start-web.sh /usr/local/bin/start-web
