@@ -185,7 +185,7 @@ export function BudgetPageContent({
   return (
     <>
       {/* Header with month nav and action buttons */}
-      <div className="flex items-center justify-between gap-2 mb-6">
+      <div className="flex items-center justify-between gap-1 sm:gap-2 mb-6">
         <MonthNavigator budgetMonth={budgetMonth} />
         <div className="flex gap-2">
           <Button
@@ -212,7 +212,7 @@ export function BudgetPageContent({
           <p className="text-sm mb-4">
             Set up your budget allocations to start tracking spending.
           </p>
-          <Button onClick={() => setEditOpen(true)} aria-label="Set Budget">Set</Button>
+          <Button onClick={() => setEditOpen(true)}>Set Budget</Button>
         </div>
       ) : (
         <div className="space-y-6">

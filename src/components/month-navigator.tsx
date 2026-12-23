@@ -31,7 +31,7 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1 sm:gap-2">
       <Button
         variant="ghost"
         size="icon"
@@ -40,7 +40,7 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
       >
         <ChevronLeft className="h-5 w-5" />
       </Button>
-      <span className="text-lg font-semibold min-w-0 sm:min-w-[160px] text-center">
+      <span className="text-lg font-semibold min-w-[150px] sm:min-w-[160px] text-center whitespace-nowrap">
         {format(current, "MMMM yyyy")}
       </span>
       <Button
