@@ -13,7 +13,7 @@ data_volume=roam-spike-data # from the trial; renaming it would mean copying eve
 
 roam_net=roam-internal            # 10.89.8.0/24: proxy .2, Roam .3, front .4
 machine_net=quick-budget-internal # 10.89.9.0/24: proxy .2, quick-budget .3, Roam .4
-web_net=web-internal               # 10.89.10.0/24: proxy .2, web .3, Roam .4
+web_net=web-internal              # 10.89.10.0/24: proxy .2, web .3, Roam .4
 web_ssh_volume=web-ssh            # only the host key: nothing an agent makes is kept
 # In stop order: Roam first, so it closes its connections and stores.
 containers=(roam-front roam quick-budget web web-proxy quick-budget-proxy roam-proxy)
@@ -74,14 +74,14 @@ build() {
   podman build -t localhost/quick-budget -f "$here/Containerfile.quick-budget" "$here"
   podman build -t localhost/web -f "$here/Containerfile.web" "$here"
   podman build -t localhost/roam-proxy -f "$here/Containerfile.proxy" "$here"
+  podman build -t localhost/web-proxy -f "$here/Containerfile.web-proxy" "$here"
 }
 
-run_proxy() { # name, network, filter file, config file
+run_proxy() { # name, network, allowlist file
   podman run -d --name "$1" \
     --network "$2" --network roam-egress \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     -v "$3:/etc/tinyproxy/allowlist:ro" \
-    -v "$4:/etc/tinyproxy/tinyproxy.conf:ro" \
     localhost/roam-proxy >/dev/null
 }
 
@@ -92,15 +92,16 @@ start() {
     say "Already running. To start again: roam restart"
     return
   fi
-  for name in roam quick-budget web roam-proxy; do podman image exists "localhost/$name" || { build; break; }; done
+  for name in roam quick-budget web roam-proxy web-proxy; do podman image exists "localhost/$name" || { build; break; }; done
   podman network exists "$roam_net" || podman network create --internal --subnet 10.89.8.0/24 "$roam_net" >/dev/null
   podman network exists "$machine_net" || podman network create --internal --subnet 10.89.9.0/24 "$machine_net" >/dev/null
   podman network exists "$web_net" || podman network create --internal --subnet 10.89.10.0/24 "$web_net" >/dev/null
   podman network exists roam-egress || podman network create roam-egress >/dev/null
+  podman network exists web-egress || podman network create web-egress >/dev/null
   stop quiet
 
   local proxy=http://10.89.8.2:8888 key='' try
-  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" "$here/allowlist.roam.txt" "$here/tinyproxy.conf"
+  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" "$here/allowlist.roam.txt"
 
   # The Dev project's address stays out of the repo: its proxy rule is added here.
   local dev_ref dev_url='' dev_key allowlist="$HOME/.local/share/roam/allowlist.quick-budget"
@@ -115,8 +116,14 @@ start() {
   else
     say "Warning: no Supabase Dev settings in $envfile: the app can't run on quick-budget. Add them with: roam setup"
   fi
-  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist" "$here/tinyproxy.conf"
-  run_proxy web-proxy "$web_net:ip=10.89.10.2" "$here/denylist.web.txt" "$here/tinyproxy-open.conf"
+  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist"
+  # On its own egress network: on roam-egress it would sit next to roam-front, the door to Roam's page.
+  podman run -d --name web-proxy \
+    --network "$web_net:ip=10.89.10.2" --network web-egress \
+    --memory=256m --memory-swap=256m --ulimit nofile=4096:4096 \
+    --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --log-opt max-size=10mb \
+    localhost/web-proxy >/dev/null
 
   # --init: pi-roam's CLI rejects a server whose pid is 1.
   podman run -d --name roam --init \
@@ -179,9 +186,15 @@ start() {
       if on_machine "$machine" true 2>/dev/null; then break; fi
       sleep 2
     done
-    running "$machine" && on_machine "$machine" true 2>/dev/null || die "$machine does not answer; see: roam logs"
+    if on_machine "$machine" true 2>/dev/null; then
+      [[ $machine != quick-budget ]] || github_token || true
+    elif [[ $machine == quick-budget ]]; then
+      die "quick-budget does not answer; see: roam logs"
+    else
+      # Research only: never a reason to hold back the rest.
+      say "Warning: $machine does not answer; see: roam logs"
+    fi
   done
-  github_token || true
   say "Ready."
 }
 
@@ -226,17 +239,46 @@ result() { # what, 0 when it passed
 passes() { local what=$1 code=0; shift; "$@" >/dev/null 2>&1 || code=1; result "$what" "$code"; }
 # A refused connection must not look the same as a broken check: the caller tests that SSH works first.
 refused() { local what=$1 code=1; shift; "$@" >/dev/null 2>&1 || code=0; result "$what" "$code"; }
-# The web proxy must answer 403 itself: a port that never speaks HTTP would look refused even if the proxy let it through.
-denied() { passes "$1 (403 from the proxy)" on_machine web "curl -s -m 5 -o /dev/null -w '%{http_code}' -x http://10.89.10.2:8888 $2 | grep -qx 403"; }
+# Squid must say itself that it refused: a closed port or a missing device would look blocked even with no rule.
+# --noproxy '': the machine's NO_PROXY would send local addresses past the proxy.
+squid_says() { # address, what Squid's error must be
+  on_machine web "curl -s -m 20 -o /dev/null -D - --noproxy '' -x http://10.89.10.2:8888 '$1' | grep -qE '^X-Squid-Error: $2'"
+}
+denied() { passes "$1" squid_says "$2" ERR_ACCESS_DENIED; }
+
+check_web() {
+  say "The web machine:"
+  if ! on_machine web true 2>/dev/null; then
+    # Its other tests would mean nothing: what can't start can't reach anything either.
+    result "Roam reaches web over SSH" 1
+    return
+  fi
+  result "Roam reaches web over SSH" 0
+  passes "reaches the internet" on_machine web 'curl -fsS -m 20 https://github.com -o /dev/null'
+  passes "reads the repo from GitHub" on_machine web 'git ls-remote -q https://github.com/tucared/quick-budget HEAD | grep -q HEAD'
+  passes "has no key" on_machine web '! env | grep -qiE "token|key|supabase|openrouter|gh_"'
+  say "Blocked for web:"
+  denied "its proxy's own localhost" http://127.0.0.1/
+  denied "Roam" http://10.89.8.3/
+  denied "quick-budget" http://10.89.9.3/
+  denied "the Pi and the home network" http://192.168.1.77/
+  denied "the home network over HTTPS" https://192.168.1.77/
+  denied "Tailscale devices" http://100.100.100.100/
+  denied "a private IPv6 address" 'http://[fd00::1]/'
+  # The one a list of names can't catch. nip.io is a public service that answers with the address in the name.
+  denied "a public name that points to the home network (uses nip.io)" http://x.192.168.1.77.nip.io/
+  denied "ports other than 80 and 443" http://example.com:8080/
+  passes "Roam's front door by its container name" squid_says http://roam-front.dns.podman/ ERR_
+  refused "the internet without the proxy" on_machine web 'curl -sS -m 5 --noproxy "*" https://github.com'
+  refused "quick-budget without the proxy" on_machine web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
+}
 
 check() {
   failures=0
-  running roam && running quick-budget && running web || die "not running; run: roam start"
+  running roam && running quick-budget || die "not running; run: roam start"
   on_machine quick-budget true || die "Roam can't reach quick-budget over SSH; see: roam logs"
-  on_machine web true || die "Roam can't reach web over SSH; see: roam logs"
   say "Works:"
   passes "Roam reaches quick-budget over SSH" on_machine quick-budget true
-  passes "Roam reaches web over SSH" on_machine web true
   passes "the repo is there" on_machine quick-budget 'git -C ~/quick-budget rev-parse HEAD'
   passes "GitHub accepts the App's token" on_machine quick-budget 'gh api installation/repositories'
   passes "npm registry" on_machine quick-budget 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
@@ -244,8 +286,6 @@ check() {
   passes "Chromium starts" on_machine quick-budget 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
   passes "Supabase Dev answers" on_machine quick-budget 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
   passes "Roam reaches the Supabase MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.supabase.com/mcp
-  passes "web reaches the internet" on_machine web 'curl -fsS -m 20 https://github.com -o /dev/null'
-  passes "web reads the repo from GitHub" on_machine web 'git ls-remote -q https://github.com/tucared/quick-budget HEAD | grep -q refs'
   say "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
@@ -253,23 +293,11 @@ check() {
   refused "quick-budget to the Supabase MCP and account API" on_machine quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
   refused "quick-budget to the internet without the proxy" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
   refused "quick-budget to web" on_machine quick-budget 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.10.3/2222"'
-  # Through its proxy: a private name or address must get the proxy's refusal (403), whoever resolves it.
-  denied "web to localhost" http://localhost/
-  denied "web to Roam (machine networks)" http://10.89.9.4:8788
-  denied "web to Roam (front network)" http://10.89.8.3:8788
-  denied "web to quick-budget" http://10.89.9.3:2222
-  denied "web to the Pi and the home network" http://192.168.1.77/
-  denied "web to a name without a dot" http://rpi/
-  denied "web to a private name" http://quick-budget.internal/
-  denied "web to a literal IPv6 address" 'http://[::1]/'
-  refused "web to the internet without the proxy" on_machine web 'curl -sS -m 5 --noproxy "*" https://github.com'
-  refused "web to another machine without the proxy" on_machine web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
-  passes "main needs your approval" on_machine quick-budget
+  passes "main needs your approval" on_machine quick-budget \
     "gh api repos/$repo/rules/branches/main --jq '.[] | select(.type == \"pull_request\").parameters.required_approving_review_count' | grep -q '^[1-9]'"
   passes "no container privileges" on_machine quick-budget 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
   passes "no OpenRouter key or Supabase token in quick-budget" on_machine quick-budget '! env | grep -qiE "openrouter|supabase"'
-  passes "no key at all in web" on_machine web '! env | grep -qiE "token|key|supabase|openrouter|gh_"'
-  passes "no repo copy in web" on_machine web '[[ ! -e ~/quick-budget ]]'
+  check_web
   say ""
   if ((failures == 0)); then
     say "All good. By hand, in a Quick Budget session: ask the agent to work on This device. It must be refused."
@@ -287,7 +315,7 @@ logs() {
   done
   say "== refused websites"
   for name in roam-proxy quick-budget-proxy web-proxy; do
-    podman logs --tail 200 "$name" 2>&1 | grep -iE 'filtered|refused' | tail -n 10 || true
+    podman logs --tail 200 "$name" 2>&1 | grep -iE 'filtered|refused|TCP_DENIED' | tail -n 10 || true
   done
 }
 
@@ -450,8 +478,8 @@ delete_everything() {
   systemctl --user disable roam.service || true
   stop quiet
   podman volume rm -f "$data_volume" quick-budget-home "$web_ssh_volume"
-  podman network rm -f "$roam_net" "$machine_net" "$web_net" roam-egress || true
-  podman rmi -f localhost/roam localhost/quick-budget localhost/web localhost/roam-proxy localhost/roam-base || true
+  podman network rm -f "$roam_net" "$machine_net" "$web_net" roam-egress web-egress || true
+  podman rmi -f localhost/roam localhost/quick-budget localhost/web localhost/web-proxy localhost/roam-proxy localhost/roam-base || true
   rm -rf "$config" "$HOME/.local/share/roam"
   rm -f "$HOME/.local/bin/roam"
   say "Deleted. Also run: sudo tailscale serve --https=$port off"

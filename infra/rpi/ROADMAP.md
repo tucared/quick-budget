@@ -4,7 +4,6 @@ How to add any of these: [CHANGING.md](./CHANGING.md).
 
 ## Roam
 
-- A proxy that checks addresses for `web` (Squid), so a public name pointing to a private address is refused too (README.md, Known limits)
 - A way to carry a Research document into a Quick Budget session without retyping it
 - Chat project with no machine; check which of Roam's own tools the agent keeps there
 - Tailscale sign-in plugin: `tailscale serve` tells Roam who is asking (`Tailscale-User-Login`), so cleared browser data needs no new link

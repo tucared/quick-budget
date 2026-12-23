@@ -62,21 +62,15 @@ rpi host ─ 127.0.0.1:8787 ─► roam-front ─► roam ───────�
   └──────────────────────────────────► quick-budget ──────► quick-budget-proxy ─► GitHub, npm, Supabase Dev
 ```
 
-Seven rootless podman containers. Each machine has no way out except its own proxy, and no way to reach Roam or the other machine.
+Seven rootless podman containers. `roam` and each machine have no way out except their own proxy. No machine can reach Roam or another machine.
 
 | | `roam` | `quick-budget` | `web` |
 |---|---|---|---|
 | Job | page, sessions, model calls | the agents' files and commands | research: reads the internet, changes nothing |
 | Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, SSH host key | `web-ssh`: the SSH host key only |
-| Reaches | `allowlist.roam.txt` | `allowlist.quick-budget.txt`, plus the one Supabase Dev project | every host except `denylist.web.txt`: private addresses, the machines, the home network |
+| Reaches | `allowlist.roam.txt` | `allowlist.quick-budget.txt`, plus the one Supabase Dev project | the public internet on ports 80 and 443 (`squid.conf`). Not this Pi, the other containers, Tailscale or the home network |
 | Keys | OpenRouter, Supabase sign-in | the App's GitHub token (an hour), Supabase Dev's public values | none. It reads the repo from GitHub like anyone |
 | Memory limit | 2 GB | 3 GB | 1 GB |
-
-| | `roam` | `quick-budget` |
-|---|---|---|
-| Job | page, sessions, model calls | the agents' files and commands |
-| Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, SSH host key |
-| Allowlist | `allowlist.roam.txt` | `allowlist.quick-budget.txt`, plus the one Supabase Dev project |
 
 ### Keys
 
@@ -95,7 +89,8 @@ Seven rootless podman containers. Each machine has no way out except its own pro
 |---|---|
 | `roam` | everything the command does |
 | `Containerfile.*`, `start-*.sh` | the images and what they run |
-| `allowlist.*.txt`, `tinyproxy.conf`, `denylist.web.txt` | what each proxy lets through |
+| `allowlist.*.txt`, `tinyproxy.conf` | what the `roam` and `quick-budget` proxies let through |
+| `squid.conf` | what the `web` proxy refuses |
 | `machine-instructions.md`, `web-instructions.md` | rules for agents, mounted read-only as each machine's `~/.config/pi/AGENTS.md` |
 | `gh.sh`, `roam-github-token.*` | `gh` with the current token, and the timer that renews it |
 | `roam.service` | starts everything after a reboot |
@@ -110,7 +105,8 @@ The host runs them from `~/sandbox-src`, a clone of `main` that no agent can wri
 - **SSH, not podman.** Access to podman is access to the host user's files. So Roam can't create machines: the `roam` script does.
 - **The Supabase MCP is added in Roam, not on the machine.** The sign-in stays in the vault. The CLI would need a powerful token on the machine, and database ports the proxy blocks. A local Supabase needs Docker.
 - **One shared clone, no worktrees.** Simplest with one session at a time. For parallel work, add a second identical machine.
-- **The machine that reads the internet has no key.** Web pages carry instructions for agents; on `web` they can reach nothing but more web pages. The machine with the token, `quick-budget`, reaches an allowlist of four hosts. A person carries findings from one to the other.
+- **The machine that reads the internet has no key.** Web pages carry instructions for agents; on `web` they can reach nothing but more web pages. The machine with the token, `quick-budget`, reaches a short allowlist. A person carries findings from one to the other, and reads them first.
+- **Squid for `web`, tinyproxy for the rest.** An allowlist can go by names. "Everything but the home network" can't: any public name may point to a private address. Squid resolves the name, then checks the address.
 - **Port 8443**, because Pi-hole has 443. **`--init`**, because Roam's command line refuses a server whose pid is 1.
 
 ## When something is wrong
@@ -127,7 +123,7 @@ Start with `roam check`.
 | `gh: no GitHub token` or 401 | `roam github-token`. If that fails: `roam github` |
 | Supabase tools are missing | Open the MCP server in the project's Settings: sign in again or Reconnect |
 | The machine is "Unavailable" | `roam start`, then `roam logs` |
-| `web` refuses a website | Expected for a private address or a name without a dot (`denylist.web.txt`). Anything else: `roam check`, then `roam logs` |
+| `web` can't open a website | Expected for a private address, or a port other than 80 and 443. Anything else: `roam check`, then `roam logs` |
 | `ssh rpi` shows a link | Normal: Tailscale asks you to confirm every 12 hours |
 
 ## Known limits
@@ -137,7 +133,6 @@ Start with `roam check`.
 - The approval rule covers the App only. Claude Code sessions act as the owner.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
 - The Tricount sync can't be tested here: its API is not on the allowlist.
-- **`web`'s proxy filters names, not addresses.** tinyproxy refuses `10.89.8.3`, `localhost` or `rpi` because of how they are written; a public domain that resolves to a private address would get through, to Pi-hole or a device on the home network. Outside its proxy, `web` has no route at all. A proxy that checks the address (Squid) closes this (ROADMAP.md).
 - `web` keeps nothing an agent makes. A document written in Roam survives; a clone in `/tmp` doesn't.
 - No backup. A dead SD card loses the conversations, unpushed work, Roam's settings and sign-ins, and the App key. HOST.md rebuilds the rest, with a new App key. A copy of `roam-spike-data` would hold the vault key.
 - Pi Roam can't be pinned (`Containerfile.roam-base`): its image is built once and kept. Base images and `gh` are pinned; Debian packages, Chromium included, are as new as the last time their image layer was built.

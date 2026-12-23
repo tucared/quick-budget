@@ -13,7 +13,6 @@ Host quick-budget
   User node
   IdentityFile /data/machine-ssh/id_ed25519
   IdentitiesOnly yes
-CONFIG
 
 Host web
   HostName 10.89.10.3
