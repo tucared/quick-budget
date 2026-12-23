@@ -1,8 +1,9 @@
 # rpi roadmap
 
+How to add any of these: [CHANGING.md](./CHANGING.md).
+
 ## Roam
 
-- Supabase MCP for Dev, added in Roam (sign-in in its vault, not on the machine)
 - `web` machine: open internet with private addresses blocked (tinyproxy can't do that reliably), no keys, its own clone of the repo and never a shared folder
 - Chat project with no machine; check which of Roam's own tools the agent keeps there
 - Tailscale sign-in plugin: `tailscale serve` tells Roam who is asking (`Tailscale-User-Login`), so cleared browser data needs no new link
