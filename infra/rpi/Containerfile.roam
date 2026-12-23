@@ -1,0 +1,11 @@
+# Our parts on top of Roam: an SSH client to reach the machines, and the entrypoint. Safe to rebuild at any time.
+FROM localhost/roam-base
+
+USER root
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssh-client \
+  && rm -rf /var/lib/apt/lists/*
+COPY start-roam.sh /usr/local/bin/start-roam
+
+USER roam
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/start-roam"]

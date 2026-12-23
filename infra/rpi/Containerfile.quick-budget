@@ -1,0 +1,34 @@
+# The quick-budget machine: where Roam's agents read, write and run commands, over SSH.
+FROM docker.io/library/node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+
+ARG GH_VERSION=2.102.0
+ARG GH_SHA256=7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef6484
+
+# The packaged SSH host keys are removed: the machine makes its own at its first start.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bash ca-certificates curl fd-find git less openssh-server procps ripgrep \
+  && ln -s /usr/bin/fdfind /usr/local/bin/fd \
+  && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
+
+RUN cd /tmp \
+  && curl -fsSLo gh.tgz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_arm64.tar.gz" \
+  && echo "${GH_SHA256}  gh.tgz" | sha256sum -c - \
+  && tar -xzf gh.tgz -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_arm64/bin/gh" \
+  && rm -f gh.tgz
+
+RUN git config --system credential.https://github.com.helper '!gh auth git-credential' \
+  && git config --system user.name "Tucared (pi)" \
+  && git config --system user.email 20599978+tucared@users.noreply.github.com
+
+# Made here so the volume's first copy of the home folder has it, owned by node; `roam` mounts the real file over it.
+RUN install -d -o node -g node /home/node/.config /home/node/.config/pi \
+  && install -o node -g node -m 644 /dev/null /home/node/.config/pi/AGENTS.md
+
+ENV npm_config_ignore_scripts=true \
+    NEXT_TELEMETRY_DISABLED=1
+
+COPY start-quick-budget.sh /usr/local/bin/start-quick-budget
+
+USER node
+WORKDIR /home/node
+ENTRYPOINT ["/bin/bash", "/usr/local/bin/start-quick-budget"]

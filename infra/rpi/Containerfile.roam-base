@@ -1,0 +1,19 @@
+# Pi Roam and its Node. NOT pinned: the installer takes the build its channel holds today (it checks each piece's sha256
+# against the channel's manifest). So `roam` builds this image once and keeps it; `roam upgrade` replaces it on purpose.
+FROM docker.io/library/debian:bookworm-20261123-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+# socat: Roam listens on 127.0.0.1 only, start-roam.sh forwards to it. git, tar: Roam's plugin sources need them.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends bash ca-certificates curl git procps socat tar \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 -s /bin/bash roam && mkdir /data && chown roam:roam /data
+
+USER roam
+WORKDIR /home/roam
+RUN curl -fsSL https://pi.dev/roam/install.sh -o /tmp/install.sh \
+  && sh /tmp/install.sh \
+  && rm /tmp/install.sh
+
+ENV PATH=/home/roam/.local/bin:/home/roam/.local/share/pi/install/bin:$PATH
+RUN command -v pi-roam

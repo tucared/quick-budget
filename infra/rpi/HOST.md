@@ -1,6 +1,6 @@
 # rpi host runbook
 
-Fresh SD card → working rpi (Pi-hole for the TV + the pi sandbox). Run the host commands on the rpi as `max`. Hardware: Raspberry Pi 5, 8 GB, Raspberry Pi OS Lite (Debian 12 bookworm, arm64), Wi‑Fi.
+Fresh SD card → working rpi (Pi-hole for the TV + Pi Roam). Run the host commands on the rpi as `max`. Hardware: Raspberry Pi 5, 8 GB, Raspberry Pi OS Lite (Debian 12 bookworm, arm64), Wi‑Fi.
 
 ## 1. Base system
 
@@ -45,6 +45,7 @@ sudo tailscale up --ssh --accept-dns=false --hostname=rpi --advertise-tags=tag:r
 ```
 - `--accept-dns=false`: Tailscale must not touch the resolver Pi-hole relies on.
 - Tagged nodes don't expire; the tag isn't tied to your login.
+- `tcp:8443` in the policy below is Roam's page.
 
 Tailnet policy (admin console → Access controls):
 ```jsonc
@@ -54,7 +55,7 @@ Tailnet policy (admin console → Access controls):
   },
   "grants": [
     {"src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["*"]},
-    {"src": ["autogroup:member"], "dst": ["tag:rpi"], "ip": ["tcp:22", "udp:60000-61000"]},
+    {"src": ["autogroup:member"], "dst": ["tag:rpi"], "ip": ["tcp:22", "tcp:8443", "udp:60000-61000"]},
   ],
   "ssh": [
     {
@@ -71,7 +72,7 @@ No grant has `tag:rpi` as source, so the rpi can't reach your other devices.
 
 ## 4. Host config files
 
-Clone the host-only copy of the repo first (pi never sees it; see README), then:
+Clone the host-only copy of the repo first (no agent can write to it; see README), then:
 
 ```bash
 git clone https://github.com/tucared/quick-budget ~/sandbox-src
@@ -100,26 +101,29 @@ cat /proc/$(pidof pihole-FTL)/oom_score_adj             # -900
 sudo unattended-upgrade --dry-run 2>&1 | grep -i 'allowed origins'
 ```
 
-## 5. Sandbox
+## 5. Roam
+
+Have ready:
+
+- a GitHub fine-grained token (`rpi-pi-agent`): `quick-budget` only, Contents + Pull requests + Issues read/write, nothing else
+- an OpenRouter key with a spending limit; it goes in Roam's page, never in a file here
 
 ```bash
-mkdir -p ~/.config/pi-sandbox
-install -m 600 ~/sandbox-src/infra/rpi/.env.example ~/.config/pi-sandbox/.env && nano ~/.config/pi-sandbox/.env
-git clone https://github.com/tucared/quick-budget ~/github/tucared/quick-budget
-~/sandbox-src/infra/rpi/build.sh
-~/sandbox-src/infra/rpi/run.sh shell      # inside: jj git init --colocate && jj bookmark track main@origin && exit
-mkdir -p ~/.config/systemd/user
-cp ~/sandbox-src/infra/rpi/pi-tmux.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now pi-tmux.service
-cat >> ~/.bashrc <<'EOF'
-alias pi-run='~/sandbox-src/infra/rpi/run.sh'
-alias pi-deploy='git -C ~/sandbox-src pull --ff-only && ~/sandbox-src/infra/rpi/build.sh'
-EOF
+~/sandbox-src/infra/rpi/roam setup
 ```
 
-`.env` needs `OPENROUTER_API_KEY` (key `rpi-pi`, $20 cap), `GH_TOKEN` (fine-grained PAT `rpi-pi-agent`: `quick-budget` only, Contents + Pull requests + Issues read/write, nothing else), `SUPABASE_DEV_REF`.
+It asks for the token (kept in `~/.config/roam/.env`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
 
-## 6. Clients
+## 6. First sign-in on a new Roam
+
+A new Roam answers on `localhost` only. From a computer:
+
+1. `ssh -N -L 8787:127.0.0.1:8787 rpi`, and keep it open.
+2. On the rpi, run `roam link`. In the link, replace `https://<name>:8443` with `http://localhost:8787`, and open it on the computer.
+3. In Roam: Global's Settings → Public address → add `<machine>.<tailnet>.ts.net:8443`.
+4. Stop the `ssh` command. From now on, `roam link` works on the phone.
+
+## 7. Clients
 
 Mac `~/.ssh/config`, above `Host *` (keeps 1Password out of it; Tailscale SSH needs no key):
 ```
@@ -128,14 +132,14 @@ Host rpi
   User max
   IdentityAgent none
 ```
-cmux: Settings → Beta Features → Remote tmux, then `cmux ssh-tmux rpi`.
 
-Phone: Tailscale app + Termux (F-Droid) with `pkg install openssh mosh`, `~/.ssh/config` with `Host rpi` / `HostName rpi` / `User max`, and `export LANG=en_US.UTF-8` in `~/.bashrc`. Connect with `mosh rpi -- tmux attach -t pi`.
+Phone: the Tailscale app, then `roam link` in a browser that keeps its data, and add the page to the home screen. For a shell, Termux with `tailscale ssh max@rpi`.
 
 ## Monthly
 
 ```bash
 sudo apt-get update && sudo apt-get full-upgrade   # reboot if the kernel changed
 pihole -up
-git -C ~/sandbox-src pull --ff-only && ~/sandbox-src/infra/rpi/build.sh --pull && systemctl --user restart pi-tmux.service
+roam update
+roam upgrade    # optional: the newest Pi Roam, no way back
 ```

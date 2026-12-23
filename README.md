@@ -125,7 +125,7 @@ Functionalist visual direction inspired by Dieter Rams and Braun industrial desi
 - **[DEPLOYMENT.md](./DEPLOYMENT.md)** — Production deployment guide
 - **[GLOSSARY.md](./GLOSSARY.md)** — Domain vocabulary
 - **[docs/agents/](./docs/agents/)** — Agent skill config (issue tracker, triage labels, domain docs)
-- **[infra/rpi/README.md](./infra/rpi/README.md)** — pi coding agent sandbox on a Raspberry Pi
+- **[infra/rpi/README.md](./infra/rpi/README.md)** — Pi Roam (coding agent, used from the phone) on a Raspberry Pi
 
 ## License
 
