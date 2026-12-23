@@ -13,7 +13,8 @@ printf '%s\n' "${ROAM_PUBLIC_KEY:?set by the roam script}" > "$state/authorized_
 # SSH sessions don't inherit the container's environment. sshd reads only its first SetEnv line: one line for all.
 setenv=SetEnv
 for name in GH_TOKEN HTTPS_PROXY HTTP_PROXY https_proxy http_proxy NO_PROXY no_proxy \
-  NODE_USE_ENV_PROXY npm_config_ignore_scripts NEXT_TELEMETRY_DISABLED; do
+  NODE_USE_ENV_PROXY npm_config_ignore_scripts NEXT_TELEMETRY_DISABLED \
+  AGENT_BROWSER_EXECUTABLE_PATH AGENT_BROWSER_PROXY AGENT_BROWSER_PROXY_BYPASS; do
   [[ -z ${!name:-} ]] || setenv+=" \"$name=${!name}\""
 done
 

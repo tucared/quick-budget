@@ -6,7 +6,7 @@ ARG GH_SHA256=7862c86c72f43df3a2d93ddde6f473285b4e2af61b494849846827e513ef6484
 
 # The packaged SSH host keys are removed: the machine makes its own at its first start.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends bash ca-certificates curl fd-find git less openssh-server procps ripgrep \
+  && apt-get install -y --no-install-recommends bash ca-certificates chromium curl fd-find fonts-liberation git less openssh-server procps ripgrep \
   && ln -s /usr/bin/fdfind /usr/local/bin/fd \
   && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_*
 
@@ -24,8 +24,12 @@ RUN git config --system credential.https://github.com.helper '!gh auth git-crede
 RUN install -d -o node -g node /home/node/.config /home/node/.config/pi \
   && install -o node -g node -m 644 /dev/null /home/node/.config/pi/AGENTS.md
 
+# Stops Chromium's Google background services (the proxy blocks them anyway; this keeps its log readable).
+COPY chromium-policy.json /etc/chromium/policies/managed/quiet.json
+
 ENV npm_config_ignore_scripts=true \
-    NEXT_TELEMETRY_DISABLED=1
+    NEXT_TELEMETRY_DISABLED=1 \
+    AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium
 
 COPY start-quick-budget.sh /usr/local/bin/start-quick-budget
 
