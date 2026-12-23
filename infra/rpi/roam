@@ -17,6 +17,8 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 confirm() { local answer; read -rp "$1 [y/N] " answer || return 1; [[ $answer == [yY]* ]]; }
 pause() { local _; read -rp "Press Enter when done. " _ || exit 1; }
+# One value from the settings file, empty when it is not there.
+setting() { [[ ! -f $envfile ]] || (. "$envfile"; printf %s "${!1:-}"); }
 running() { [[ $(podman inspect -f '{{.State.Running}}' "$1" 2>/dev/null) == true ]]; }
 state_of() { if running "$1"; then echo running; else echo stopped; fi; }
 # Runs a command on the machine the way Roam does: over SSH, from the Roam container.
@@ -35,11 +37,11 @@ build() {
   podman build -t localhost/roam-proxy -f "$here/Containerfile.proxy" "$here"
 }
 
-run_proxy() { # name, network, allowlist
+run_proxy() { # name, network, allowlist file
   podman run -d --name "$1" \
     --network "$2" --network roam-egress \
     --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-    -v "$here/$3:/etc/tinyproxy/allowlist:ro" \
+    -v "$3:/etc/tinyproxy/allowlist:ro" \
     localhost/roam-proxy >/dev/null
 }
 
@@ -57,8 +59,22 @@ start() {
   stop quiet
 
   local proxy=http://10.89.8.2:8888 key='' try
-  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" allowlist.roam.txt
-  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" allowlist.quick-budget.txt
+  run_proxy roam-proxy "$roam_net:ip=10.89.8.2" "$here/allowlist.roam.txt"
+
+  # The Dev project's address stays out of the repo: its proxy rule is added here.
+  local dev_ref dev_url='' dev_key allowlist="$HOME/.local/share/roam/allowlist.quick-budget"
+  dev_ref=$(setting SUPABASE_DEV_REF)
+  dev_key=$(setting SUPABASE_DEV_PUBLISHABLE_KEY)
+  mkdir -p "$(dirname "$allowlist")"
+  cat "$here/allowlist.quick-budget.txt" > "$allowlist"
+  if [[ -n $dev_ref && -n $dev_key ]]; then
+    [[ $dev_ref =~ ^[a-z0-9]+$ ]] || die "SUPABASE_DEV_REF in $envfile must be the project's ID, not its address"
+    dev_url="https://$dev_ref.supabase.co"
+    printf '^%s\.supabase\.co$\n' "$dev_ref" >> "$allowlist"
+  else
+    say "Warning: no Supabase Dev settings in $envfile: the app can't run on quick-budget. Add them with: roam setup"
+  fi
+  run_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist"
 
   # --init: pi-roam's CLI rejects a server whose pid is 1.
   podman run -d --name roam --init \
@@ -79,7 +95,7 @@ start() {
 
   proxy=http://10.89.9.2:8888
   # Passed by name, so it is not in the process list.
-  GH_TOKEN=$([[ ! -f $envfile ]] || { . "$envfile"; printf %s "${GH_TOKEN:-}"; })
+  GH_TOKEN=$(setting GH_TOKEN)
   export GH_TOKEN
   [[ -n $GH_TOKEN ]] || say "Warning: no GH_TOKEN in $envfile: agents can't push or open PRs."
   podman run -d --name quick-budget --init \
@@ -91,6 +107,7 @@ start() {
     -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 -e NODE_USE_ENV_PROXY=1 \
     -e AGENT_BROWSER_PROXY=$proxy -e AGENT_BROWSER_PROXY_BYPASS=localhost,127.0.0.1 \
     -e GH_TOKEN -e ROAM_PUBLIC_KEY="$key" \
+    -e SUPABASE_DEV_URL="$dev_url" -e SUPABASE_DEV_PUBLISHABLE_KEY="$dev_key" \
     -v quick-budget-home:/home/node \
     -v "$here/machine-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
     localhost/quick-budget >/dev/null
@@ -163,14 +180,16 @@ check() {
   passes "the repo is there" on_machine 'git -C ~/quick-budget rev-parse HEAD'
   passes "GitHub accepts the token" on_machine 'gh api repos/tucared/quick-budget'
   passes "npm registry" on_machine 'curl -fsS -m 20 https://registry.npmjs.org/react/latest'
+  # Like agent-browser in a container: Chromium's own sandbox can't start without privileges.
+  passes "Chromium starts" on_machine 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
+  passes "Supabase Dev answers" on_machine 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
   say "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
   refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
-  passes "Chromium for agent-browser" on_machine '/usr/bin/chromium --version'
   passes "no container privileges" on_machine 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
-  passes "no OpenRouter or Supabase key in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
+  passes "no OpenRouter key or Supabase token in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
   say ""
   if ((failures == 0)); then
     say "All good. By hand, in a Quick Budget session: ask the agent to work on This device. It must be refused."
@@ -218,18 +237,22 @@ upgrade() {
 
 rebuild() { build; stop quiet; start; }
 
+ask_setting() { # name, what to ask; does nothing when it is already set
+  local value
+  [[ -z $(setting "$1") ]] || return 0
+  read -rsp "$2 (stays hidden): " value || exit 1
+  say ""
+  mkdir -p "$(dirname "$envfile")"
+  (umask 077; printf "%s='%s'\n" "$1" "$value" >> "$envfile")
+}
+
 setup() {
   say "First-time setup. It is safe to run it again."
   say ""
   say "Step 1 of 6: build and start"
-  if [[ ! -f $envfile ]]; then
-    local token
-    say "Paste the GitHub token for the agents (HOST.md, section 5). It stays hidden."
-    read -rsp "GH_TOKEN: " token || exit 1
-    say ""
-    mkdir -p "$(dirname "$envfile")"
-    (umask 077; printf 'GH_TOKEN=%s\n' "$token" > "$envfile")
-  fi
+  ask_setting GH_TOKEN "GitHub token for the agents (HOST.md, section 5)"
+  ask_setting SUPABASE_DEV_REF "Supabase Dev project ID"
+  ask_setting SUPABASE_DEV_PUBLISHABLE_KEY "Supabase Dev publishable key"
   mkdir -p "$HOME/.local/bin"
   ln -sfn "$self" "$HOME/.local/bin/roam"
   [[ :$PATH: == *":$HOME/.local/bin:"* ]] || say "The word 'roam' works after you log in again."

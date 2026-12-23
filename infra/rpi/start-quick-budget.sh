@@ -48,4 +48,10 @@ if [[ ! -e $repo ]]; then
   fi
 fi
 
+# Both values are public: the app sends them to every browser. Rewritten at each start, so a new key is picked up.
+if [[ -d $repo && -n ${SUPABASE_DEV_URL:-} ]]; then
+  printf 'NEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY=%s\n' \
+    "$SUPABASE_DEV_URL" "$SUPABASE_DEV_PUBLISHABLE_KEY" > "$repo/.env.local"
+fi
+
 exec /usr/sbin/sshd -D -e -f "$state/sshd_config"
