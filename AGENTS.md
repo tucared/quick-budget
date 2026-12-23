@@ -19,7 +19,8 @@
 - ESLint is configured using the flat config format in `eslint.config.js`. Run `npm run lint` to check for issues
 - `npm run lint` runs ESLint only — it does not invoke `tsc`. Run `npm run typecheck` after touching TS types, component props, or memo return shapes; otherwise structural type errors only surface during `npm run build` (or on Vercel)
 - Vitest (`npm test`, config in `vitest.config.ts`) covers pure-logic modules only (`src/lib/`, `src/lib/server/`, pure tricount logic). Co-locate new tests as `*.test.ts` next to the source. Flag and ask before adding component or integration tests
-- `lint`, `typecheck`, and `test` run on every PR that touches `src/` or its config, via `.github/workflows/checks.yml`
+- `lint`, `typecheck`, and `test` run on every PR, via `.github/workflows/checks.yml`
+- `database` runs `supabase/tests/` (pgTAP) on every PR that touches `supabase/`. A new table or budget function needs its test there: see the `supabase-schema-flow` skill
 - `.github/workflows/audit-packages.yml` runs `npm audit --omit=dev --audit-level=high` on PRs that touch `package.json`/`package-lock.json` and on push to `main`. It blocks high/critical CVEs in production deps only — devDependencies are intentionally excluded because the agent-browser/Selenium chain carries known vulns that don't ship to production. Fix prod-dep CVEs at the root; don't try to silence the gate
 - Local credentials: `user1@example.com` / `password1` (see `supabase/seeds/01_create_users.sql`)
 - For `agent-browser` / `dogfood` testing against Dev, use `http://localhost:3000` with `.env.local` pointing at Dev — never the Vercel preview URL (deploy lag, harder-to-reason auth-hook propagation, Cloudflare in the path)
