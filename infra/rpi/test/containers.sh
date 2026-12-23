@@ -22,6 +22,9 @@ expect_good() { # what is tested
       return
     fi
     echo "$out"
+    # What GitHub said: the test itself prints only FAIL.
+    podman exec roam ssh -o UserKnownHostsFile=/tmp/roam-check-known-hosts quick-budget 'gh api -i installation/repositories' 2>&1 | grep -iE '^HTTP|rate|retry|message|gh:' || true
+    sleep 30
   done
   bad "$1: roam check must have $passing ok, and fail only on Supabase Dev"
 }
