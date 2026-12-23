@@ -53,11 +53,15 @@ Both have no route out except their proxy, no capabilities, and a memory limit. 
 - [machine-instructions.md](./machine-instructions.md) is mounted read-only as the machine's `~/.config/pi/AGENTS.md`. Only sessions on this machine read it.
 - Use a browser that keeps its data. Roam's sign-in lives there, and clearing it means a new `roam link`.
 
+## Dogfooding
+
+The image ships Debian's Chromium (Chrome for Testing has no Linux ARM build). `AGENT_BROWSER_EXECUTABLE_PATH` and `AGENT_BROWSER_PROXY` point agent-browser at it and the proxy, and `chromium-policy.json` turns off its Google background services. agent-browser comes from the repo's devDependencies, so run it as `npx agent-browser` in `~/quick-budget`. The machine is capped at 3 GB: stop `next dev` and run `npx agent-browser close` when done.
+
 ## Known limits
 
 - **"This device" is blocked per project.** "Disable here" in the Quick Budget project stops its agents from using it. A session started outside the project can still use it, next to the vault key.
 - Agents can read and misuse `GH_TOKEN`, and the hosts they reach can receive data.
-- No Supabase access and no browser on `quick-budget`: check UI changes on the PR's preview or from another machine.
+- No Supabase access on `quick-budget`: the dev server has no data, so check UI changes that need data on the PR's preview or from another machine.
 - There is no backup. A dead SD card loses the conversations and any unpushed work. A copy of `roam-spike-data` would hold the vault key: treat it as a secret.
 - Roam itself is not pinned (`Containerfile.roam-base`). Its image is built once and kept. If it is deleted, the next build takes the newest Roam.
 

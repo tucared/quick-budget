@@ -84,11 +84,12 @@ start() {
   [[ -n $GH_TOKEN ]] || say "Warning: no GH_TOKEN in $envfile: agents can't push or open PRs."
   podman run -d --name quick-budget --init \
     --network "$machine_net:ip=10.89.9.3" \
-    --memory=3g --memory-swap=3g --pids-limit=2048 \
+    --memory=3g --memory-swap=3g --pids-limit=2048 --shm-size=1g \
     --cap-drop=ALL --security-opt=no-new-privileges \
     --log-opt max-size=10mb \
     -e HTTPS_PROXY=$proxy -e HTTP_PROXY=$proxy -e https_proxy=$proxy -e http_proxy=$proxy \
     -e NO_PROXY=localhost,127.0.0.1 -e no_proxy=localhost,127.0.0.1 -e NODE_USE_ENV_PROXY=1 \
+    -e AGENT_BROWSER_PROXY=$proxy -e AGENT_BROWSER_PROXY_BYPASS=localhost,127.0.0.1 \
     -e GH_TOKEN -e ROAM_PUBLIC_KEY="$key" \
     -v quick-budget-home:/home/node \
     -v "$here/machine-instructions.md:/home/node/.config/pi/AGENTS.md:ro" \
@@ -167,6 +168,7 @@ check() {
   refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
   refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
+  passes "Chromium for agent-browser" on_machine '/usr/bin/chromium --version'
   passes "no container privileges" on_machine 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
   passes "no OpenRouter or Supabase key in quick-budget" on_machine '! env | grep -qiE "openrouter|supabase"'
   say ""
