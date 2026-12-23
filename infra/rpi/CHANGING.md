@@ -25,7 +25,9 @@ Add it to `Containerfile.quick-budget` (or `Containerfile.web`): a Debian packag
 
 ## Add an MCP server
 
-Add it on the Roam page, in the Quick Budget project's Settings (+ New → MCP server, Web address), and sign in there. Scope its address as narrowly as the service allows. Its host, and the host of its sign-in, go in `allowlist.roam.txt`. `roam mcp` shows how the Supabase one is set up; add your steps to that function.
+Add it on the Roam page, in the Settings of the project that needs it (+ New → MCP server, Web address), and sign in there if it asks for it. Scope its address as narrowly as the service allows. Its host, and the host of its sign-in, go in `allowlist.roam.txt`. `roam mcp` shows how the Supabase one (Quick Budget) and the Parallel one (Research) are set up; add your steps to that function.
+
+A server that fetches any website, such as Parallel, belongs in Research only: in Quick Budget it would be a way around the allowlist.
 
 Never put a server's token in an `mcp.json` on the machine.
 

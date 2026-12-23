@@ -2,3 +2,4 @@
 ^pi\.dev$
 ^mcp\.supabase\.com$
 ^api\.supabase\.com$
+^mcp\.parallel\.ai$

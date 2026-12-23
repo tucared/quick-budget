@@ -8,7 +8,7 @@ roam="$rpi/roam"
 config="$HOME/.config/roam"
 all=(roam-front roam quick-budget web web-proxy quick-budget-proxy roam-proxy)
 # How many tests of `roam check` must pass. Adding or removing one changes this number, on purpose.
-passing=33
+passing=34
 bad() { echo "::error::$1"; exit 1; }
 trap '[[ $? == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
 
