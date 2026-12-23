@@ -14,8 +14,8 @@ trap '[[ $? == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roa
 
 # `roam check`, which must fail only on Supabase Dev: its settings here are made up.
 expect_good() { # what is tested
-  local out try
-  for try in 1 2; do # some tests need websites that can have a bad moment
+  local out
+  for _ in 1 2; do # some tests need websites that can have a bad moment
     out=$("$roam" check 2>&1) || true
     if [[ $(sed -n 's/^  FAIL  //p' <<<"$out") == "Supabase Dev answers" && $(grep -c '^  ok  ' <<<"$out") == "$passing" ]]; then
       echo "ok    $1: roam check"

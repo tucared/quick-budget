@@ -11,6 +11,11 @@ How to add any of these: [CHANGING.md](./CHANGING.md).
 - A machine for another repo, to build a second app with someone invited to its project (CHANGING.md, Add a machine)
 - Backup, once Roam's own can be turned on
 
+## Tests
+
+- Start `main`, then `roam rebuild` with the PR: catches a change that breaks existing volumes and networks
+- The same tests on Debian 12 with podman 4.3, as on the rpi
+
 ## Version bumps
 
 - `.github/dependabot.yml` with `cooldown: default-days: 7`: `docker` in `/infra/rpi` (base image digests), `npm` and `github-actions` in `/`
