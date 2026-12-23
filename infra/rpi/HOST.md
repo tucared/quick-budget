@@ -106,13 +106,14 @@ sudo unattended-upgrade --dry-run 2>&1 | grep -i 'allowed origins'
 Have ready:
 
 - a GitHub fine-grained token (`rpi-pi-agent`): `quick-budget` only, Contents + Pull requests + Issues read/write, nothing else
+- the Supabase Dev project ID and its publishable key (Dev only, never Prod)
 - an OpenRouter key with a spending limit; it goes in Roam's page, never in a file here
 
 ```bash
 ~/sandbox-src/infra/rpi/roam setup
 ```
 
-It asks for the token (kept in `~/.config/roam/.env`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
+It asks for the token and the two Supabase values (kept in `~/.config/roam/.env`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
 
 ## 6. First sign-in on a new Roam
 
