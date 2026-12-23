@@ -1,37 +1,40 @@
 ---
 name: rpi-sandbox
-description: Operate Pi Roam on the Raspberry Pi (`infra/rpi/`) — deploy changes, rebuild images, check health, read proxy denials, bump pinned versions, or rebuild the host from scratch. Use when the user mentions the rpi, Pi Roam, the quick-budget machine or container, the egress allowlist, tinyproxy, `roam.service`, or `infra/rpi/`.
+description: Operate, explain or change Pi Roam on the Raspberry Pi (`infra/rpi/`) and guide the owner through it. Use when the user mentions the rpi, Pi Roam, the `roam` command, the quick-budget machine or container, adding a machine or MCP server, an allowlist, the GitHub App, or when something in that setup doesn't work.
 ---
 
 # Pi Roam on the rpi
 
-Design, commands and limits: `infra/rpi/README.md`. Full host setup: `infra/rpi/HOST.md`.
+Read `infra/rpi/README.md` first: words, parts, keys, daily use, and a table of symptoms. Then, for the task at hand:
+
+- adding or changing anything: `infra/rpi/CHANGING.md`
+- the host, the GitHub App, a lost SD card: `infra/rpi/HOST.md`
+
+## Guide the owner
+
+The owner runs everything on the rpi; you usually can't reach it. They are often on a phone, typing in Termux.
+
+- Say first **where** a command runs: Termux (`~ $`), the rpi (`max@raspberrypi`), the Roam page, or GitHub.
+- Give short blocks to paste, one goal each, and what they must print when it worked. Then wait.
+- Use plain words and short sentences. Explain a term the first time.
+- Verify what you can yourself (is the PR merged? what does the rule on `main` say?) before you give the next step.
+- Many problems are a merged change that isn't installed yet. Check that first.
+- A key, a token or a `roam link` never goes in the chat. Move files with `ssh rpi '… cat > file' < file`.
+- Separate what can't be undone, and say what it deletes.
 
 ## Rules
 
-- **Ask before every `ssh rpi`**, even read-only. The user runs anything needing `sudo` themselves; give the command and what it does.
-- If you are an agent on the `quick-budget` machine, you can't reach the rpi host: propose changes in a PR instead.
-- Never commit secrets or the tailnet name (the repo is public). The GitHub App's key and the Supabase Dev values live in `~/.config/roam/` on the rpi, the OpenRouter key in Roam's vault.
-- Never ask for or print a `roam link`: it signs in as the owner.
-- The host runs these files from `~/sandbox-src`, a host-only clone that tracks `main`.
-- Never give agents work on "This device": that is Roam's own container, next to the vault key.
-
-## Deploy a change
-
-Merge to `main` first. Then the user runs `roam update` on the rpi: it shows the commits, asks, and rebuilds. A restart stops running work, so ask first. Files under `infra/rpi/host/` go to `/etc` and need `sudo install` by the user (HOST.md §4).
-
-## Health check
-
-`roam status`, `roam check`, `roam logs` (refused websites are at the end). Storage must be overlay, not vfs: `podman info --format '{{.Store.GraphDriverName}}'`.
-
-## Allowing a new host
-
-Add an anchored ERE line to `infra/rpi/allowlist.quick-budget.txt` (e.g. `^example\.com$`), and update `machine-instructions.md` if agents should know. Prefer installing a tool in the image over allowlisting a download host.
+- **Ask before every `ssh rpi`**, even read-only. The owner runs anything with `sudo`.
+- Ask before anything that restarts Roam: `update`, `rebuild`, `restart` and `upgrade` stop running work.
+- The repo is public: no secrets, and no Tailscale network name.
+- Agents never work on "This device": it is Roam's own container, next to the keys.
+- Files under `infra/rpi/host/` go to `/etc` by hand (HOST.md §4). `roam update` doesn't install them.
 
 ## Bumping pins
 
-Only to releases at least 7 days old. Pins live as `ARG`s / digests in the Containerfiles:
+Only to releases at least 7 days old. Pins are `ARG`s and digests in the Containerfiles:
 
-- gh: `gh api repos/cli/cli/releases`; sha256 from the asset `digest` field
-- images: tag `last_updated` + `digest` from `https://hub.docker.com/v2/repositories/library/<image>/tags/<tag>`
-- Pi Roam can't be pinned; `roam upgrade` takes the newest. There is no backup: the user decides when.
+- gh: `gh api repos/cli/cli/releases`; sha256 from the asset's `digest`
+- `Containerfile.roam-base` is rebuilt by `roam upgrade` only, not by `roam update`
+- images: tag `last_updated` and `digest` from `https://hub.docker.com/v2/repositories/library/<image>/tags/<tag>` (blocked on `quick-budget`: ask the owner, or use another environment)
+- Pi Roam can't be pinned: `roam upgrade` takes the newest, and there is no backup, so the owner decides when

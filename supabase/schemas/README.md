@@ -6,8 +6,8 @@ This directory is the **single source of truth for the desired database state**.
 
 1. Edit a file in `supabase/schemas/**`
 2. Open a PR — `.github/workflows/generate-migration.yml` runs `supabase db diff --schema public` and commits the generated migration to your PR branch
-3. Pull the bot's commit, run `supabase db reset` locally to verify
-4. Merge to `main` — `migrate.yml` pushes the migration chain to prod
+3. Pull the bot's commit. Where you have Docker, run `supabase db reset` to verify
+4. Merge to `main` — `migrate-prod.yml` pushes the migration chain to prod
 
 Schemas are **declarative**: don't hand-write SQL in `supabase/migrations/`. `.claude/settings.json` has a permissions prompt on every write under `supabase/migrations/**` so the rule isn't bypassed by accident. The right answer is almost always to edit a file in `supabase/schemas/` instead.
 
@@ -30,6 +30,7 @@ Order matters: file names are lex-sorted before `supabase db diff` reads them, s
 `supabase db diff` uses [migra](https://github.com/djrobstep/migra) under the hood and there are a handful of database concepts it can't track. From the Supabase ["Known caveats" docs](https://supabase.com/docs/guides/local-development/declarative-database-schemas#known-caveats):
 
 - **DML** (`insert`/`update`/`delete`) — never tracked
+- **Function grants** (`REVOKE`/`GRANT EXECUTE ON FUNCTION …`) — left out of the diff, so a new function stays executable by `PUBLIC`. Declare them here and repeat them in a hand-authored migration, like `20260514175900_grant_get_expenses_and_categories_to_authenticated.sql`
 - **Schema-level grants** (`GRANT USAGE ON SCHEMA …`) — "not tracked because each schema is diffed separately"
 - **Default privileges** (`ALTER DEFAULT PRIVILEGES`) — known bug: ["grant statements are duplicated from default privileges"](https://github.com/supabase/cli/issues/1864)
 - **`ALTER POLICY`** — only `CREATE` / `DROP` are tracked ([schemainspect note](https://github.com/djrobstep/schemainspect/blob/master/schemainspect/pg/obj.py#L228))
@@ -54,7 +55,7 @@ Where this PR's hand-authored migrations live, for reference:
 - Tables, columns, indexes, constraints
 - Function bodies (with `SECURITY DEFINER`, `SET search_path`, `STABLE/IMMUTABLE`, etc.)
 - Triggers
-- Object-level grants on tables and functions (`GRANT EXECUTE ON FUNCTION …`, `GRANT SELECT ON public.users TO …`)
+- Grants on tables (`GRANT SELECT ON public.users TO …`)
 - RLS policy `CREATE` / `DROP`
 
 These flow from `supabase/schemas/**` into auto-generated migrations on every PR.
@@ -62,7 +63,7 @@ These flow from `supabase/schemas/**` into auto-generated migrations on every PR
 ## Sanity checks
 
 - After schema changes, **always** run `npm run types:generate` to regenerate `src/lib/database.types.ts`. CI does this automatically on PRs, but local sync avoids spurious type errors.
-- After modifying RLS policies or adding tables, check `mcp get_advisors --type security` (or the dashboard's Security Advisor) to catch missing policies.
+- After modifying RLS policies or adding tables, check `get_advisors` in the Supabase MCP (or the dashboard's Security Advisor) to catch missing policies.
 - `supabase db reset` is the verification command — it wipes the local DB, applies all migrations from baseline, and re-runs seeds. If the result doesn't match `supabase/schemas/**`, `db diff` will flag it on the next PR.
 
 ## Useful links

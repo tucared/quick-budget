@@ -1,2 +1,4 @@
 ^openrouter\.ai$
 ^pi\.dev$
+^mcp\.supabase\.com$
+^api\.supabase\.com$

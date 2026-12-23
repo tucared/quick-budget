@@ -218,10 +218,12 @@ check() {
   # Like agent-browser in a container: Chromium's own sandbox can't start without privileges.
   passes "Chromium starts" on_machine 'timeout 60 chromium --headless --no-sandbox --dump-dom about:blank | grep -q "<html"'
   passes "Supabase Dev answers" on_machine 'cd ~/quick-budget && . ./.env.local && curl -fsS -m 20 "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/.well-known/jwks.json"'
+  passes "Roam reaches the Supabase MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.supabase.com/mcp
   say "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" on_machine 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   refused "quick-budget to another website" on_machine 'curl -fsS -m 10 https://example.com'
+  refused "quick-budget to the Supabase MCP and account API" on_machine 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
   refused "quick-budget to the internet without the proxy" on_machine 'curl -sS -m 5 --noproxy "*" https://github.com'
   passes "main needs your approval" on_machine \
     "gh api repos/$repo/rules/branches/main --jq '.[] | select(.type == \"pull_request\").parameters.required_approving_review_count' | grep -q '^[1-9]'"
@@ -277,6 +279,20 @@ upgrade() {
 
 rebuild() { build; stop quiet; start; }
 
+mcp() {
+  local ref
+  ref=$(setting SUPABASE_DEV_REF)
+  [[ -n $ref ]] || die "no Supabase Dev settings yet; run: roam setup"
+  say "Give agents the Supabase tools for Dev. On the Roam page:"
+  say "  1. Open the Quick Budget project's Settings, tap + New, then MCP server."
+  say "     Name:         supabase-dev"
+  say "     Web address:  https://mcp.supabase.com/mcp?project_ref=$ref&features=database,debugging,docs"
+  say "  2. Open it and tap Sign in. Choose the organization that has the Dev project."
+  say "     If the last page doesn't load, copy its address and paste it in Roam."
+  say "  3. Its status must say connected, and Tools must list execute_sql."
+  say "The sign-in stays in Roam's vault: agents use the tools, but can't read it."
+}
+
 settings_changed=
 ask_setting() { # name, what to ask; does nothing when it is already set
   local value
@@ -315,7 +331,7 @@ github() {
 setup() {
   say "First-time setup. It is safe to run it again."
   say ""
-  say "Step 1 of 6: build and start"
+  say "Step 1 of 7: build and start"
   ask_setting SUPABASE_DEV_REF "Supabase Dev project ID"
   ask_setting SUPABASE_DEV_PUBLISHABLE_KEY "Supabase Dev publishable key"
   mkdir -p "$HOME/.local/bin"
@@ -328,7 +344,7 @@ setup() {
   # Starts everything after a reboot (needs lingering, HOST.md section 1).
   systemctl --user enable "$here/roam.service"
   say ""
-  say "Step 2 of 6: publish Roam to your phone"
+  say "Step 2 of 7: publish Roam to your phone"
   if tailscale serve status 2>/dev/null | grep -q ":$port"; then
     say "Already done."
   else
@@ -336,11 +352,11 @@ setup() {
     pause
   fi
   say ""
-  say "Step 3 of 6: sign in on the phone"
+  say "Step 3 of 7: sign in on the phone"
   say "  A new, empty Roam refuses the Tailscale address at first: do HOST.md section 6 before this step."
   if confirm "Do you need a sign-in link?"; then link; pause; fi
   say ""
-  say "Step 4 of 6: add the machine, on the Roam page"
+  say "Step 4 of 7: add the machine, on the Roam page"
   say "  Open Global's Settings (the gear). Under Machines, add a new SSH host:"
   say "    Host:              quick-budget   (Port becomes 2222 and User becomes node)"
   say "    How Pi signs in:   This machine's SSH setup   (leave Identity file empty)"
@@ -349,7 +365,7 @@ setup() {
   say "  Name it quick-budget and make it."
   pause
   say ""
-  say "Step 5 of 6: add the project, on the Roam page"
+  say "Step 5 of 7: add the project, on the Roam page"
   say "  New project:"
   say "    Name:      Quick Budget"
   say "    Machine:   quick-budget"
@@ -358,8 +374,12 @@ setup() {
   say "  Always start sessions inside this project. Elsewhere, agents can still use This device, next to your key."
   pause
   say ""
-  say "Step 6 of 6: the model key, on the Roam page"
+  say "Step 6 of 7: the model key, on the Roam page"
   say "  In Global's Settings, open the OpenRouter provider and enter its API key. Do this only after step 5."
+  pause
+  say ""
+  say "Step 7 of 7: the Supabase tools"
+  mcp
   pause
   say ""
   check
@@ -397,6 +417,8 @@ roam setup      first-time steps, one by one
 
 Less often:
 roam github     connect the GitHub App the agents act as
+roam github-token  renew the agents' GitHub token now
+roam mcp        how to give agents the Supabase tools
 roam restart    stop, then start
 roam rebuild    build the containers again
 roam shell      a shell in quick-budget
@@ -431,7 +453,7 @@ TEXT
 
 command=${1:-menu}
 case $command in
-menu | start | link | status | check | update | upgrade | rebuild | setup | github | help) "$command" ;;
+menu | start | link | status | check | update | upgrade | rebuild | setup | github | mcp | help) "$command" ;;
 stop) stop ;;
 restart) stop quiet; start ;;
 logs) logs "${2:-40}" ;;

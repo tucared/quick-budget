@@ -12,12 +12,12 @@ The `Generate Migration` workflow runs `supabase db diff --schema public` on eve
 Local loop:
 
 1. Edit a file under `supabase/schemas/`.
-2. `supabase db reset` to regenerate from migrations + seeds and verify your starting point. Your unstaged schema edits won't apply yet — the workflow generates the migration.
+2. Where you have Docker: `supabase db reset` to regenerate from migrations + seeds and verify your starting point. Your unstaged schema edits won't apply yet — the workflow generates the migration.
 3. Push your branch and open a PR.
 4. Pull the bot's commit before continuing.
 5. After schema changes, always regenerate types: `npm run types:generate` (or let the workflow do it).
 
-A `permissions.ask` rule in `.claude/settings.json` prompts on every Write/Edit under `supabase/migrations/**` so the schema-driven flow can't be bypassed by accident. Approve only for the hand-authored cases listed below.
+Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
 ## When you need a hand-authored migration
 
@@ -57,15 +57,16 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 
 Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily 05:00 UTC `Reset Dev` cron.
 
-The label fires the workflow even with no new commits, so adding it later on an existing PR triggers the Dev push immediately.
+Adding the label later on an existing PR triggers the Dev push immediately, with no new commit. The PR must touch `supabase/schemas/**`: a PR with only hand-authored migrations never starts the workflow, so it reaches Dev only after merge.
 
 Multiple labeled PRs open at once will share Dev — the daily reset cleans up.
 
 ## RLS helper and JWT claim
 
-The `get_my_household_id()` helper used by every household-scoped RLS policy lives in the `private` schema (so PostgREST does not expose it as an RPC). It reads `household_id` from the JWT custom claim `app_metadata.household_id` populated by the `private.custom_access_token_hook` auth hook, with a fallback to a `public.users` lookup when the claim is absent. Both live in hand-authored migrations:
+The `get_my_household_id()` helper used by every household-scoped RLS policy lives in the `private` schema (so PostgREST does not expose it as an RPC). It reads `household_id` from the JWT custom claim `app_metadata.household_id` populated by the `private.custom_access_token_hook` auth hook. There is no fallback: a token without the claim gets `NULL`, so every household-scoped policy matches zero rows. Both live in hand-authored migrations:
 
-- `supabase/migrations/20260514120000_add_household_id_to_jwt_claims.sql` — the function + hook pair
+- `supabase/migrations/20260514120000_add_household_id_to_jwt_claims.sql` — the hook, and the first version of the function
+- `supabase/migrations/20260514163400_drop_users_fallback_from_get_my_household_id.sql` — the function as it is now
 - `supabase/schemas/02_tables.sql` — the **informational** `private.get_my_household_id` declaration (for self-documentation, `--schema public` doesn't actually diff it)
 
 The auth hook must be enabled in the Supabase dashboard (Authentication → Hooks → Custom Access Token → `private.custom_access_token_hook`) on Dev and Prod; `supabase/config.toml` only covers local dev.
@@ -80,7 +81,7 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 
 | Workflow | When | What |
 |---|---|---|
-| `Generate Migration` | PR touching `supabase/schemas/**` (or `apply-to-dev` label) | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
+| `Generate Migration` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
 | `Migrate Prod` | Push to main touching `supabase/migrations/**` | `supabase db push` to Prod + security advisors gate |
 | `Reset Dev` | Daily 05:00 UTC + push to main touching `supabase/**` | Wipes Dev and reapplies main's migration chain |
 | `Backup Prod` | Daily 03:00 UTC | `pg_dump` of Prod |

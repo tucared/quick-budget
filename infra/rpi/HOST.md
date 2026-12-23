@@ -113,7 +113,7 @@ Have ready:
 ~/sandbox-src/infra/rpi/roam setup
 ```
 
-It asks for the App ID and the two Supabase values (kept in `~/.config/roam/`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
+Copy the App's key to the rpi first (below). Setup asks for the two Supabase values, then the App ID (kept in `~/.config/roam/`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
 
 ### GitHub App
 
@@ -121,11 +121,17 @@ Agents act as this App, so the owner's approval means something.
 
 1. GitHub → Settings → Developer settings → GitHub Apps → New. Webhook off, "Only on this account". Repository permissions: Contents, Pull requests and Issues read and write; Actions, Checks and Commit statuses read-only. Nothing else: no Workflows, no Administration.
 2. Install it on `quick-budget` only.
-3. Generate a private key and copy it to the rpi as `~/.config/roam/github-app.pem`, then delete the download. `roam github` asks for the App ID and connects it.
+3. Generate a private key. From the device that downloaded it, copy it over (never through a chat or the clipboard), then delete the download:
+   ```bash
+   termux-setup-storage   # Termux only, once: lets it read the phone's downloads
+   ssh rpi 'umask 077; mkdir -p ~/.config/roam; cat > ~/.config/roam/github-app.pem' < /storage/emulated/0/Download/<the file>.pem
+   ssh rpi 'openssl rsa -in ~/.config/roam/github-app.pem -check -noout'   # RSA key ok
+   ```
+   On the rpi, `roam github` asks for the App ID and connects it.
 4. Repo → Settings → Rules → `main`: 1 required approval, dismiss stale approvals when new commits are pushed. Bypass list: Repository admin, for pull requests only. Never the App.
 5. Repo → Settings → Actions → General: GitHub Actions may not create or approve pull requests.
 
-`roam check` tests the token and the approval rule. To replace the key: generate a new one, copy it over the old file, run `roam github`, delete the old key on GitHub.
+`roam check` tests the token and the approval rule. GitHub shows a private key once. To replace it, or after losing the SD card: do step 3 again, then delete the old key on the App's page.
 
 ## 6. First sign-in on a new Roam
 
@@ -146,7 +152,7 @@ Host rpi
   IdentityAgent none
 ```
 
-Phone: the Tailscale app, then `roam link` in a browser that keeps its data, and add the page to the home screen. For a shell, Termux with `tailscale ssh max@rpi`.
+Phone: the Tailscale app, then `roam link` in a browser that keeps its data, and add the page to the home screen. For a shell, Termux with `pkg install openssh` and the same `Host rpi` block without `IdentityAgent`. With the Tailscale app on, `ssh rpi` works, and shows a link to confirm every 12 hours.
 
 ## Monthly
 

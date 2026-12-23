@@ -1,79 +1,128 @@
 # Pi Roam on the Raspberry Pi
 
-[Pi Roam](https://pi.dev/roam) is a web page for the [pi](https://pi.dev) coding agent. It runs here in rootless podman containers and is used from the phone over Tailscale. Setting up the host from scratch: [HOST.md](./HOST.md). What's next: [ROADMAP.md](./ROADMAP.md).
+A coding agent for this repo, used from a phone. [Pi Roam](https://pi.dev/roam) is a web page for the [pi](https://pi.dev) coding agent. It runs on a Raspberry Pi at home and is reached over Tailscale.
 
-## Commands
+| To | Read |
+|---|---|
+| Use it, understand it, fix it | this file |
+| Add a website, tool, MCP server, setting or whole machine | [CHANGING.md](./CHANGING.md) |
+| Rebuild the Pi from an empty SD card, or replace a key | [HOST.md](./HOST.md) |
+| See what is planned | [ROADMAP.md](./ROADMAP.md) |
+| Compare with the other places agents work | [docs/agents/environments.md](../../docs/agents/environments.md) |
 
-On the rpi (`tailscale ssh max@rpi`), type `roam` for a menu.
+## Words
+
+- **rpi**, or the host: the Raspberry Pi itself. Only the owner logs in to it.
+- **Roam**: the server and its page. It runs the sessions, calls the model and keeps the conversations and the model key.
+- **Machine**: where a session's `read`, `write`, `edit` and `bash` run. There is one, `quick-budget`. For Roam it is a computer reached over SSH; here it is a container.
+- **Project**: groups sessions on the Roam page and decides which machine and tools they get.
+- **This device**: Roam's word for its own container. Agents must never work there: the keys are in it.
+- **`roam`**: our own command on the rpi (the script in this folder). Roam's own is `pi-roam`, inside its container.
+
+## Daily use
+
+1. Phone: Tailscale app on, open Roam from the home screen.
+2. Start a session **inside the Quick Budget project**, and ask for a change.
+3. The agent opens a PR as `tucared-pi-agent`. Read it on GitHub, approve, merge.
+
+All sessions share the folder `~/quick-budget`, so let one at a time change files. Ask for "a fresh main" before new work.
+
+To manage it: `ssh rpi`, then `roam`. Without a word after it, it shows a menu.
 
 | Command | What it does |
 |---|---|
-| `roam start` / `roam stop` | Start or stop everything. Conversations and files are kept |
-| `roam link` | A sign-in link for a new browser, ready to open |
+| `roam start` / `stop` / `restart` | Conversations and files are kept |
 | `roam status` | What runs, memory, disk |
-| `roam check` | Test that everything works, and that what must be blocked is blocked |
+| `roam check` | Tests what must work, and what must be blocked |
 | `roam logs` | What went wrong, refused websites included |
-| `roam update` | Show new changes to this folder on `main`, then install them. Roam keeps its version |
-| `roam upgrade` | Install the newest Pi Roam. No way back, and there is no backup |
-| `roam setup` | The first-time steps, one by one |
-| `roam github` | Connect the GitHub App the agents act as |
-| `roam restart`, `rebuild`, `shell` | Less often needed |
-| `roam delete-everything` | Deletes conversations and unpushed files, after you type `DELETE` |
+| `roam update` | Shows what changed in this folder on `main`, installs it, restarts |
+| `roam link` | Signs in a new browser. The link works once, for 10 minutes. Never share it |
+| `roam upgrade` | Newest Pi Roam. No way back, and there is no backup |
+| `roam github` | Connects the GitHub App, or its new key |
+| `roam github-token` | Renews the agents' GitHub token now. A timer does it every 30 minutes |
+| `roam mcp` | Shows how to give agents the Supabase tools |
+| `roam setup` | All first-time steps, one by one. Safe to repeat |
+| `roam rebuild` / `shell` | Build the containers again / a shell in `quick-budget` |
+| `roam delete-everything` | Conversations, settings, keys and unpushed files, after you type `DELETE` |
 
-`roam.service` starts everything after a reboot.
+**Merging a change to this folder does nothing on the rpi until `roam update`.**
 
-## Shape
+## How it fits together
 
 ```
-phone ─► tailscale serve :8443 ─► host 127.0.0.1:8787 ─► roam-front ─► roam (page, agents, vault) ─► roam-proxy ─► openrouter.ai, pi.dev
-                                                                        │ SSH
-                                                                        ▼
-                                                                   quick-budget (read, write, edit, bash) ─► quick-budget-proxy ─► GitHub, npm
+phone
+  │ Tailscale, :8443
+  ▼
+rpi host ─ 127.0.0.1:8787 ─► roam-front ─► roam ──────────► roam-proxy ─────────► model, Supabase MCP
+  │                                         │ SSH
+  │ new GitHub token every 30 min           ▼
+  └──────────────────────────────────► quick-budget ──────► quick-budget-proxy ─► GitHub, npm, Supabase Dev
 ```
+
+Five rootless podman containers. `roam` and `quick-budget` have no way out except their proxy, which refuses every host that is not on their allowlist.
 
 | | `roam` | `quick-budget` |
 |---|---|---|
-| In Roam's words | the server, "This device" | an SSH host, the agents' machine |
-| Keys | OpenRouter key, in Roam's vault | a GitHub App token that lasts an hour, readable by agents |
-| Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, the SSH host key |
-| Reaches | `allowlist.roam.txt`, `quick-budget` | `allowlist.quick-budget.txt` and the Supabase Dev project |
+| Job | page, sessions, model calls | the agents' files and commands |
+| Volume | `roam-spike-data`: conversations, settings, vault and its key | `quick-budget-home`: the clone, SSH host key |
+| Allowlist | `allowlist.roam.txt` | `allowlist.quick-budget.txt`, plus the one Supabase Dev project |
 
-Both have no route out except their proxy, no capabilities, and a memory limit. The host never runs scripts an agent can write: these files run from `~/sandbox-src`, a host-only clone of `main`.
+### Keys
 
-## Why this shape
+| Key | Kept | Can an agent read it? | Limits |
+|---|---|---|---|
+| OpenRouter | Roam's vault | no | spending limit on OpenRouter |
+| Supabase sign-in (MCP) | Roam's vault | no, only use its tools | the server address allows Dev only; the sign-in itself covers the organization |
+| GitHub App key | `~/.config/roam/` on the host | no | |
+| Roam's SSH key for the machines | `roam-spike-data` | no | opens the machines only |
+| GitHub token | `quick-budget` | **yes** | one hour, this repo, no merge to `main`, no workflow files |
+| Supabase Dev address and publishable key | `~/.config/roam/.env`, `.env.local` | yes | public: the app sends them to every browser |
 
-- **Agents work outside Roam's container.** Whoever runs commands as Roam's user can read the vault key, and so the OpenRouter key. On `quick-budget` there is only a short-lived GitHub token.
-- **Agents act as a GitHub App, not as you.** `main` needs one approval, and an author can't approve their own PR, so an agent can't merge its work into production or into the scripts the host runs. The App's key stays on the host, which gives the machine a new token every 30 minutes (`roam-github-token.timer`).
-- **SSH, not podman.** Access to podman is access to the host user's files. Roam only sees a machine it can reach over SSH.
-- **Roam can't be reached from `quick-budget`.** Its forwarder listens on the front network only.
-- **`--init`:** Roam's command line refuses a server whose pid is 1.
-- **Port 8443:** Pi-hole has 443.
+### Files here
 
-## Use
+| | |
+|---|---|
+| `roam` | everything the command does |
+| `Containerfile.*`, `start-*.sh` | the images and what they run |
+| `allowlist.*.txt`, `tinyproxy.conf` | what each proxy lets through |
+| `machine-instructions.md` | rules for agents, mounted read-only as the machine's `~/.config/pi/AGENTS.md` |
+| `gh.sh`, `roam-github-token.*` | `gh` with the current token, and the timer that renews it |
+| `roam.service` | starts everything after a reboot |
+| `host/` | firewall, updates and Pi-hole settings for the host |
 
-- Start sessions inside the **Quick Budget** project. All its sessions share one folder, `~/quick-budget`: let one at a time change files, and ask the agent for a fresh `origin/main` when you want one.
-- [machine-instructions.md](./machine-instructions.md) is mounted read-only as the machine's `~/.config/pi/AGENTS.md`. Only sessions on this machine read it.
-- Use a browser that keeps its data. Roam's sign-in lives there, and clearing it means a new `roam link`.
+The host runs them from `~/sandbox-src`, a clone of `main` that no agent can write to.
 
-## Dogfooding
+## Why it is built this way
 
-At each start, `roam` writes the repo's `.env.local` with the Supabase Dev address and publishable key, and allows that one project in the proxy. Both values are public ones, kept in `~/.config/roam/.env`. Agents sign in to the app with the seeded test account.
+- **Agents work outside Roam's container.** Whoever runs commands as Roam's user can read its vault.
+- **Agents act as a GitHub App.** `main` needs one approval and an author can't approve their own PR, so an agent can't merge into production, or into the scripts the host runs.
+- **SSH, not podman.** Access to podman is access to the host user's files. So Roam can't create machines: the `roam` script does.
+- **The Supabase MCP is added in Roam, not on the machine.** The sign-in stays in the vault. The CLI would need a powerful token on the machine, and database ports the proxy blocks. A local Supabase needs Docker.
+- **One shared clone, no worktrees.** Simplest with one session at a time. For parallel work, add a second identical machine.
+- **Port 8443**, because Pi-hole has 443. **`--init`**, because Roam's command line refuses a server whose pid is 1.
 
-The image ships Debian's Chromium (Chrome for Testing has no Linux ARM build). `AGENT_BROWSER_EXECUTABLE_PATH` and `AGENT_BROWSER_PROXY` point agent-browser at it and the proxy, and `chromium-policy.json` turns off its Google background services. agent-browser comes from the repo's devDependencies, so run it as `npx agent-browser` in `~/quick-budget`. The machine is capped at 3 GB: stop `next dev` and run `npx agent-browser close` when done.
+## When something is wrong
+
+Start with `roam check`.
+
+| You see | Do |
+|---|---|
+| The page doesn't open | Tailscale app on? Then `roam status`, `roam start` |
+| Roam asks you to sign in | `roam link`, and open it in the browser you use for Roam. Use one that keeps its data |
+| A merged change to this folder has no effect | `roam update`, then a **new** session. If it says "Already the latest version": `roam rebuild` |
+| An agent quotes old rules or limits | Same: its machine or its session is older than the change |
+| An agent can't reach a website | Expected if it isn't on the allowlist: `roam logs` names it, CHANGING.md adds it |
+| `gh: no GitHub token` or 401 | `roam github-token`. If that fails: `roam github` |
+| Supabase tools are missing | Open the MCP server in the project's Settings: sign in again or Reconnect |
+| The machine is "Unavailable" | `roam start`, then `roam logs` |
+| `ssh rpi` shows a link | Normal: Tailscale asks you to confirm every 12 hours |
 
 ## Known limits
 
-- **"This device" is blocked per project.** "Disable here" in the Quick Budget project stops its agents from using it. A session started outside the project can still use it, next to the vault key.
-- Agents can read and misuse the GitHub token while it lasts: push branches, open and edit PRs and issues. Labels too, so a PR labelled `apply-to-dev` can run its migrations on Supabase Dev. The hosts they reach can receive data.
-- The approval rule only holds for agents that act as the App. Claude Code sessions act as the owner.
-- Agents can change data in Supabase Dev through the app. It resets daily. There is no Supabase MCP or SQL access.
-- There is no backup. A dead SD card loses the conversations and any unpushed work. A copy of `roam-spike-data` would hold the vault key: treat it as a secret.
-- Roam itself is not pinned (`Containerfile.roam-base`). Its image is built once and kept. If it is deleted, the next build takes the newest Roam.
-
-## Pins
-
-Everything else is pinned in the Containerfiles: base images by digest, gh by sha256. Only bump to releases at least 7 days old.
-
-## Storage
-
-Rootless podman must use `overlay` via `fuse-overlayfs` (HOST.md §1.6). The `vfs` fallback copies every layer in full: tens of GB on the SD card, and builds that stall the whole host, Pi-hole included.
+- **"This device" is blocked per project**, by "Disable here" in the project's Settings. A session started outside the project can still work there, next to the keys. `roam check` can't test this.
+- An agent can misuse the GitHub token: push branches, edit PRs and issues, and label a PR `apply-to-dev`, which runs its migrations on Supabase Dev. Any host it reaches can receive data.
+- The approval rule covers the App only. Claude Code sessions act as the owner.
+- Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
+- The Tricount sync can't be tested here: its API is not on the allowlist.
+- No backup. A dead SD card loses the conversations, unpushed work, Roam's settings and sign-ins, and the App key. HOST.md rebuilds the rest, with a new App key. A copy of `roam-spike-data` would hold the vault key.
+- Pi Roam can't be pinned (`Containerfile.roam-base`): its image is built once and kept. Base images and `gh` are pinned; Debian packages, Chromium included, are as new as the last time their image layer was built.
