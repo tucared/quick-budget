@@ -95,8 +95,8 @@ supabase stop               # Stop all services
 supabase db reset           # Reset DB + reapply migrations + seeds
 npm run dev                 # Start Next.js dev server
 npm run build               # Production build
-npm run lint                # Run ESLint
-npm run typecheck           # Type check with TypeScript 7 (ESLint and next build still use 6)
+npm run lint                # Run Oxlint
+npm run typecheck           # TypeScript type check (no emit)
 npm test                    # Run Vitest unit tests once
 npm run test:watch          # Run Vitest in watch mode
 npm run test:db             # Test the migrations and seeds (no Docker needed)
