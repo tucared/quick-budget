@@ -180,6 +180,32 @@ supabase db dump --remote -f supabase/migrations/<timestamp>_baseline.sql
 supabase db reset  # Verify locally
 ```
 
+## Postgres Version
+
+Postgres 17 everywhere. Four places decide it, and nothing keeps them equal for you:
+
+| Where | Set by |
+|---|---|
+| Dev and Prod | Supabase, per project: Dashboard → Settings → General → "Upgrade project". Nothing in this repo changes it |
+| Local Supabase and `Generate Migration` | `major_version` in `supabase/config.toml` |
+| `npm run test:db` | `@electric-sql/pglite` in `scripts/test-database/package.json`: 0.4 is Postgres 17, 0.5 is 18, 0.6 is 19 |
+| Backups | `postgresql-client-17` in `backup-prod.yml`. `pg_dump` refuses a server newer than itself |
+
+**Tests must not run on a newer major version than Prod**: a migration could pass them and then fail on Prod. So PGlite stays on 0.4, although newer ones exist, until Supabase offers the next major version.
+
+Migrations and the Postgres version are separate. No migration upgrades Postgres, and an upgrade needs no migration and keeps the data. But every new database replays all migrations, so an old one that the new version refuses has to be edited. Prod never runs it again.
+
+**Minor version** (17.6 → 17.12): press "Upgrade project" on Dev, check the app, then on Prod. The project is offline meanwhile. No change here.
+
+**Major version**, once Supabase offers it. Merge no other database change until the end:
+
+1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `Generate Migration` on the branch: it must produce no migration.
+2. Upgrade Dev, run `Reset Dev`, and check the app.
+3. Raise the client in `backup-prod.yml` (a newer `pg_dump` reads older servers), then run `Backup Prod`.
+4. Upgrade Prod, run `Backup Prod` again, and merge the PR.
+
+[Supabase's guide](https://supabase.com/docs/guides/platform/upgrading) lists what blocks an upgrade.
+
 ## Deploying Schema Changes
 
 Edit `supabase/schemas/**` and open a PR: CI generates the migration, and merging to `main` applies it to Prod. The steps, the cases that need a hand-authored migration, and how to try a change on Dev first (`apply-to-dev` label) are in [`supabase-schema-flow`](./.agents/skills/supabase-schema-flow/SKILL.md).
