@@ -53,12 +53,20 @@ real_curl=$(command -v curl)
 export PATH="$HOME/stand-in:$PATH"
 page() { "$real_curl" -fsS -m 20 -o /dev/null http://127.0.0.1:8787/; }
 systemctl --user import-environment PATH GITHUB_TOKEN
+# Some GitHub runners have a DNS server of their own, which sends api.github.com to a relay on the runner's 127.0.0.2.
+# In a container that address is the container itself. So containers ask public servers, as squid.conf does.
+mkdir -p "$HOME/.config/containers"
+printf '[containers]\ndns_servers = ["1.1.1.1", "9.9.9.9"]\n' >> "$HOME/.config/containers/containers.conf"
 echo 123 | "$roam" github
 systemctl --user enable "$rpi/roam.service"
 
 echo "== Start, as after a reboot"
 systemctl --user start roam.service || bad "roam.service did not start"
 journalctl --user -u roam.service -n 15 --no-pager
+for name in roam-proxy quick-budget-proxy; do
+  address=$(podman exec "$name" getent ahostsv4 api.github.com | awk 'NR == 1 { print $1 }') || true
+  [[ -n $address && $address != 127.* ]] || bad "$name: api.github.com is '$address': the containers use the runner's DNS"
+done
 expect_good "a fresh start"
 page || bad "Roam's page doesn't answer"
 podman exec roam pi-roam --dir /data/pi | grep -q '/sign-in/owner/#' || bad "Roam gives no sign-in link"
