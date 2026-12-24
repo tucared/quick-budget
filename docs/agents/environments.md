@@ -9,7 +9,7 @@ The rules in `AGENTS.md` hold everywhere. The tools don't: find your row first.
 | App runs against | Supabase Dev | no app | Supabase Dev | local Supabase (`supabase start`), or Dev through `.env.local` |
 | SQL and advisors | Supabase MCP `supabase_dev`, Dev only | none | Supabase MCP, Dev **and** Prod: tell them apart first | MCP `supabase-local` (`.mcp.json`) |
 | Supabase CLI, Docker | no | no | no | yes |
-| Browser | `npx agent-browser` | no browser | `npx agent-browser` with extra flags | `agent-browser` |
+| Browser | `npx agent-browser` | no browser | `npx agent-browser` with extra flags | `npx agent-browser` |
 | Internet | allowlist only | open, private addresses refused; web search through the Parallel MCP | see its doc | open |
 | On GitHub you are | the App `tucared-pi-agent`: can't merge | nobody: a public clone, nothing pushed | the owner: could merge | the owner: could merge |
 | Details | [infra/rpi/README.md](../../infra/rpi/README.md) | [web-instructions.md](../../infra/rpi/web-instructions.md) | [cloud-environment.md](./cloud-environment.md) | [README.md](../../README.md) |

@@ -1,6 +1,6 @@
 ---
 name: supabase-schema-flow
-description: How to make database schema changes in this Quick Budget repo — when to edit declarative schemas in `supabase/schemas/` vs hand-author migrations in `supabase/migrations/`, the `apply-to-dev` label flow, why views are owned entirely by migrations (not declared declaratively), RLS helpers in the `private` schema, the auth-hook JWT claim, GRANT/REVOKE quirks, and the generate-migration / migrate-prod / reset-dev workflow loop. Use whenever the user mentions migrations, schemas, RLS, declarative database, supabase db diff, hand-authored migrations, security_invoker, apply-to-dev, views, or edits any file under `supabase/`.
+description: "Change the database: schema, RLS, views, functions, grants or migrations. Use before editing anything under `supabase/`, or when a database workflow or the `apply-to-dev` label is involved."
 ---
 
 # Supabase schema flow
@@ -9,14 +9,15 @@ description: How to make database schema changes in this Quick Budget repo — w
 
 The `Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
 
-Local loop:
+Steps:
 
 1. Edit a file under `supabase/schemas/`.
-2. Where you have Docker: `supabase db reset` to regenerate from migrations + seeds and verify your starting point. Your unstaged schema edits won't apply yet — the workflow generates the migration.
-3. Push your branch and open a PR.
-4. Pull the bot's commit, then get `npm run test:db` green (see [Tests](#tests)).
-5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them.
-6. After schema changes, always regenerate types: `npm run types:generate` (or let the workflow do it).
+2. Push your branch and open a PR. The workflow commits the migration and the types to it.
+3. Pull the bot's commit. Read the generated SQL: every new table in `public` needs RLS and policies.
+4. Get `npm run test:db` green (see [Tests](#tests)).
+5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
+
+The workflow owns `src/lib/database.types.ts`. `npm run types:generate` reads a local Supabase, so it is only for a computer with Docker, after `supabase db reset` and `supabase migration up`.
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
@@ -32,6 +33,9 @@ Migra (which powers `db diff`) can't reliably track these. Edit `supabase/migrat
 
 ### Cluster-level / GRANT-shaped objects migra ignores
 
+- `ALTER POLICY` (only `CREATE` / `DROP` are tracked)
+- Default privileges (`ALTER DEFAULT PRIVILEGES`) and column-level privileges
+- Comments, partitions, `CREATE DOMAIN`, extension state
 - `ALTER PUBLICATION` and `REPLICA IDENTITY` statements
 - Schema-level grants (`GRANT USAGE ON SCHEMA <custom>`)
 - **Function-level `REVOKE EXECUTE` / `GRANT EXECUTE`** — `db diff` silently strips these, so declaring grants only in `supabase/schemas/05_rpcs.sql` lands a fresh DB with PostgreSQL's default of `EXECUTE TO PUBLIC`. Every new RPC needs a small hand-authored migration alongside the auto-generated one. Pattern: `supabase/migrations/20260514175900_grant_get_expenses_and_categories_to_authenticated.sql`.
@@ -50,9 +54,9 @@ Views are NOT declared in `supabase/schemas/`. The body, options, and grants all
 
 `generate-migration.yml` strips any `budget_summary` view DDL migra emits from the auto-migration before counting `REAL_LINES`. For pure no-op emissions, the file becomes empty and gets dropped. For "side-effect" emissions (column add + view recreate), the column add survives but the recreate is removed — Postgres allows `ALTER TABLE ADD COLUMN` without touching dependent views, so skipping the recreate is safe AND preserves the view's options and grants. No manual follow-up migration needed for column adds.
 
-Steady-state options and grants are owned by `supabase/migrations/20260515190000_pin_budget_summary_view_options_and_grants.sql`: an idempotent block that applies `ALTER VIEW SET (security_invoker = true)` and the `GRANT SELECT TO authenticated/service_role`, `REVOKE FROM anon` trio. Run once at chain apply, never touched by migra again.
+Steady-state options and grants are owned by `supabase/migrations/20260515190000_pin_budget_summary_view_options_and_grants.sql`: an idempotent block that applies `ALTER VIEW SET (security_invoker = true)` and its grants (`SELECT` to `authenticated` and `service_role`, revoked from `anon`). Run once at chain apply, never touched by migra again.
 
-Real body changes (new columns exposed, join restructured, etc.) are hand-authored: write a migration that does `CREATE OR REPLACE VIEW … WITH (security_invoker = true) AS …` plus the four grant statements. Column drops or renames on view-referenced columns also need a hand-authored migration that drops the view first (or modifies it to no longer reference the column) — Postgres will error during `migration up` if the dependency is left dangling, which is loud and correct.
+Real body changes (new columns exposed, join restructured, etc.) are hand-authored: write a migration that does `CREATE OR REPLACE VIEW … WITH (security_invoker = true) AS …` plus the grant statements of that file. Column drops or renames on view-referenced columns also need a hand-authored migration that drops the view first (or modifies it to no longer reference the column) — Postgres will error during `migration up` if the dependency is left dangling, which is loud and correct.
 
 ## Tests
 
@@ -92,20 +96,10 @@ The `expenses` and `budget_allocations` tables publish changes via a `SECURITY D
 
 The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/schemas/02_tables.sql` are informational stubs that exist only so `supabase db diff --schema public` treats the triggers as known state and does not emit phantom `DROP TRIGGER` statements.
 
-## CI map
+## CI
 
-| Workflow | When | What |
-|---|---|---|
-| `Generate Migration` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
-| `Database` | Every PR | `npm run test:db` |
-| `Migrate Prod` | Push to main touching `supabase/migrations/**` | `supabase db push` to Prod + security advisors gate |
-| `Reset Dev` | Daily 05:00 UTC + push to main touching `supabase/**` | Wipes Dev and reapplies main's migration chain |
-| `Backup Prod` | Daily 03:00 UTC | `pg_dump` of Prod |
+Every workflow, its trigger and what it does: [DEPLOYMENT.md](../../../DEPLOYMENT.md#cicd-pipeline). On merge, `Migrate Prod` applies the migrations to production and `Reset Dev` rebuilds Dev.
 
 ## Supabase CLI version
 
 Pinned in `package.json` (`devDependencies.supabase`). `supabase/setup-cli@v2` auto-detects from `package-lock.json` in every workflow. Bump via `npm install supabase@<version> --save-dev` and commit; no workflow edits needed.
-
-## Local credentials
-
-`user1@example.com` / `password1` (see `supabase/seeds/01_create_users.sql`).

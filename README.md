@@ -48,7 +48,7 @@ Visit http://localhost:3000 — login with `user1@example.com` / `password1`
 
 > **Why the signing-keys step?** The app verifies JWT signatures locally via
 > JWKS (`src/lib/server/jwt-verify.ts`). Local Supabase defaults to HS256, which
-> the JWKS verifier (`jose`) can't validate — the middleware would reject every
+> the JWKS verifier (`jose`) can't validate — the proxy (`src/proxy.ts`) would reject every
 > session. `npm run setup:signing-keys` writes a gitignored `signing_keys.json`
 > at the repo root that switches local Supabase to ES256 (Dev/Prod use
 > dashboard-managed asymmetric keys). Skip the uncomment step and `supabase
@@ -99,7 +99,8 @@ npm run lint                # Run ESLint
 npm run typecheck           # TypeScript type check (no emit)
 npm test                    # Run Vitest unit tests once
 npm run test:watch          # Run Vitest in watch mode
-npm run types:generate      # Regenerate TypeScript types from DB schema
+npm run test:db             # Test the migrations and seeds (no Docker needed)
+npm run types:generate      # Regenerate TypeScript types from the local Supabase (CI does it on PRs)
 ```
 
 ## Database
@@ -108,7 +109,7 @@ Schema is defined declaratively in `supabase/schemas/`. The migration files in `
 
 Seeds in `supabase/seeds/` provide ~3 months of fake data (two users, shared household, budget allocations, expenses, exchange rates).
 
-For the full schema-change flow — local loop, CI-generated migrations, the `apply-to-dev` label for dogfooding on Dev before merge, and the narrow set of cases that warrant a hand-authored migration — see [DEPLOYMENT.md](./DEPLOYMENT.md#deploying-schema-changes). Agent-specific guidance (when to bypass the `permissions.ask` block on `supabase/migrations/**`, view ownership, GRANT/REVOKE quirks) lives in [`.agents/skills/supabase-schema-flow/SKILL.md`](./.agents/skills/supabase-schema-flow/SKILL.md).
+To change the schema, follow [`supabase-schema-flow`](./.agents/skills/supabase-schema-flow/SKILL.md). For what runs on merge, see [DEPLOYMENT.md](./DEPLOYMENT.md#cicd-pipeline).
 
 ## Design
 

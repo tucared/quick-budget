@@ -1,50 +1,33 @@
 # Project guidelines
 
 - Read the comments in `supabase/schemas/` when planning for data changes: they carry the invariants and gotchas the schema alone doesn't show
-- Use the vocabulary of @GLOSSARY.md for domain terms
-- Read @README.md to know about the stack and how to launch server
+- Use the vocabulary of `GLOSSARY.md`: read it before you name a domain concept in code, UI text, an issue or a PR
+- For the stack, local setup with Docker, or the visual design rules, read `README.md`
 - **Before you run the app, use a browser or touch a database**, read `docs/agents/environments.md`: the tools differ between the Raspberry Pi, Claude Code web and a computer
 - Never merge a PR or push to `main`: the owner reviews and merges, and a merge deploys to production
 - For anything about the Raspberry Pi, Pi Roam or the `roam` command, use the `rpi-sandbox` skill
-- Keep all *.md files mentionned up to date when you perform changes or see drift
+- When a change makes a `.md` file of this repo wrong, or you see one that already is, fix it in the same PR. Skills listed in `skills-lock.json` are copies from upstream: leave them as they are
 
 # Development guidelines
 
-- Use the `dogfood` skill for exploratory UI testing (test one viewport in general, 2 for larger changes)
-   - Safari on iOS: run `agent-browser set viewport 402 714` after `open`
-   - Firefox on Android: run `agent-browser set viewport 427 804` after `open`
-- Look at data with the Supabase MCP of your environment; change the schema only through a PR
+- **Database changes**: use the `supabase-schema-flow` skill before you edit anything under `supabase/`. Look at data with the Supabase MCP of your environment; change the schema only through a PR
 - Seeds are committed directly in `supabase/seeds/` with fake data
-- **Database schema changes** — invoke the `supabase-schema-flow` skill for the declarative-vs-hand-authored split, the `apply-to-dev` label flow, how views (`budget_summary`) are hand-authored outside the declarative chain, and the full CI map. Defaults: edit `supabase/schemas/` (never hand-write `supabase/migrations/` unless the skill says you should), and after schema changes regenerate types via `npm run types:generate` (or let the workflow do it).
-- ESLint is configured using the flat config format in `eslint.config.js`. Run `npm run lint` to check for issues
-- `npm run lint` runs ESLint only — it does not invoke `tsc`. Run `npm run typecheck` after touching TS types, component props, or memo return shapes; otherwise structural type errors only surface during `npm run build` (or on Vercel)
-- Vitest (`npm test`, config in `vitest.config.ts`) covers pure-logic modules only (`src/lib/`, `src/lib/server/`, pure tricount logic). Co-locate new tests as `*.test.ts` next to the source. Flag and ask before adding component or integration tests
-- After a change under `supabase/`, `npm run test:db` must pass: see **Tests** in the `supabase-schema-flow` skill for when to run it and what to add
-- `.github/workflows/audit-packages.yml` runs `npm audit --omit=dev --audit-level=high` on every PR and every Monday. It is not required to merge, as a new CVE can turn it red on an unrelated PR: fix that in a PR of its own. It fails on high/critical CVEs in production deps only — devDependencies are intentionally excluded because the agent-browser/Selenium chain carries known vulns that don't ship to production. Fix prod-dep CVEs at the root; don't try to silence the gate
-- Local credentials: `user1@example.com` / `password1` (see `supabase/seeds/01_create_users.sql`)
-- For `agent-browser` / `dogfood` testing against Dev, use `http://localhost:3000` with `.env.local` pointing at Dev — never the Vercel preview URL (deploy lag, harder-to-reason auth-hook propagation, Cloudflare in the path)
-- `src/instrumentation.ts` routes server-side fetch through `HTTPS_PROXY`/`HTTP_PROXY` when set (via undici `EnvHttpProxyAgent`)
+- `npm run lint` runs ESLint only. Run `npm run typecheck` too after touching TS types, component props, or memo return shapes
+- Vitest (`npm test`) covers pure-logic modules only (`src/lib/`). Co-locate new tests as `*.test.ts` next to the source. Ask before adding component or integration tests
+- **Audit Packages is red**: a new CVE can cause this on an unrelated PR, and it doesn't block the merge. Fix it at the root, in a PR of its own; keep the check as strict as it is
 
-## Browser agent guardrails
+## Testing in the browser
 
-- **Dialog overlays block clicks.** Dialogs render a full-screen overlay with `pointer-events: none` on elements behind it. Never try to click the backdrop to dismiss — use the Cancel/X button inside the dialog, or press Escape.
-- **Test data cleanup.** If a UI action (e.g., deleting an expense) fails or times out during testing, do not retry the same broken flow in a loop. Fall back to SQL cleanup via Supabase MCP `execute_sql` if you have it.
-- **Seed data awareness.** Creating real expenses during testing affects budget summaries and category totals. Clean up test data immediately after verification, preferably via SQL.
+- Use the `dogfood` skill for exploratory UI testing: one viewport in general, both for larger changes
+- Run the browser as `npx agent-browser`, everywhere, also where a skill says to avoid `npx`: it is a devDependency, not on the PATH
+- Set the viewport after `open`: `npx agent-browser set viewport 402 714` (Safari on iOS) or `427 804` (Firefox on Android)
+- Test on `http://localhost:3000`, not the Vercel preview URL: previews lag behind the branch and have Cloudflare in the path
+- Sign in with `user1@example.com` / `password1` (from `supabase/seeds/01_create_users.sql`), locally and on Dev
+- **Close a dialog** with its Cancel/X button or Escape. Its overlay blocks clicks on everything behind it, the backdrop included
+- **Remove your test data** right after you verify, preferably with SQL (`execute_sql`): expenses you create change budget summaries and category totals. If a UI action fails or times out, switch to SQL instead of repeating it
 
 ## Agent skills
 
-### Issue tracker
-
-GitHub Issues via `gh`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default vocabulary. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context. See `docs/agents/domain.md`.
-
-# Claude Code only
-
-On Claude Code web (cloud environment), read `docs/agents/cloud-environment.md` before starting the dev server, using `agent-browser`, or calling Supabase MCP.
+- **Issue tracker**: GitHub Issues. Before you read or write one, see `docs/agents/issue-tracker.md`
+- **Triage labels**: default vocabulary. See `docs/agents/triage-labels.md`
+- **Domain docs**: single-context. See `docs/agents/domain.md`
