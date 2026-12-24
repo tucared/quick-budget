@@ -135,7 +135,6 @@ Start with `roam check`.
 - An agent can misuse the GitHub token: push branches, edit PRs and issues, and label a PR `apply-to-dev`, which runs its migrations on Supabase Dev. Any host it reaches can receive data.
 - The approval rule covers the App only. Claude Code sessions act as the owner.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
-- The Tricount sync can't be tested here: its API is not on the allowlist.
 - `web` keeps nothing an agent makes. A document written in Roam survives; a clone in `/tmp` doesn't.
 - Web searches go to Parallel, a company outside: don't research anything private with them. It doesn't publish its free limits.
 - No backup. A dead SD card loses the conversations, unpushed work, Roam's settings and sign-ins, and the App key. HOST.md rebuilds the rest, with a new App key. A copy of `roam-spike-data` would hold the vault key.
