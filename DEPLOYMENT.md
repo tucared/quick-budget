@@ -116,7 +116,8 @@ The workflows that check a PR, and those that run after a merge or on a schedule
 | `checks.yml` | Every PR; push to `main` | `npm run lint` + `npm run typecheck` + `npm test` (Vitest) |
 | `database.yml` | Every PR | `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
 | `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json`/`package-lock.json`. Not required to merge | `npm audit --omit=dev --audit-level=high` (fails on high/critical CVEs in prod deps; devDeps intentionally excluded) |
-| `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Boots a local Postgres (via `supabase db start`), runs `supabase db diff`, auto-commits the generated migration and the TypeScript types back to the PR branch. No-op if schemas are in sync. With the `apply-to-dev` label, a separate job runs `supabase db push` on Dev |
+| `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Boots a local Postgres (via `supabase db start`), runs `supabase db diff`, auto-commits the generated migration and the TypeScript types back to the PR branch. No migration if schemas are in sync; types are refreshed either way. With the `apply-to-dev` label, a separate job runs `supabase db push` on Dev |
+| `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
 | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | `supabase db push` to prod, then `supabase db advisors --level error --fail-on error` to catch missing RLS |
 | `reset-dev.yml` | Daily 05:00 UTC; push to `main` touching `supabase/**` | `supabase db reset --linked` against the Dev project |
 | `backup-prod.yml` | Daily 03:00 UTC | `pg_dump` of prod, uploaded as a GitHub Actions artifact (90-day retention) |
