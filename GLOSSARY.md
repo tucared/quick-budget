@@ -41,7 +41,7 @@ The part of the monthly target not yet assigned to any shared category.
 _Avoid_: Remaining budget, buffer
 
 **Rebalance**:
-Moving allocation between categories mid-month to match changed priorities.
+Moving allocation between categories mid-month to match changed priorities. Between a shared category and an allowance, the monthly target moves by the same amount.
 _Avoid_: Transfer, reallocate
 
 **Overspent**:

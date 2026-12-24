@@ -256,6 +256,19 @@ SELECT is(d.content, b.content, format('another household cannot delete %s', b.n
 FROM before b JOIN after_delete d USING (name) ORDER BY b.name;
 
 -- ---------------------------------------------------------------------------
+-- Exchange rates: a member's session fills the shared cache, nobody rewrites it
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.sign_in('b0000000-0000-0000-0000-000000000001');
+SELECT lives_ok(
+  $$INSERT INTO exchange_rates (currency, rate_date, rate_to_eur) VALUES ('BRL', '2020-01-15', 0.2)$$,
+  'a member can cache an exchange rate');
+SELECT throws_ok($$UPDATE exchange_rates SET rate_to_eur = 1$$, '42501', NULL,
+  'a member cannot change a cached rate');
+SELECT throws_ok($$DELETE FROM exchange_rates$$, '42501', NULL,
+  'a member cannot delete a cached rate');
+RESET ROLE;
+
+-- ---------------------------------------------------------------------------
 -- Visitors who are not signed in
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.sign_in(NULL);
