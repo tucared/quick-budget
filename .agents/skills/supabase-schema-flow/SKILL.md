@@ -14,7 +14,7 @@ Steps:
 1. Edit a file under `supabase/schemas/`.
 2. Push your branch and open a PR. The workflow commits the migration and the types to it.
 3. Pull the bot's commit. Read the generated SQL: every new table in `public` needs RLS and policies.
-4. Get `npm run test:db` green (see [Tests](#tests)).
+4. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
 5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
 
 On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
