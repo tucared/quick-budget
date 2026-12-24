@@ -14,8 +14,9 @@ Local loop:
 1. Edit a file under `supabase/schemas/`.
 2. Where you have Docker: `supabase db reset` to regenerate from migrations + seeds and verify your starting point. Your unstaged schema edits won't apply yet — the workflow generates the migration.
 3. Push your branch and open a PR.
-4. Pull the bot's commit before continuing.
-5. After schema changes, always regenerate types: `npm run types:generate` (or let the workflow do it).
+4. Pull the bot's commit, then get `npm run test:db` green (see [Tests](#tests)).
+5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them.
+6. After schema changes, always regenerate types: `npm run types:generate` (or let the workflow do it).
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
@@ -55,19 +56,17 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 
 ## Tests
 
-`npm run test:db` builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). It takes seconds and needs no Docker: run it before you push. The `database` check runs it on every PR.
+`npm run test:db` builds a database from the migrations and seeds, then runs `supabase/tests/` (pgTAP). It reads `supabase/migrations/`, not `supabase/schemas/`: a schema edit is tested only once its migration exists.
 
-It uses PGlite, with what Supabase provides itself stubbed in `scripts/test-database/supabase-stub.sql`. If a migration needs more of Supabase, extend the stub.
-
-- **New table**: `01_household_isolation` fails until you give households A and B a row in it, or add it to `shared_tables` if every signed-in user may read it.
+- **New table**: give households A and B a row in `01_household_isolation`, or add the table to `shared_tables` if every signed-in user may read it.
 - **New or changed budget function**: add its case to `02_budget_math`.
-- A failing test means the migration is wrong until shown otherwise. Say so in the PR if you change what a test expects.
-- **After the bot commits a migration**, no check runs on its commit: GitHub doesn't start workflows for it. Pull it and push your next commit, or ask the owner to close and reopen the PR.
+- **Red**: fix the migration. If the expected behaviour itself changed, edit the test and name that change in the PR.
+- **Red because a Supabase object is missing**: the database is PGlite, with Supabase's own objects stubbed. Add it to `scripts/test-database/supabase-stub.sql`.
 
-What it can't catch, so look for it yourself:
+Green leaves two things for you to check by reading the migration:
 
-- A migration that fails only on Prod's rows (a new `NOT NULL` or `CHECK`): the seeds are fake.
-- A statement Supabase refuses for lack of rights: PGlite runs as superuser. `Generate Migration` applies the migrations to real Supabase, but only on PRs that touch `supabase/schemas/`.
+- **Prod's rows**: the seeds are fake, so a new `NOT NULL` or `CHECK` can still fail on real data.
+- **Rights**: PGlite runs as superuser, Supabase doesn't. `Generate Migration` covers this on PRs that touch `supabase/schemas/`; a PR with only hand-authored migrations has no such cover.
 
 ## Dogfooding on Dev
 
