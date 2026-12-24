@@ -85,7 +85,7 @@ Save.
 
 > If the "Select a function" dropdown says **"No function with a single JSON/B argument and JSON/B return type found in this schema"**, the migration hasn't been applied to that project yet. Trigger `reset-dev.yml` from **Actions → Reset Dev → Run workflow** for Dev, or merge to `main` for Prod.
 
-**What the hook does**: injects `household_id` into the JWT's `app_metadata`, so server- and client-side code read it from the token instead of hitting `public.users`, and the `private.get_my_household_id()` RLS helper skips its DB lookup on every household-scoped query.
+**What the hook does**: injects `household_id` into the JWT's `app_metadata`, so server- and client-side code read it from the token instead of hitting `public.users`, and the `private.get_my_household_id()` RLS helper can read it on every household-scoped query.
 
 **NOT safe to ship without it**: there is no fallback. `private.get_my_household_id()` returns `NULL` for a token without the claim (the original `public.users` fallback was removed in `20260514163400_drop_users_fallback_from_get_my_household_id.sql`), so every household-scoped RLS policy matches zero rows, and `getServerUser()` treats a claim-less token as unauthenticated — users get an empty app and a bounce to `/login`. Enable the hook (and have users re-login so their tokens carry the claim) before pointing the app at a project.
 
@@ -109,14 +109,14 @@ Local dev needs the same — see [README: Quick Start](./README.md#quick-start) 
 
 ## CI/CD Pipeline
 
-Every PR goes through the following gates before it can deploy:
+The workflows that check a PR, and those that run after a merge or on a schedule:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `checks.yml` | Every PR; push to `main` | `npm run lint` + `npm run typecheck` + `npm test` (Vitest) |
 | `database.yml` | Every PR | `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
 | `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json`/`package-lock.json`. Not required to merge | `npm audit --omit=dev --audit-level=high` (fails on high/critical CVEs in prod deps; devDeps intentionally excluded) |
-| `generate-migration.yml` | PR touching `supabase/schemas/**` | Boots a local Postgres (via `supabase db start`), runs `supabase db diff`, auto-commits the generated migration back to the PR branch. No-op if schemas are in sync. |
+| `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Boots a local Postgres (via `supabase db start`), runs `supabase db diff`, auto-commits the generated migration and the TypeScript types back to the PR branch. No-op if schemas are in sync. With the `apply-to-dev` label, a separate job runs `supabase db push` on Dev |
 | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | `supabase db push` to prod, then `supabase db advisors --level error --fail-on error` to catch missing RLS |
 | `reset-dev.yml` | Daily 05:00 UTC; push to `main` touching `supabase/**` | `supabase db reset --linked` against the Dev project |
 | `backup-prod.yml` | Daily 03:00 UTC | `pg_dump` of prod, uploaded as a GitHub Actions artifact (90-day retention) |
@@ -181,17 +181,12 @@ supabase db reset  # Verify locally
 
 ## Deploying Schema Changes
 
-Schemas are **declarative**. By default you don't hand-write SQL in `supabase/migrations/` — `.claude/settings.json` prompts on it, and CI generates the migration for you. A narrow set of cases (cross-schema objects, function grants, views, data migrations) does warrant a hand-authored migration; see [`.agents/skills/supabase-schema-flow/SKILL.md`](./.agents/skills/supabase-schema-flow/SKILL.md).
+Edit `supabase/schemas/**` and open a PR: CI generates the migration, and merging to `main` applies it to Prod. The steps, the cases that need a hand-authored migration, and how to try a change on Dev first (`apply-to-dev` label) are in [`supabase-schema-flow`](./.agents/skills/supabase-schema-flow/SKILL.md).
 
-1. Edit `supabase/schemas/**`
-2. Open a PR
-3. `generate-migration.yml` runs `supabase db diff` and auto-commits the generated migration to your PR branch. Pull the bot's commit before continuing local work.
-4. Review the SQL the bot produced (especially RLS coverage on any new public-schema table)
-5. Merge to `main` → `migrate-prod.yml` pushes to prod and runs the security advisors
+Two things to know as the reviewer:
 
-### Dogfooding a schema change on Dev before merge
-
-Add the **`apply-to-dev`** label to your PR. `generate-migration.yml` then runs `supabase db push` against the Dev project after generating the migration (in a separate job, so the token never shares a runner with PR-branch code). This lets an agent dogfood the change end-to-end. The daily `reset-dev.yml` cron at 05:00 UTC cleans Dev back to `main`'s state.
+- Read the SQL the bot produced, especially RLS on any new table.
+- GitHub starts no checks on the bot's commit. The PR can merge only after one more push to the branch, even an empty commit.
 
 ### Prod migration setup (one-time)
 

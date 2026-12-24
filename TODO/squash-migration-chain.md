@@ -1,6 +1,8 @@
 # Squash `supabase/migrations/` to a fresh baseline
 
-Collapse the migration chain (28 files as of 2026-06-09 and still growing — the counts in "Current state" below are a snapshot from the original scoping, re-inventory before executing) into one canonical `<ts>_baseline.sql` that represents current Prod state byte-for-byte. Delete the rest. Future migrations resume on top of the new baseline using the existing schema-flow.
+> **Stop: re-inventory before you run anything.** This plan was scoped when the chain had 23 migrations, and it has grown since. Every count, file list and "latest" below is from then. Before step 1, list the chain with `git ls-tree --name-only origin/main supabase/migrations/`, find the hand-authored files added since, and update this plan. Ready when every file in that list is accounted for in step 2. If a migration merges after that, start again.
+
+Collapse the migration chain into one canonical `<ts>_baseline.sql` that represents current Prod state byte-for-byte. Delete the rest. Future migrations resume on top of the new baseline using the existing schema-flow.
 
 Designed to be **executed fully locally** — Docker + Supabase CLI on your machine, linked to Dev and Prod via `supabase link --project-ref <ref>`. No cloud Claude env, no MCP. Pure CLI + `psql`.
 
@@ -10,7 +12,7 @@ The overflow/cap feature only just stabilized (May 16). A squash also needs a co
 
 ## Current state (what makes a squash worthwhile)
 
-23 migrations in `supabase/migrations/`:
+At scoping time, 23 migrations in `supabase/migrations/`:
 
 - **1 baseline** — `20260308171853_baseline.sql` (27.5 KB, the original bootstrap from `supabase db dump`).
 - **5 intentional permanent hand-authored**:
@@ -37,7 +39,7 @@ Confirmed against `.agents/skills/supabase-schema-flow/SKILL.md` — the 5 inten
 - migra mangles view options (`security_invoker`) and grants
 - realtime publication state and REPLICA IDENTITY aren't tracked
 
-So squashing isn't about moving things into declarative — it's about collapsing the 23 historical migrations into one clean file that already includes all of those concerns.
+So squashing isn't about moving things into declarative — it's about collapsing the historical migrations into one clean file that already includes all of those concerns.
 
 ## Pre-requisites
 
@@ -54,7 +56,7 @@ Before starting:
 
 ### 1. Pre-flight: confirm local-from-chain == Prod
 
-Prove the current 23-migration chain reproduces Prod. Otherwise the new baseline would silently encode local drift.
+Prove the current chain reproduces Prod. Otherwise the new baseline would silently encode local drift.
 
 ```bash
 # Apply the full existing chain locally
@@ -88,7 +90,7 @@ The new file must contain everything in current Prod, in dependency order. Compo
   - Function-level `REVOKE EXECUTE ... FROM PUBLIC` + `GRANT EXECUTE ... TO authenticated` for every RPC (migra strips these even when declared in schemas)
 - Strip `pg_dump` boilerplate: `SET` statements, `SELECT pg_catalog.set_config(...)`, comments on extensions/schemas, ownership lines that conflict with Supabase's role model.
 
-Filename: `<merge-day-ts>_baseline.sql` where `<merge-day-ts>` is a 14-digit UTC timestamp like `20260601090000`. Must sort > the latest existing one (`20260516001611_*`).
+Filename: `<merge-day-ts>_baseline.sql` where `<merge-day-ts>` is a 14-digit UTC timestamp (`date -u +%Y%m%d%H%M%S`). It must sort after the newest file on `main`.
 
 Use section header comments inside the file for navigability:
 
@@ -147,8 +149,7 @@ grep -rn '20260[0-9]\{8,\}_' --include='*.md' --include='*.sql' \
 Known sites:
 
 - `supabase/schemas/` comments reference specific migration filenames (`20260513235951_decouple_realtime_from_declarative_schemas.sql`, `20260514120000_add_household_id_to_jwt_claims.sql`, `20260514025710_drop_pg_graphql_extension.sql`). Replace with "the squashed baseline `<merge-day-ts>_baseline.sql`" plus the section anchor.
-- `supabase/schemas/README.md` lines 46-50 list 5 hand-authored migrations under "Where this PR's hand-authored migrations live". Replace with one-line baseline reference + note that future hand-authored work follows the existing rules.
-- `.agents/skills/supabase-schema-flow/SKILL.md` lines 36, 52, 68, 75 reference specific filenames. Update similarly.
+- `.agents/skills/supabase-schema-flow/SKILL.md` references specific filenames. Update similarly.
 - `DEPLOYMENT.md` already documents the original bootstrap baseline. Add a note that the chain was re-squashed on `<date>`.
 
 ### 5. Fix the schemas-dir numbering wart (fold into same PR)
@@ -157,13 +158,13 @@ Known sites:
 git mv supabase/schemas/05_rpcs.sql supabase/schemas/04_rpcs.sql
 ```
 
-Update `supabase/schemas/README.md` line 24 table. Schemas files aren't tracked by `schema_migrations`, so this is purely cosmetic and risk-free.
+Update `supabase/schemas/README.md`'s file table. Schemas files aren't tracked by `schema_migrations`, so this is purely cosmetic and risk-free.
 
 Skip adding a stub `04_views.sql` — current README already explains why views are out, and an empty stub is more confusing than absent.
 
 ### 6. Cutover for Dev + Prod
 
-The challenge: Dev and Prod already have `schema_migrations` rows for all 23 old filenames. After merge, `supabase db push` (run by `migrate-prod.yml`) will see a new baseline file with no matching row and try to run it — which would fail because the tables already exist.
+The challenge: Dev and Prod already have `schema_migrations` rows for all the old filenames. After merge, `supabase db push` (run by `migrate-prod.yml`) will see a new baseline file with no matching row and try to run it — which would fail because the tables already exist.
 
 **Mitigation: `supabase migration repair`** — built into the CLI for exactly this case. Per remote.
 
@@ -173,13 +174,11 @@ The challenge: Dev and Prod already have `schema_migrations` rows for all 23 old
 supabase link --project-ref <DEV_PROJECT_REF>
 
 # Mark old chain as reverted (rows stay in schema_migrations but won't trigger re-run)
-supabase migration repair --status reverted \
-  20260308171853 20260308182415 20260308184551 20260319211755 \
-  20260410201743 20260410204922 20260411195749 20260508171742 \
-  20260509120816 20260509120817 20260513143914 20260513163909 \
-  20260513233000 20260513235951 20260514015245 20260514025710 \
-  20260514120000 20260514163400 20260514172710 20260514175900 \
-  20260515190000 20260515221813 20260516001611
+# First print every old version, from main (not from this branch):
+git fetch origin
+git ls-tree --name-only origin/main supabase/migrations/ | sed -E 's#.*/([0-9]{14})_.*#\1#' | tr '\n' ' '
+# Then paste them all:
+supabase migration repair --status reverted <every old version>
 
 # Mark new baseline as applied without running it
 supabase migration repair --status applied <merge-day-ts>
@@ -190,7 +189,7 @@ supabase migration list --linked
 # psql "$DEV_DB_URL" -c "SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version;"
 ```
 
-Expected post-repair state: exactly one row for `<merge-day-ts>`, all 23 old versions either gone or in a non-applied state. Then locally:
+Expected post-repair state: exactly one row for `<merge-day-ts>`, all old versions either gone or in a non-applied state. Then locally:
 
 ```bash
 supabase db push --linked --dry-run            # should report 0 pending migrations
@@ -200,7 +199,7 @@ supabase db push --linked --dry-run            # should report 0 pending migrati
 
 ```bash
 supabase link --project-ref <PROD_PROJECT_REF>
-supabase migration repair --status reverted 20260308171853 ... 20260516001611
+supabase migration repair --status reverted <every old version, the same list as on Dev>
 supabase migration repair --status applied <merge-day-ts>
 supabase db push --linked --dry-run            # should report 0 pending migrations
 ```
@@ -210,21 +209,19 @@ Read `.github/workflows/migrate-prod.yml` first to confirm `supabase db push` on
 **Merge-day order:**
 
 1. PR with baseline + docs + schemas rename. Get green CI.
-2. Run `migration repair` against **Prod**.
-3. Verify Prod's `schema_migrations` contains exactly the new baseline row via `psql` or `supabase migration list --linked`.
+2. Run `migration repair` against **Dev**, the rehearsal. Go on only when `supabase migration list --linked` shows exactly the new baseline row and `supabase db push --linked --dry-run` reports 0 pending migrations.
+3. Run `migration repair` against **Prod**, and verify the same two things. From here until step 5, merge nothing else that touches `supabase/migrations/`: it would push the old chain to Prod.
 4. Confirm the Dashboard auth-hook config is still enabled (Authentication → Hooks → Custom Access Token → `private.custom_access_token_hook`). Unrelated to migrations but worth eyeballing.
-5. Run `migration repair` against **Dev**.
-6. Merge PR. `migrate-prod.yml` runs `supabase db push`; should see no pending migrations and exit clean.
-7. Trigger `reset-dev.yml` manually via GitHub Actions UI to confirm Dev rebuilds cleanly from the new baseline rather than waiting for the next daily cron.
+5. Merge the PR right away. `migrate-prod.yml` runs `supabase db push`; should see no pending migrations and exit clean.
+6. Trigger `reset-dev.yml` manually via GitHub Actions UI to confirm Dev rebuilds cleanly from the new baseline rather than waiting for the next daily cron.
 
 **Rollback if Prod cutover fails:**
 
-- All 23 old migration files are preserved in git history. `git revert <squash-commit>` brings them back.
-- Then for each old version, restore the schema_migrations row:
+- All old migration files are preserved in git history. `git revert <squash-commit>` brings them back.
+- Then remove the baseline's `schema_migrations` row and restore the old ones:
   ```bash
-  supabase migration repair --linked --status applied 20260308171853
-  supabase migration repair --linked --status applied 20260308182415
-  # ... and so on for all 23
+  supabase migration repair --linked --status reverted <merge-day-ts>
+  supabase migration repair --linked --status applied <every old version>
   ```
 - Prod data is untouched throughout — only `supabase_migrations.schema_migrations` is mutated.
 
@@ -246,11 +243,11 @@ End-to-end checks before declaring done:
 4. **Migra drift check**: `supabase db diff --schema public` after `db reset` emits zero lines (proves declarative `supabase/schemas/` agrees with the new baseline).
 5. **Smoke via dogfood**: Log in, create an expense, rebalance a category, observe realtime sync between two tabs (proves realtime publication + trigger + policy survived the squash).
 6. **Advisors**: Dashboard Security Advisor on Dev and Prod returns no new findings (proves RLS, grants, and security_invoker survived).
-7. **Post-merge Prod check**: `psql "$PROD_DB_URL" -c "SELECT version FROM supabase_migrations.schema_migrations WHERE version >= '20260308' ORDER BY version;"` returns exactly one row for the new baseline version and zero rows for the old 23 versions.
+7. **Post-merge Prod check**: `psql "$PROD_DB_URL" -c "SELECT version FROM supabase_migrations.schema_migrations WHERE version >= '20260308' ORDER BY version;"` returns exactly one row for the new baseline version and zero rows for the old versions.
 
 ## Estimated impact
 
-- 23 migrations → 1 file. Review surface for any future schema PR shrinks dramatically.
+- The whole chain → 1 file. Review surface for any future schema PR shrinks dramatically.
 - Eliminates 6 legacy `<ts>_auto_<ts2>.sql` undescriptive filenames.
 - Closes the `supabase/schemas/04` numbering gap.
 - No runtime behavior change — Prod state is byte-identical pre/post-cutover. The win is cognitive load + onboarding clarity.
