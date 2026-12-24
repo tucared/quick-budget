@@ -55,17 +55,19 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 
 ## Tests
 
-`npm run test:db` builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). It takes seconds and needs no Docker: run it before you push. Two checks run the same files:
+`npm run test:db` builds a database from all migrations and the seeds, then runs `supabase/tests/` (pgTAP). It takes seconds and needs no Docker: run it before you push. The `database` check runs it on every PR.
 
-- `database`, on every PR: that command. It uses PGlite, with what Supabase provides itself stubbed in `scripts/test-database/supabase-stub.sql`. If a migration needs more of Supabase, extend the stub.
-- `supabase`, on PRs that touch `supabase/`: the real Supabase image, about a minute. It alone can tell that Prod would refuse a statement for lack of rights, because PGlite runs as superuser.
+It uses PGlite, with what Supabase provides itself stubbed in `scripts/test-database/supabase-stub.sql`. If a migration needs more of Supabase, extend the stub.
 
 - **New table**: `01_household_isolation` fails until you give households A and B a row in it, or add it to `shared_tables` if every signed-in user may read it.
 - **New or changed budget function**: add its case to `02_budget_math`.
 - A failing test means the migration is wrong until shown otherwise. Say so in the PR if you change what a test expects.
 - **After the bot commits a migration**, no check runs on its commit: GitHub doesn't start workflows for it. Pull it and push your next commit, or ask the owner to close and reopen the PR.
 
-It uses fake data, so it can't catch a migration that fails only on Prod's rows (a new `NOT NULL` or `CHECK`): look for those yourself.
+What it can't catch, so look for it yourself:
+
+- A migration that fails only on Prod's rows (a new `NOT NULL` or `CHECK`): the seeds are fake.
+- A statement Supabase refuses for lack of rights: PGlite runs as superuser. `Generate Migration` applies the migrations to real Supabase, but only on PRs that touch `supabase/schemas/`.
 
 ## Dogfooding on Dev
 
@@ -97,7 +99,6 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 |---|---|---|
 | `Generate Migration` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | `db diff` → commit migration + types; `db push --linked` in a separate `apply-to-dev` job (fresh runner, `Preview` environment) if labeled |
 | `Database` | Every PR | `npm run test:db` |
-| `Supabase build` | PR touching `supabase/**` | The same files on the real Supabase image |
 | `Migrate Prod` | Push to main touching `supabase/migrations/**` | `supabase db push` to Prod + security advisors gate |
 | `Reset Dev` | Daily 05:00 UTC + push to main touching `supabase/**` | Wipes Dev and reapplies main's migration chain |
 | `Backup Prod` | Daily 03:00 UTC | `pg_dump` of Prod |

@@ -1,6 +1,6 @@
 -- What a new Supabase project already has before our first migration, as far as
 -- the migrations, seeds and tests use it. If a migration needs more of Supabase,
--- add it here. The "Supabase build" workflow checks the same files for real.
+-- add it here.
 
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
