@@ -97,11 +97,8 @@ describe("expenseFields mirrors cash, not the household share", () => {
     expect(expenseFields(paid({ paidCents: 0, shareCents: 5000 }), 1, "cat-1", "EUR")).toBeNull()
   })
 
-  it("mirrors income as a negative amount", () => {
-    expect(expenseFields(paid({ paidCents: -50000, shareCents: -33333 }), 1, "cat-1", "EUR")).toMatchObject({
-      amount: -500,
-      converted_amount: -500,
-    })
+  it("mirrors nothing when the household received money", () => {
+    expect(expenseFields(paid({ paidCents: -50000, shareCents: -33333 }), 1, "cat-1", "EUR")).toBeNull()
   })
 })
 

@@ -184,7 +184,7 @@ export async function DELETE(request: NextRequest) {
 
   // Always remove the mirrored expenses this link produced (no "keep" variant
   // — that left orphans). Deleting the expenses cascades their map rows away.
-  // Entries an outsider paid carry a null expense_id (nothing to mirror);
+  // Entries the household didn't pay carry a null expense_id (nothing to mirror);
   // exclude them at the query so only real expense ids come back.
   const { data: maps, error: mapErr } = await supabase
     .from("tricount_entry_map")

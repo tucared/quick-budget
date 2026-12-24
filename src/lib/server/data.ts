@@ -229,7 +229,7 @@ export async function getSyncedExpenseTitles(): Promise<Record<string, string>> 
 
   const result: Record<string, string> = {}
   for (const m of maps ?? []) {
-    // Entries an outsider paid carry no expense_id.
+    // Entries the household didn't pay carry no expense_id.
     if (!m.expense_id) continue
     result[m.expense_id] = titleByLink.get(m.link_id) ?? "Tricount"
   }

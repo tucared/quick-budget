@@ -236,8 +236,8 @@ export function TricountSyncClient({
         <p className="text-xs text-muted-foreground">
           Mirror what your household pays in one or more Tricounts into Quick Budget. An
           entry counts in full when someone you assign to a household person (via the
-          people icon) paid it, and not at all when anyone else did. Income they receive
-          counts as a negative amount. Synced rows land in the{" "}
+          people icon) paid it, and not at all when anyone else did. Income and
+          reimbursements don&apos;t count. Synced rows land in the{" "}
           <span className="font-medium">Tricount</span> category, named after their tricount.
         </p>
       </div>

@@ -87,15 +87,15 @@ _Avoid_: Normalized amount
 ### Spent
 
 **Spent**:
-What left the household's wallet in a month, counted against its allocations: manual expenses, plus what the household paid in Tricount entries, net of Tricount income. Measured per calendar month and before any reimbursement or settlement handled outside the app.
+What left the household's wallet in a month, counted against its allocations: manual expenses, plus what the household paid in Tricount entries. Money coming in, such as income or a reimbursement, is not deducted.
 _Avoid_: Consumption, expenses total, cash out, cashflow
 
 **Income**:
-A Tricount entry typed as income. What the household receives reduces spent. Settlements between participants are not income and are ignored by the app.
+A Tricount entry typed as income. Counts toward the owe/owed balance only, never as spent. Settlements between participants are not income and are ignored by the app.
 _Avoid_: Refund, revenue
 
 **Financial journal**:
-The household's month-end ledger of money movements, currently a separate spreadsheet outside the app. Each month it receives three lines from the app, the month's spent for the shared categories (including Tricount) and for each allowance; settlements between friends are entered directly in it.
+The household's month-end ledger of money movements, currently a separate spreadsheet outside the app. Each month it receives three lines from the app, the month's spent for the shared categories (including Tricount) and for each allowance; income and settlements between friends are entered directly in it.
 _Avoid_: Books, accounts
 
 ### Tricount
@@ -116,7 +116,7 @@ The portion of a Tricount entry attributable to participants mapped to household
 _Avoid_: Our part, split
 
 **Tricount category**:
-The built-in shared category populated only by the sync, for both expenses and income.
+The built-in shared category populated only by the sync.
 _Avoid_: Trip category
 
 **Synced expense**:
