@@ -1,11 +1,12 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { createClient } from "@/lib/supabase"
+import { sortExpensesNewestFirst } from "@/lib/split-utils"
 
 const PAGE_SIZE = 30
 
@@ -29,6 +30,11 @@ export function ExpensesPageClient({
   // refresh its budget preview without opening its own subscription.
   const [externalRefreshSignal, setExternalRefreshSignal] = useState(0)
   const loadingRef = useRef(false)
+  const sortedExpenses = useMemo(() => sortExpensesNewestFirst(expenses), [expenses])
+  // Last row fetched from the server, where the next page starts. Not the last
+  // row on screen: an expense just logged or moved to an old date lands there,
+  // and paging from it would skip everything in between.
+  const cursorRef = useRef(initialExpenses[initialExpenses.length - 1])
 
   // Same pattern for edit — replace in place. Realtime UPDATE is unreliable
   // on this project, so the dialog's onSaved callback drives the refresh.
@@ -77,13 +83,14 @@ export function ExpensesPageClient({
 
   useExpenseSubscription(handleRealtimeEvent)
 
-  // Cursor-based load-more keyed on the oldest loaded expense.
+  // Cursor-based load-more. Includes rows created in the same instant as the
+  // cursor (the two halves of a split are); the ones already loaded drop out.
   // Cursor (vs .range()) keeps results stable when realtime inserts arrive mid-scroll.
   const handleLoadMore = useCallback(async () => {
     if (loadingRef.current || !hasMore) return
     loadingRef.current = true
     try {
-      const last = expenses[expenses.length - 1]
+      const last = cursorRef.current
       if (!last) return
 
       const supabase = createClient()
@@ -91,7 +98,7 @@ export function ExpensesPageClient({
         .from("expenses")
         .select("*")
         .or(
-          `expense_date.lt.${last.expense_date},and(expense_date.eq.${last.expense_date},created_at.lt.${last.created_at})`
+          `expense_date.lt.${last.expense_date},and(expense_date.eq.${last.expense_date},created_at.lte.${last.created_at})`
         )
         .order("expense_date", { ascending: false })
         .order("created_at", { ascending: false })
@@ -103,6 +110,7 @@ export function ExpensesPageClient({
       }
 
       const batch = (data ?? []) as ExpenseWithDetails[]
+      cursorRef.current = batch[batch.length - 1] ?? last
       setExpenses((prev) => {
         const seen = new Set(prev.map((e) => e.id))
         const fresh = batch.filter((e) => !seen.has(e.id))
@@ -112,7 +120,7 @@ export function ExpensesPageClient({
     } finally {
       loadingRef.current = false
     }
-  }, [expenses, hasMore])
+  }, [hasMore])
 
   return (
     <>
@@ -127,7 +135,7 @@ export function ExpensesPageClient({
 
       {/* Recent Expenses List */}
       <ExpenseListClient
-        expenses={expenses}
+        expenses={sortedExpenses}
         categories={initialCategories}
         hasMore={hasMore}
         syncedExpenseTitles={syncedExpenseTitles}

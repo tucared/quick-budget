@@ -146,11 +146,28 @@ function EditExpenseForm({
 
   const amount = centsRaw > 0 ? centsRaw / 100 : NaN
 
-  // Edit dialog uses a static exchange_rate derived from the row at log time —
-  // re-fetched on save only when the currency or date changed (see
-  // handleSave). For preview we use the stored rate as the best available
-  // reference.
-  const previewExchangeRate = Number(primaryRow.exchange_rate) || 1
+  // The row's stored rate holds until the currency or date changes, the same
+  // rule as handleSave. `null` while the new rate loads: no split and no
+  // projected amounts, rather than math at the wrong rate.
+  const rateInputsChanged =
+    currency !== primaryRow.currency || expenseDate !== primaryRow.expense_date
+  const rateKey = `${currency}:${expenseDate}`
+  const [fetchedRate, setFetchedRate] = useState<{ key: string; rate: number } | null>(null)
+  useEffect(() => {
+    if (!rateInputsChanged) return
+    let cancelled = false
+    fetchConversionRate(currency, baseCurrency, expenseDate).then(({ rate }) => {
+      if (!cancelled) setFetchedRate({ key: rateKey, rate })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [rateInputsChanged, currency, baseCurrency, expenseDate, rateKey])
+  const previewExchangeRate: number | null = !rateInputsChanged
+    ? Number(primaryRow.exchange_rate) || 1
+    : fetchedRate?.key === rateKey
+      ? fetchedRate.rate
+      : null
 
   const selectedCategoryObj = useMemo(
     () => categories.find((c) => c.id === categoryId) ?? null,
@@ -159,7 +176,7 @@ function EditExpenseForm({
   const selectedCategoryIsAllowance = selectedCategoryObj?.exclude_from_budget_total === true
 
   const capDerivation = useMemo(
-    () => deriveCapState(selectedCategoryObj, amount, previewExchangeRate),
+    () => deriveCapState(selectedCategoryObj, amount, previewExchangeRate ?? NaN),
     [selectedCategoryObj, amount, previewExchangeRate],
   )
 
@@ -255,10 +272,11 @@ function EditExpenseForm({
   // The expense being edited is already counted in budget_summary. Rebase a
   // fetched bar by removing this expense's own existing base-currency
   // contribution to the category so the preview reflects the edited amount
-  // instead of double-counting it. A category the original rows never touched
-  // (e.g. the user moved this expense here) is returned unchanged.
+  // instead of double-counting it. A category or month the original rows never
+  // touched (e.g. the user moved this expense here) is returned unchanged.
+  const isOriginalMonth = budgetMonth.slice(0, 7) === primaryRow.expense_date.slice(0, 7)
   const originalBaseInCategory = (catId: string | null): number => {
-    if (!catId) return 0
+    if (!catId || !isOriginalMonth) return 0
     let sum = 0
     if (primaryRow.category_id === catId) sum += Math.abs(Number(primaryRow.converted_amount))
     if (initialOverflowRow?.category_id === catId)
@@ -345,8 +363,6 @@ function EditExpenseForm({
       // row's stored historical rate — an unconditional re-fetch could
       // silently rewrite a correct rate with a static fallback whenever the
       // rate API happens to be down.
-      const rateInputsChanged =
-        cur !== primaryRow.currency || data.expense_date !== primaryRow.expense_date
       let exchangeRate = Number(primaryRow.exchange_rate) || 1
       let usedFallbackRate = false
       if (rateInputsChanged) {
@@ -404,7 +420,9 @@ function EditExpenseForm({
         const { data: inserted, error: insertError } = await supabase
           .from("expenses")
           .insert({
-            logged_by_user_id: primaryRow.logged_by_user_id,
+            // Whoever splits logs the new row: RLS only accepts inserts as
+            // yourself, and the original may be the partner's.
+            logged_by_user_id: user?.id,
             household_id: primaryRow.household_id,
             category_id: overflowCategoryIdToUse,
             amount: submitDerivation.overflowOriginal,
@@ -607,7 +625,7 @@ function EditExpenseForm({
               isCurrentMonth={isCurrentMonth}
               dayOfMonth={dayOfMonth}
               daysInMonth={daysInMonth}
-              additionalAmount={debouncedPrimaryPortion > 0 ? debouncedPrimaryPortion * previewExchangeRate : 0}
+              additionalAmount={debouncedPrimaryPortion > 0 && previewExchangeRate != null ? debouncedPrimaryPortion * previewExchangeRate : 0}
               loading={loadingBudget}
               baseCurrency={baseCurrency}
             />
@@ -646,7 +664,7 @@ function EditExpenseForm({
                 isCurrentMonth={isCurrentMonth}
                 dayOfMonth={dayOfMonth}
                 daysInMonth={daysInMonth}
-                additionalAmount={debouncedOverflowPortion > 0 ? debouncedOverflowPortion * previewExchangeRate : 0}
+                additionalAmount={debouncedOverflowPortion > 0 && previewExchangeRate != null ? debouncedOverflowPortion * previewExchangeRate : 0}
                 baseCurrency={baseCurrency}
               />
             )}
@@ -703,12 +721,16 @@ function EditExpenseForm({
       </div>
 
       <DialogFooter>
+        {/* Saved, but kept open for the rate notice. This form still holds the
+            rows as they were, so a second save would split them again. */}
         <Button variant="outline" onClick={() => onOpenChange(false)}>
-          Cancel
+          {rateWarning ? "Close" : "Cancel"}
         </Button>
-        <Button onClick={handleSave} disabled={saving}>
-          {saving ? "Saving..." : "Save Changes"}
-        </Button>
+        {!rateWarning && (
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? "Saving..." : "Save Changes"}
+          </Button>
+        )}
       </DialogFooter>
     </>
   )

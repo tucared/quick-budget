@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { Category, ExpenseWithDetails, SplitGroup } from "./types"
-import { deriveCapState, groupSplitSiblings, partitionSplitSiblings, isSplitGroupItem, round2 } from "./split-utils"
+import { deriveCapState, groupSplitSiblings, partitionSplitSiblings, isSplitGroupItem, round2, sortExpensesNewestFirst } from "./split-utils"
 import { isSplitGroup } from "./types"
 
 function makeCategory(overrides: Partial<Category> = {}): Category {
@@ -37,6 +37,23 @@ function makeExpense(overrides: Partial<ExpenseWithDetails> & { id: string }): E
     updated_at: overrides.updated_at ?? "2026-05-15T10:00:00Z",
   }
 }
+
+describe("sortExpensesNewestFirst", () => {
+  it("puts a back-dated expense under its own date, however late it was logged", () => {
+    const today = makeExpense({ id: "today", expense_date: "2026-05-15", created_at: "2026-05-15T09:00:00Z" })
+    const older = makeExpense({ id: "older", expense_date: "2026-05-14", created_at: "2026-05-14T09:00:00Z" })
+    const backdated = makeExpense({ id: "backdated", expense_date: "2026-05-14", created_at: "2026-05-15T10:00:00Z" })
+    expect(sortExpensesNewestFirst([backdated, older, today]).map((e) => e.id)).toEqual(["today", "backdated", "older"])
+  })
+
+  it("keeps the halves of a split together and leaves the input alone", () => {
+    const a = makeExpense({ id: "a", split_group_id: "g" })
+    const b = makeExpense({ id: "b", split_group_id: "g" })
+    const input = [a, b]
+    expect(sortExpensesNewestFirst(input)).toEqual([a, b])
+    expect(input).toEqual([a, b])
+  })
+})
 
 describe("groupSplitSiblings", () => {
   it("returns non-split rows unchanged", () => {

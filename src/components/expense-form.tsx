@@ -287,6 +287,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
 
   // Load budget status when category is selected
   useEffect(() => {
+    let cancelled = false
     const loadCategoryBudget = async () => {
       if (!selectedCategory || !user?.householdId) {
         setCategoryBudget(null)
@@ -317,6 +318,9 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
           .eq("budget_month", budgetMonth)
           .maybeSingle()
 
+        // The category or month changed meanwhile: a newer request is under way.
+        if (cancelled) return
+
         if (error) {
           // maybeSingle returns null when no rows found, only errors on actual failures
           console.error("Error loading category budget:", error)
@@ -325,6 +329,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
         setCategoryBudget(data || null)
         setLoadingBudget(false)
       } catch (err) {
+        if (cancelled) return
         console.error("Error loading category budget:", err)
         setCategoryBudget(null)
         setLoadingBudget(false)
@@ -332,6 +337,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     }
 
     loadCategoryBudget()
+    return () => { cancelled = true }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- categoryBudget intentionally excluded to avoid refetch loop
   }, [selectedCategory, user, categories, debouncedBudgetRefreshTick, expenseDate])
 
