@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the setup as on the rpi (real containers, real systemd units), then runs `roam check`. For GitHub Actions
 # only (.github/workflows/rpi.yml): it uses the rpi's own names, so on the rpi it would replace what runs.
-set -euo pipefail
+set -Eeuo pipefail
 [[ ${GITHUB_ACTIONS:-} == true ]] || { echo "Only on GitHub Actions. Here, run quick.sh."; exit 1; }
 rpi="$(cd "$(dirname "$0")/.." && pwd)"
 roam="$rpi/roam"
@@ -10,6 +10,10 @@ all=(roam-front roam quick-budget web web-proxy quick-budget-proxy roam-proxy)
 # How many tests of `roam check` must pass. Adding or removing one changes this number, on purpose.
 passing=35
 bad() { echo "::error::$1"; exit 1; }
+# A command that fails without bad(): as an annotation too, so it can be read without the log.
+errors=$(mktemp)
+exec 2> >(tee "$errors" >&2)
+trap 'echo "::error::line $LINENO: $BASH_COMMAND: $(tail -n 3 "$errors" | tr "\n" " ")"' ERR
 trap '[[ $? == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
 
 # The failures of `roam check` and their reasons, on one line, without the expected one.
@@ -57,6 +61,9 @@ systemctl --user import-environment PATH GITHUB_TOKEN
 # In a container that address is the container itself. So containers ask public servers, as squid.conf does.
 mkdir -p "$HOME/.config/containers"
 printf '[containers]\ndns_servers = ["1.1.1.1", "9.9.9.9"]\n' >> "$HOME/.config/containers/containers.conf"
+# Ubuntu 26.04's AppArmor has rules for tinyproxy that also apply in containers: it can't read its allowlist, and podman
+# can't stop it. The rpi's kernel runs without AppArmor.
+[[ ! -e /etc/apparmor.d/tinyproxy ]] || sudo apparmor_parser -R /etc/apparmor.d/tinyproxy
 echo 123 | "$roam" github
 systemctl --user enable "$rpi/roam.service"
 
@@ -64,6 +71,7 @@ echo "== Start, as after a reboot"
 systemctl --user start roam.service || bad "roam.service did not start"
 journalctl --user -u roam.service -n 15 --no-pager
 for name in roam-proxy quick-budget-proxy; do
+  [[ $(podman inspect -f '{{.State.Running}}' "$name") == true ]] || bad "$name stopped: $(podman logs --tail 3 "$name" 2>&1 | tr '\n' ' ')"
   address=$(podman exec "$name" getent ahostsv4 api.github.com | awk 'NR == 1 { print $1 }') || true
   [[ -n $address && $address != 127.* ]] || bad "$name: api.github.com is '$address': the containers use the runner's DNS"
 done
