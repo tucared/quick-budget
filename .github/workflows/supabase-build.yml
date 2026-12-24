@@ -1,0 +1,23 @@
+name: Supabase build
+
+# The same migrations, seeds and tests as database.yml, on the real Supabase
+# image. Slower, so it warns and is not required to merge.
+
+on:
+  pull_request:
+    paths:
+      - "supabase/**"
+      - ".github/workflows/supabase-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: supabase/setup-cli@v2
+      - run: supabase db start
+      - run: supabase test db
