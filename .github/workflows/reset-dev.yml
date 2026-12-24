@@ -36,7 +36,8 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
-          supabase db push --linked --yes
+          supabase db reset --linked --yes
+
       # The repo is public and cloud Dev is internet-reachable, so the seed
       # password (`password1`) in supabase/seeds/01_create_users.sql is a
       # working credential for anyone who reads the repo. This step replaces
