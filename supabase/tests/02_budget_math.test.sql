@@ -115,6 +115,28 @@ SELECT throws_ok($$SELECT pg_temp.top_up('a', -5)$$, 'Top-up amount must be posi
 SELECT throws_ok($$SELECT pg_temp.top_up('b', 5)$$, 'Category does not belong to household');
 
 -- ---------------------------------------------------------------------------
+-- Between the shared pool and an allowance, the monthly target moves along
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION pg_temp.target() RETURNS NUMERIC LANGUAGE sql AS $$
+  SELECT target_amount FROM monthly_budget_targets WHERE budget_month = '2020-01-01'
+$$;
+SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', 500);
+SELECT pg_temp.allocate('a', 100);
+SELECT is(pg_temp.january(), 'Allowance 150.00, Dining 100.00, Groceries 300.00', 'the pool can fund an allowance');
+SELECT is(pg_temp.target(), 400.00, 'and that lowers the target');
+SELECT throws_ok($$SELECT pg_temp.allocate('a', 0.01)$$, 'Amount exceeds unallocated pool (available: 0.00)');
+SELECT pg_temp.rebalance('a', 'g', 30);
+SELECT is(pg_temp.target(), 430.00, 'allowance to shared category raises the target');
+SELECT pg_temp.rebalance('g', 'a', 80);
+SELECT is(pg_temp.target(), 350.00, 'shared category to allowance lowers the target');
+SELECT is(pg_temp.january(), 'Allowance 200.00, Dining 100.00, Groceries 250.00', 'target and allowance together never change');
+SELECT pg_temp.rebalance('g', 'd', 20);
+SELECT is(pg_temp.target(), 350.00, 'between shared categories the target stays');
+SELECT is((SELECT target_amount FROM monthly_budget_targets WHERE budget_month = '2020-02-01'), 999.00,
+  'another month''s target stays');
+SELECT pg_temp.save('{"g": 300, "d": 200, "a": 62.34}', 500);
+
+-- ---------------------------------------------------------------------------
 -- Spent and remaining, refund included
 -- ---------------------------------------------------------------------------
 INSERT INTO expenses (household_id, category_id, logged_by_user_id, amount, converted_amount, expense_date)

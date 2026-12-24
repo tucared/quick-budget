@@ -3,6 +3,10 @@
 -- ============================================================================
 -- REBALANCE BUDGET
 -- ============================================================================
+-- Shared categories and each allowance are separate pools. The monthly target
+-- is the size of the shared pool, so when money crosses between a shared
+-- category and an allowance the target moves by the same amount. Otherwise the
+-- unallocated pool (target - shared allocations) would create or lose money.
 CREATE OR REPLACE FUNCTION public.rebalance_budget(
   p_household_id UUID,
   p_budget_month DATE,
@@ -17,6 +21,8 @@ SET search_path = public
 AS $$
 DECLARE
   v_source_allocated DECIMAL(12, 2);
+  v_source_is_allowance BOOLEAN;
+  v_dest_is_allowance BOOLEAN;
 BEGIN
   -- Validate amount
   IF p_amount <= 0 THEN
@@ -75,6 +81,21 @@ BEGIN
   VALUES (p_household_id, p_dest_category_id, p_budget_month, p_amount, 'EUR')
   ON CONFLICT (household_id, category_id, budget_month)
   DO UPDATE SET allocated_amount = budget_allocations.allocated_amount + p_amount;
+
+  -- Money that crosses between the shared pool and an allowance takes its part
+  -- of the monthly target along (no-op when the month has no target).
+  SELECT exclude_from_budget_total INTO v_source_is_allowance
+  FROM categories WHERE id = p_source_category_id;
+  SELECT exclude_from_budget_total INTO v_dest_is_allowance
+  FROM categories WHERE id = p_dest_category_id;
+
+  IF v_source_is_allowance <> v_dest_is_allowance THEN
+    UPDATE monthly_budget_targets
+    SET target_amount = target_amount
+      + CASE WHEN v_dest_is_allowance THEN -p_amount ELSE p_amount END
+    WHERE household_id = p_household_id
+      AND budget_month = p_budget_month;
+  END IF;
 END;
 $$;
 
@@ -192,7 +213,9 @@ GRANT EXECUTE ON FUNCTION public.save_budget(UUID, DATE, JSONB, DECIMAL, BOOLEAN
 -- ============================================================================
 -- Moves money from the monthly unallocated pool (target - sum of regular
 -- allocations) into a single category. Re-validates the constraint
--- server-side under a row lock on the target row to prevent races.
+-- server-side under a row lock on the target row to prevent races. Money sent
+-- to an allowance leaves the shared pool, so it lowers the target (see
+-- rebalance_budget).
 CREATE OR REPLACE FUNCTION public.allocate_from_unallocated(
   p_household_id UUID,
   p_budget_month DATE,
@@ -250,6 +273,14 @@ BEGIN
   VALUES (p_household_id, p_category_id, p_budget_month, p_amount, 'EUR')
   ON CONFLICT (household_id, category_id, budget_month)
   DO UPDATE SET allocated_amount = budget_allocations.allocated_amount + p_amount;
+
+  UPDATE monthly_budget_targets t
+  SET target_amount = t.target_amount - p_amount
+  FROM categories c
+  WHERE c.id = p_category_id
+    AND c.exclude_from_budget_total
+    AND t.household_id = p_household_id
+    AND t.budget_month = p_budget_month;
 END;
 $$;
 

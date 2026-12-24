@@ -309,7 +309,9 @@ CREATE TABLE exchange_rates (
 CREATE TRIGGER update_exchange_rates_updated_at BEFORE UPDATE ON exchange_rates
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
-GRANT SELECT ON public.exchange_rates TO authenticated;
+-- INSERT: the app caches each rate it fetches in the member's own session. RLS
+-- blocks UPDATE and DELETE, so a stored rate never changes.
+GRANT SELECT, INSERT ON public.exchange_rates TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.exchange_rates TO service_role;
 REVOKE SELECT ON public.exchange_rates FROM anon;
 
