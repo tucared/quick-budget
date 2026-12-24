@@ -163,6 +163,7 @@ Settled with the owner, with the alternatives rejected.
 21. **No carryover on today's schema.** It would need negative allocations, which distort the monthly target, and income has no place there.
 22. **Income before carryover** (24 December 2026, after a review of this plan). The new columns and income only add to the schema, and give the totals that matter. Converting allocations is the risky part and comes after. *Rejected:* both in one stage.
 23. **"Left" includes the carryover.** Zero out for a fresh month. *Rejected:* a monthly figure that contradicts the balance.
+24. **Any pot may go below zero, and spending is never refused**: the money has already left. What the owner watches is the sum: the discretionary group's total left, and the total of all pots. No redirect, no automatic transfer, no warning per pot, until using the app shows a need. *Rejected for now:* a "Cover from Discretionary" action and warnings on savings and allowances.
 
 ## Naming conventions
 
@@ -310,7 +311,6 @@ To settle with the owner before the stage starts. None blocks stage 0 or the ref
 
 - Stage 2: which month does the ledger start?
 - Stage 2: do fixed costs get their own pot, funded each month, or are they spent straight from Unallocated? Suggested: one Fixed costs pot, so a single line a month works.
-- Stage 3: what happens when spending is filed under a pot with no money in it?
 - Stage 3: who owns each allowance? Today nothing links an allowance to a member, so the migration needs the answer.
 - Stage 4: aggregate monthly spending per pot or as a single line, to match the sheet exactly?
 - Stage 5: what does the sync do when a Tricount entry dated in a closed month is edited or deleted?
