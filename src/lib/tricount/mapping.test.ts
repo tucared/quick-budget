@@ -2,14 +2,11 @@ import { describe, it, expect } from "vitest"
 import {
   resolveMembers,
   parseDecimalToCents,
-  householdShareCents,
   signedHouseholdShareCents,
   paidByHouseholdCents,
   entryDateOnly,
-  isSyncableEntry,
   isReconcilableEntry,
   contentHash,
-  mapEntry,
   mapReconcileEntry,
   type HouseholdUser,
   type RegistryMember,
@@ -115,17 +112,6 @@ describe("parseDecimalToCents", () => {
   })
 })
 
-describe("householdShareCents", () => {
-  it("sums only household allocations, absolute value", () => {
-    expect(householdShareCents(entry(), new Set([1, 2]))).toBe(14800)
-  })
-  it("is zero when only outsiders are allocated", () => {
-    expect(
-      householdShareCents(entry({ allocations: [alloc(3, "-74.00")] }), new Set([1, 2]))
-    ).toBe(0)
-  })
-})
-
 describe("entryDateOnly", () => {
   it("keeps a mid-day UTC timestamp on its day in a UTC+ zone", () => {
     expect(entryDateOnly("2026-06-07 13:33:31.295000", "Europe/Paris")).toBe("2026-06-07")
@@ -173,17 +159,12 @@ describe("paidByHouseholdCents", () => {
   })
 })
 
-describe("isSyncableEntry / isReconcilableEntry", () => {
-  it("syncable accepts ACTIVE NORMAL only", () => {
-    expect(isSyncableEntry(entry())).toBe(true)
-    expect(isSyncableEntry(incomeEntry())).toBe(false)
-  })
-  it("reconcilable accepts ACTIVE NORMAL and INCOME", () => {
+describe("isReconcilableEntry", () => {
+  it("accepts ACTIVE NORMAL and INCOME", () => {
     expect(isReconcilableEntry(entry())).toBe(true)
     expect(isReconcilableEntry(incomeEntry())).toBe(true)
   })
-  it("both reject BALANCE settlements and non-active rows", () => {
-    expect(isSyncableEntry(entry({ type_transaction: "BALANCE" }))).toBe(false)
+  it("rejects BALANCE settlements and non-active rows", () => {
     expect(isReconcilableEntry(entry({ type_transaction: "BALANCE" }))).toBe(false)
     expect(isReconcilableEntry(entry({ status: "DELETED" }))).toBe(false)
   })
@@ -198,30 +179,6 @@ describe("contentHash", () => {
     expect(contentHash(base)).not.toBe(contentHash({ ...base, description: "Changed" }))
     expect(contentHash(base)).not.toBe(contentHash({ ...base, shareCents: 14801 }))
     expect(contentHash(base)).not.toBe(contentHash({ ...base, paidCents: 0 }))
-  })
-})
-
-describe("mapEntry", () => {
-  it("maps a syncable entry to the household share (raw description)", () => {
-    const m = mapEntry(entry(), new Set([1, 2]))
-    expect(m).not.toBeNull()
-    expect(m!.shareCents).toBe(14800)
-    expect(m!.currency).toBe("EUR")
-    expect(m!.expenseDate).toBe("2026-06-07")
-    expect(m!.description).toBe("Test Expense")
-    expect(m!.tricountEntryId).toBe(999)
-  })
-  it("returns null for outsider-only (zero share) entries", () => {
-    expect(mapEntry(entry({ allocations: [alloc(3, "-74.00")] }), new Set([1, 2]))).toBeNull()
-  })
-  it("returns null for BALANCE settlements", () => {
-    expect(mapEntry(entry({ type_transaction: "BALANCE" }), new Set([1, 2]))).toBeNull()
-  })
-  it("resolves the expense date in the passed timezone (near-midnight UTC)", () => {
-    // 22:30 UTC is 00:30 the next day in CEST.
-    const e = entry({ date: "2026-06-07 22:30:00.000000" })
-    expect(mapEntry(e, new Set([1, 2]), "Europe/Paris")!.expenseDate).toBe("2026-06-08")
-    expect(mapEntry(e, new Set([1, 2]), "America/Sao_Paulo")!.expenseDate).toBe("2026-06-07")
   })
 })
 
@@ -247,13 +204,11 @@ describe("mapReconcileEntry (owe/owed, signed)", () => {
   it("income received by household: −166.67 owe (paid −500 − share −333.33)", () => {
     expect(net(incomeEntry())).toBeCloseTo(-166.67, 2)
   })
-  it("produces a record for INCOME (so it reconciles without a budget expense)", () => {
+  it("produces a record for INCOME", () => {
     const rc = mapReconcileEntry(incomeEntry(), HH)
     expect(rc).not.toBeNull()
     expect(rc!.shareCents).toBe(-33333)
     expect(rc!.paidCents).toBe(-50000)
-    // INCOME never mirrors a budget expense.
-    expect(mapEntry(incomeEntry(), HH)).toBeNull()
   })
   it("returns null when the household neither paid nor consumed", () => {
     const e = entry({
@@ -273,7 +228,10 @@ describe("mapReconcileEntry (owe/owed, signed)", () => {
     expect(rc).not.toBeNull()
     expect(rc!.shareCents).toBe(0)
     expect(rc!.paidCents).toBe(10000)
-    // No budget expense (zero household share), but it still owes a balance.
-    expect(mapEntry(e, HH)).toBeNull()
+  })
+  it("resolves the entry date in the passed timezone (near-midnight UTC)", () => {
+    const e = entry({ date: "2026-06-07 22:30:00.000000" })
+    expect(mapReconcileEntry(e, HH, "Europe/Paris")!.entryDate).toBe("2026-06-08")
+    expect(mapReconcileEntry(e, HH, "America/Sao_Paulo")!.entryDate).toBe("2026-06-07")
   })
 })

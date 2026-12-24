@@ -84,22 +84,18 @@ _Avoid_: Foreign currency, second currency
 An expense's value expressed in the base currency at the rate captured when it was logged.
 _Avoid_: Normalized amount
 
-### Spent and cash out
+### Spent
 
 **Spent**:
-What the household consumed in a month against its allocations: its own share of costs, regardless of who fronted the money. The figure the budget aims at.
-_Avoid_: Consumption, expenses total
-
-**Cash out**:
-What actually left the household's wallet in a month: manual expenses, plus what the household paid in Tricount entries, net of Tricount income. Measured per calendar month and before any reimbursement or settlement handled outside the app. Reported as three figures: shared categories (including Tricount), and each member's allowance.
-_Avoid_: Cashflow, real spend
+What left the household's wallet in a month, counted against its allocations: manual expenses, plus what the household paid in Tricount entries, net of Tricount income. Measured per calendar month and before any reimbursement or settlement handled outside the app.
+_Avoid_: Consumption, expenses total, cash out, cashflow
 
 **Income**:
-A Tricount entry typed as income. Reduces cash out; never counts as spent. Settlements between participants are not income and are ignored by the app.
+A Tricount entry typed as income. What the household receives reduces spent. Settlements between participants are not income and are ignored by the app.
 _Avoid_: Refund, revenue
 
 **Financial journal**:
-The household's month-end ledger of money movements, currently a separate spreadsheet outside the app. Each month it receives three lines from the app's cash out; settlements between friends are entered directly in it.
+The household's month-end ledger of money movements, currently a separate spreadsheet outside the app. Each month it receives three lines from the app, the month's spent for the shared categories (including Tricount) and for each allowance; settlements between friends are entered directly in it.
 _Avoid_: Books, accounts
 
 ### Tricount
@@ -116,7 +112,7 @@ A connection from the household to one Tricount ledger, which can be paused.
 _Avoid_: Integration, connection
 
 **Household share**:
-The portion of a Tricount entry attributable to participants mapped to household members; this is what gets mirrored as an expense.
+The portion of a Tricount entry attributable to participants mapped to household members. Used only for the owe/owed balance; what counts as spent is what the household paid.
 _Avoid_: Our part, split
 
 **Tricount category**:
@@ -124,7 +120,7 @@ The built-in shared category populated only by the sync, for both expenses and i
 _Avoid_: Trip category
 
 **Synced expense**:
-An expense mirrored from a Tricount entry, always filed under the Tricount category, so no cap applies to it.
+What the household paid in a Tricount entry, mirrored as an expense in full. Always filed under the Tricount category, so no cap applies to it.
 _Avoid_: Imported expense, Tricount expense
 
 **Owe/owed balance**:

@@ -87,32 +87,11 @@ export function parseDecimalToCents(value: string): number {
 }
 
 /**
- * The household's share of an entry, in absolute cents: the sum of allocation
- * amounts whose membership maps to a household member. Allocations are stored
- * negative (money owed/spent); we return the absolute value.
- */
-export function householdShareCents(
-  entry: Entry,
-  householdMemberIds: Set<number>
-): number {
-  let cents = 0
-  for (const alloc of entry.allocations ?? []) {
-    const mid = alloc.membership?.RegistryMembershipNonUser?.id
-    if (mid != null && householdMemberIds.has(mid)) {
-      cents += parseDecimalToCents(alloc.amount.value)
-    }
-  }
-  return Math.abs(cents)
-}
-
-/**
- * The household's *signed* share of an entry, in cents — like
- * `householdShareCents` but preserving Tricount's sign so income and expenses
- * unify. Expense allocations are negative (consumption), income allocations are
- * positive (money received), so we negate: a NORMAL expense yields a positive
- * share (cash consumed), an INCOME entry a negative share (cash received). Used
- * only for owe/owed reconciliation — the mirrored budget expense keeps using the
- * absolute `householdShareCents`.
+ * The household's *signed* share of an entry, in cents: the sum of allocation
+ * amounts whose membership maps to a household member. Tricount stores expense
+ * allocations negative and income allocations positive, so we negate: a NORMAL
+ * expense yields a positive share, an INCOME entry a negative one. Used only for
+ * the owe/owed balance; the mirrored expense is what the household paid.
  */
 export function signedHouseholdShareCents(
   entry: Entry,
@@ -180,20 +159,9 @@ export function entryDateOnly(
 }
 
 /**
- * Whether an entry should produce a Quick Budget expense at all: only ACTIVE,
- * NORMAL entries. BALANCE rows are member-to-member settlements (not spend),
- * and non-active rows are deletions to reconcile away. INCOME entries are
- * reconciled for owe/owed (see `isReconcilableEntry`) but never mirrored as
- * budget expenses — the app does not track income as spend.
- */
-export function isSyncableEntry(entry: Entry): boolean {
-  return entry.status === "ACTIVE" && entry.type_transaction === "NORMAL"
-}
-
-/**
  * Whether an entry counts toward the household's owe/owed reconciliation: ACTIVE
  * NORMAL expenses AND ACTIVE INCOME. BALANCE settlements stay excluded (settling
- * is out of scope). Superset of `isSyncableEntry`.
+ * is out of scope).
  */
 export function isReconcilableEntry(entry: Entry): boolean {
   return (
@@ -217,6 +185,9 @@ export function contentHash(parts: {
   description: string | null
 }): string {
   const canonical = [
+    // Changing this re-reconciles every entry once. "cash": mirrored expenses
+    // became what the household paid, instead of its share.
+    "cash",
     parts.shareCents,
     parts.paidCents,
     parts.currency,
@@ -229,38 +200,6 @@ export function contentHash(parts: {
     h = Math.imul(h, 0x01000193)
   }
   return (h >>> 0).toString(16).padStart(8, "0")
-}
-
-export interface MappedEntry {
-  tricountEntryId: number
-  shareCents: number
-  currency: string
-  expenseDate: string
-  description: string | null // raw Tricount description (title prefix added in sync)
-}
-
-/**
- * Map one registry entry to the household-share fields, or null when the entry
- * shouldn't be synced (non-syncable, no date, or zero household share — e.g.
- * fully allocated to outsiders).
- */
-export function mapEntry(
-  entry: Entry,
-  householdMemberIds: Set<number>,
-  timeZone: string = DEFAULT_TRICOUNT_TIME_ZONE
-): MappedEntry | null {
-  if (!isSyncableEntry(entry)) return null
-  const expenseDate = entryDateOnly(entry.date, timeZone)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) return null
-  const shareCents = householdShareCents(entry, householdMemberIds)
-  if (shareCents === 0) return null
-  return {
-    tricountEntryId: entry.id,
-    shareCents,
-    currency: entry.amount?.currency ?? "EUR",
-    expenseDate,
-    description: entry.description ?? null,
-  }
 }
 
 export interface ReconcileEntry {
@@ -276,9 +215,7 @@ export interface ReconcileEntry {
  * Map one registry entry to its owe/owed reconciliation record (signed share +
  * paid), covering NORMAL expenses and INCOME alike. Returns null when the entry
  * isn't reconcilable, has no valid date, or leaves the household with no stake
- * (neither consumed nor paid anything). Unlike `mapEntry`, this never filters on
- * a zero share — a household member paying an entry fully allocated to outsiders
- * still produces a balance.
+ * (neither consumed nor paid anything).
  */
 export function mapReconcileEntry(
   entry: Entry,

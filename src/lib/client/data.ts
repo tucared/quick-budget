@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { nextMonthString } from "@/lib/date-utils"
-import { partitionBudgetSummary, tricountCashflowAdjustment } from "@/lib/budget-utils"
+import { partitionBudgetSummary } from "@/lib/budget-utils"
 import type {
   BudgetSummary,
   Expense,
@@ -65,29 +65,4 @@ export async function fetchMonthlyExpenses(
     .order("expense_date", { ascending: true })
 
   return { data, error }
-}
-
-/**
- * EUR adjustment from budget "spent" to actual cash flow for a month: per
- * reconciled entry, `paid − share` for mirrored expenses and `paid` for income.
- * Mirrors `getTricountCashflowAdjustment` in server/data.ts; kept live after the
- * on-load auto-sync. Returns null (no entries) so the figure can be hidden.
- */
-export async function fetchTricountCashflowAdjustment(
-  supabase: SupabaseClient,
-  householdId: string,
-  budgetMonth: string
-): Promise<{ data: number | null; error: unknown }> {
-  const { data, error } = await supabase
-    .from("tricount_entry_map")
-    .select("paid_converted_amount, share_converted_amount, expense_id")
-    .eq("household_id", householdId)
-    .gte("entry_date", budgetMonth)
-    .lt("entry_date", nextMonthString(budgetMonth))
-
-  if (error || !data || data.length === 0) {
-    return { data: null, error }
-  }
-
-  return { data: tricountCashflowAdjustment(data), error: null }
 }

@@ -8,13 +8,11 @@ interface BudgetSummaryCardProps {
   target?: { amount: number; unallocated: number }
   dayOfMonth?: number
   daysInMonth?: number
-  /** Base-currency delta from budget "spent" to actual cash flow (Tricount), or null when none. */
-  cashflowAdjustment?: number | null
   /** The household's base currency for all amounts on this card. */
   baseCurrency?: string
 }
 
-export function BudgetSummaryCard({ budgets, target, dayOfMonth, daysInMonth, cashflowAdjustment, baseCurrency = "EUR" }: BudgetSummaryCardProps) {
+export function BudgetSummaryCard({ budgets, target, dayOfMonth, daysInMonth, baseCurrency = "EUR" }: BudgetSummaryCardProps) {
   const totalAllocated = budgets.reduce((sum, b) => sum + Number(b.allocated_amount), 0)
   const totalSpent = budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0)
   const paceBaseline = target ? target.amount : totalAllocated
@@ -22,11 +20,6 @@ export function BudgetSummaryCard({ budgets, target, dayOfMonth, daysInMonth, ca
   const percentSpent = paceBaseline > 0 ? (totalSpent / paceBaseline) * 100 : 0
   const theme = getBudgetStatusTheme(percentSpent, dayOfMonth, daysInMonth, totalRemaining)
   const statusColor = getBudgetStatusColor(percentSpent, dayOfMonth, daysInMonth, totalRemaining)
-  // Actual cash that left the wallet: budget "spent" (share-based) plus the
-  // Tricount cash-flow adjustment (what was actually paid, income netted in).
-  // Shown only when Tricount activity makes it differ from spent.
-  const showCashflow = cashflowAdjustment != null && Math.abs(cashflowAdjustment) >= 0.005
-  const cashOut = totalSpent + (cashflowAdjustment ?? 0)
 
   return (
     <Card className={`border-l-4 ${theme.border} ${theme.bg}`}>
@@ -52,25 +45,9 @@ export function BudgetSummaryCard({ budgets, target, dayOfMonth, daysInMonth, ca
           />
         </div>
 
-        {/* Footer: spent line on the left, actual cash out on the right */}
-        <div className="flex justify-between items-center text-xs gap-3">
-          <span className="text-muted-foreground">
-            {showCashflow ? (
-              <>{formatCurrency(totalSpent, 2, baseCurrency)} / {formatCurrency(paceBaseline, 2, baseCurrency)} · {formatNumber(percentSpent, 0)}%</>
-            ) : (
-              <>{formatCurrency(totalSpent, 2, baseCurrency)} of {formatCurrency(paceBaseline, 2, baseCurrency)} spent · {formatNumber(percentSpent, 0)}%{target ? " of target" : ""}</>
-            )}
-          </span>
-          {showCashflow && (
-            <span
-              className="shrink-0 text-muted-foreground"
-              title="Actual cash that left the wallet this month (Tricount share replaced by what you paid, income netted in)"
-            >
-              <span className="text-foreground font-medium">{formatCurrency(cashOut, 2, baseCurrency)}</span> cash out
-            </span>
-          )}
+        <div className="text-xs text-muted-foreground">
+          {formatCurrency(totalSpent, 2, baseCurrency)} of {formatCurrency(paceBaseline, 2, baseCurrency)} spent · {formatNumber(percentSpent, 0)}%{target ? " of target" : ""}
         </div>
-
       </CardContent>
     </Card>
   )

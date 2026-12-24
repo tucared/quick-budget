@@ -191,7 +191,7 @@ export function TricountSyncClient({
         return
       }
       setEditing(null)
-      // Re-sync so the new mapping reshapes shares/expenses immediately.
+      // Re-sync so the new mapping reshapes expenses and balances immediately.
       await syncRequest(linkId)
       await refetchLinks()
       router.refresh()
@@ -234,10 +234,10 @@ export function TricountSyncClient({
       <div className="space-y-1">
         <h2 className="text-sm font-medium">Tricount sync</h2>
         <p className="text-xs text-muted-foreground">
-          Mirror your household&apos;s share of one or more Tricount ledgers into Quick
-          Budget. Each expense&apos;s share is the sum of allocations for the members you
-          assign to a household person (via the people icon) — everyone else is excluded,
-          and unassigned members don&apos;t count until you map them. Synced rows land in the{" "}
+          Mirror what your household pays in one or more Tricounts into Quick Budget. An
+          entry counts in full when someone you assign to a household person (via the
+          people icon) paid it, and not at all when anyone else did. Income they receive
+          counts as a negative amount. Synced rows land in the{" "}
           <span className="font-medium">Tricount</span> category, named after their tricount.
         </p>
       </div>

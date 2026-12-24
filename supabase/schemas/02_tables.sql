@@ -455,18 +455,19 @@ REVOKE SELECT ON public.tricount_links FROM anon;
 -- This table doubles as the owe/owed reconciliation ledger. A row exists for
 -- every *reconcilable* entry — ACTIVE NORMAL expenses AND ACTIVE INCOME — so the
 -- household's net Tricount balance (paid vs consumed) can be totalled per month
--- and per link without re-fetching the registry. INCOME entries are NOT mirrored
--- as budget expenses (the app does not track income as spend), so their rows
--- carry `expense_id = NULL`; NORMAL expenses still point at their mirrored row.
--- Both amounts are *signed* EUR: expense spend/cash-out is positive, income
--- consumption/cash-in is negative.
+-- and per link without re-fetching the registry. The mirrored expense is the
+-- household's cash flow (`paid_converted_amount`), so a row whose entry an
+-- outsider paid carries `expense_id = NULL`, and income the household received is
+-- a negative expense.
+-- Both amounts are *signed*, in the household's base currency: expense
+-- spend/cash-out is positive, income consumption/cash-in is negative.
 --   * `paid_converted_amount`  — household cash flow for the entry (the full
 --     entry amount when a household member paid; 0 when an outsider paid).
 --   * `share_converted_amount` — household consumption (sum of household members'
 --     allocations).
 -- Net owe/owed = SUM(paid_converted_amount − share_converted_amount): positive =
 -- the household is owed, negative = the household owes. `entry_date` is the
--- entry's own date (mirrors the expense's date for NORMAL rows) so the monthly
+-- entry's own date (the same as its expense's date) so the monthly
 -- memo can aggregate without joining expenses.
 CREATE TABLE tricount_entry_map (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

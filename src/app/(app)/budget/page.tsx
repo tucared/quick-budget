@@ -8,7 +8,6 @@ import {
   getMonthlyBudgetTarget,
   getExpensesAndCategories,
   getSyncedExpenseTitles,
-  getTricountCashflowAdjustment,
 } from "@/lib/server/data"
 import { BudgetPageContent } from "@/components/budget-page-content"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -39,13 +38,12 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
 }
 
 async function BudgetPageData({ budgetMonth }: { budgetMonth: string }) {
-  const [user, { budgets, allowances }, target, { expenses, categories }, syncedExpenseTitles, cashflowAdjustment] = await Promise.all([
+  const [user, { budgets, allowances }, target, { expenses, categories }, syncedExpenseTitles] = await Promise.all([
     getServerUser(),
     getBudgetAndAllowanceSummary(budgetMonth),
     getMonthlyBudgetTarget(budgetMonth),
     getExpensesAndCategories({ mode: "monthly", month: budgetMonth }),
     getSyncedExpenseTitles(),
-    getTricountCashflowAdjustment(budgetMonth),
   ])
 
   if (!user) {
@@ -62,7 +60,6 @@ async function BudgetPageData({ budgetMonth }: { budgetMonth: string }) {
       householdId={user.householdId}
       budgetMonth={budgetMonth}
       syncedExpenseTitles={syncedExpenseTitles}
-      initialCashflowAdjustment={cashflowAdjustment}
     />
   )
 }
