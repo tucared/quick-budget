@@ -190,6 +190,15 @@ Names that break them today: `exclude_from_budget_total` (negative flag), `logge
 
 One PR per stage or refactor; each leaves the app shippable. Rename UI wording in the same stage that renames the schema (the UI must never say "category" for a pot once stage 1 lands).
 
+**Grill the owner first.** Before building a stage marked 🔥, use the `grilling` skill on how it should look and feel, and on that stage's [open questions](#open-questions). Don't reopen the [decisions](#decisions). Write the answers under the stage, and build only once the owner confirms. This applies even if he only asks to "build stage N".
+
+| Stage | Grill first? |
+|---|---|
+| 0 | 🔥 Short: the filing screen and the "unassigned" line |
+| Refactors A and B, stage 1 | No: nothing visible changes |
+| 2 and 3 | 🔥 Start from what he said about the prototype |
+| 4, 5 and 6 | 🔥 Short |
+
 ### [ ] Stage 0 — Tricount inbox (on today's model)
 
 Independent quick win. Synced expenses land in an "Uncategorised" category instead of the shared Tricount category; the user files each under a real category from the expense list. Decided with the owner:
