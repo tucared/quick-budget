@@ -19,7 +19,7 @@ import type { FetchedRegistry, TricountMembership } from "./types"
 const BASE_URL = "https://api.tricount.bunq.com"
 // Pins the app build the API expects in the User-Agent. Bump if the endpoint
 // starts rejecting the handshake after a Tricount app update.
-const USER_AGENT = "com.bunq.tricount.android:RELEASE:7.0.7:3174:ANDROID:13:C"
+const USER_AGENT = "com.bunq.tricount.android:RELEASE:14.10.1:500004160:ANDROID:13:C"
 
 interface InstallationResponse {
   Response: Array<Record<string, unknown>>
