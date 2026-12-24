@@ -176,11 +176,20 @@ One PR per stage or refactor; each leaves the app shippable. Rename UI wording i
 
 ### [ ] Stage 0 — Tricount inbox (on today's model)
 
-Independent quick win. Synced expenses land in an "Uncategorised" category (system-flagged) instead of the shared Tricount category; the user assigns each to a real category from the expense list. Synced expenses stay read-only **except** the category. The budget page shows uncategorised as "unassigned spending".
+Independent quick win. Synced expenses land in an "Uncategorised" category instead of the shared Tricount category; the user files each under a real category from the expense list. Decided with the owner:
+
+- **Data model:** `categories` gets a nullable `role`, unique per household. The inbox is the row with `role = 'uncategorised'`, and later becomes the Uncategorised pot. Filing an expense changes its `category_id`: it's a correction, not a transfer.
+- **The existing Tricount category becomes Uncategorised:** same row, renamed and given the role. No expense moves, so every monthly total is unchanged. A household without one gets a new row.
+- **Old expenses don't nag:** "unassigned spending" shows only for the month being viewed, with no all-time count.
+- **It counts as shared spending** from the start, on its own line on the budget page.
+- **Any active category will do**, allowances included.
+- **No cap split:** the full amount goes to the chosen category, even above its cap.
+- **Only the sync files expenses there.** The expense form still requires a real category.
+- Synced expenses stay read-only **except** the category.
 
 *Watch out:* `runSync` in `src/lib/tricount/sync.ts` writes `category_id` on every update of a changed entry, through `expenseFields`. It must set it only on insert.
 
-*Acceptance:* new entry → Uncategorised; recategorise → survives a re-sync after the entry changed in Tricount; expenses already synced handled as decided (see [Open questions](#open-questions)). Test with `scripts/test-tricount.mjs`, never with a real Tricount (`docs/agents/environments.md`).
+*Acceptance:* new entry → Uncategorised; recategorise → survives a re-sync after the entry changed in Tricount; monthly totals are the same before and after the migration. Test with `scripts/test-tricount.mjs`, never with a real Tricount (`docs/agents/environments.md`).
 
 ### [ ] Refactor A: one module for the expense draft
 
@@ -247,7 +256,6 @@ Accounts (+ default account per user per pot), in-app reconciliation (balance sn
 
 ## Open questions
 
-- Stage 0: what happens to expenses already synced into the Tricount category: move to Uncategorised (forces re-categorising history) or leave as is?
 - Stage 3: what does the sync do when a Tricount entry dated in a closed month is edited or deleted?
 - Stage 5: which pot and category do reimbursements use, and do they count in income and spending totals? Which pot does Tricount income land in?
 - Stage 6: aggregate monthly spending per pot or as a single line, to match the sheet exactly?
