@@ -7,6 +7,7 @@ import {
   getBudgetStatusTheme,
   partitionBudgetSummary,
   tricountCashflowAdjustment,
+  unallocatedPool,
 } from "@/lib/budget-utils"
 import type { BudgetSummary, Expense } from "@/lib/types"
 
@@ -68,6 +69,18 @@ describe("partitionBudgetSummary", () => {
 
   it("returns empty arrays for empty input", () => {
     expect(partitionBudgetSummary([])).toEqual({ budgets: [], allowances: [] })
+  })
+})
+
+describe("unallocatedPool", () => {
+  it("returns the exact cents, so the whole pool can be allocated", () => {
+    const allocations = [0.1, 0.2, 100.7].map((allocated_amount) => ({ allocated_amount }))
+    expect(309.52 - 0.1 - 0.2 - 100.7).not.toBe(208.52)
+    expect(unallocatedPool(309.52, allocations)).toBe(208.52)
+  })
+
+  it("is negative when the allocations exceed the target", () => {
+    expect(unallocatedPool(100, [{ allocated_amount: 150 }])).toBe(-50)
   })
 })
 
@@ -189,6 +202,12 @@ describe("getBudgetStatusLabel — fully_used short-circuit", () => {
 
   it("remainingAmount = null/undefined → does not short-circuit", () => {
     expect(getBudgetStatusLabel(100, undefined, undefined, undefined)).toBe("Overspent")
+  })
+})
+
+describe("getBudgetStatusLabel — spending without an allocation", () => {
+  it("0% but money spent → Overspent", () => {
+    expect(getBudgetStatusLabel(0, undefined, undefined, -50)).toBe("Overspent")
   })
 })
 

@@ -73,6 +73,9 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
  * in a single query. Rows are partitioned in JS by `exclude_from_budget_total`
  * so the budget_summary view is hit once per page load instead of twice.
  * RLS filters by the caller's household — no explicit household_id needed.
+ *
+ * Throws on error, unlike its neighbours: an empty month would prefill the
+ * budget editor with zeros, and saving those deletes the month's allocations.
  */
 export async function getBudgetAndAllowanceSummary(
   budgetMonth?: string
@@ -87,8 +90,7 @@ export async function getBudgetAndAllowanceSummary(
     .order("category_name", { ascending: true })
 
   if (error) {
-    console.error("Failed to fetch budget summary:", error)
-    return { budgets: [], allowances: [] }
+    throw new Error("Failed to fetch budget summary", { cause: error })
   }
 
   return partitionBudgetSummary(data ?? [])

@@ -21,6 +21,22 @@ export function partitionBudgetSummary(rows: BudgetSummary[]): {
   return { budgets, allowances }
 }
 
+/**
+ * The unallocated pool: monthly target minus the shared-category allocations.
+ * Subtracted in cents, so the result equals the amount shown and typed: with
+ * plain floats, allocating exactly the pool could be refused.
+ */
+export function unallocatedPool(
+  targetAmount: number,
+  budgets: Pick<BudgetSummary, "allocated_amount">[]
+): number {
+  const cents = budgets.reduce(
+    (left, b) => left - Math.round(Number(b.allocated_amount) * 100),
+    Math.round(targetAmount * 100)
+  )
+  return cents / 100
+}
+
 /** Minimal tricount_entry_map shape needed for the cashflow adjustment. */
 type CashflowRow = {
   paid_converted_amount: number | string
@@ -51,7 +67,9 @@ type BudgetStatus = "over" | "fully_used" | "critical" | "ahead" | "warning" | "
 
 function getBudgetStatus(percentSpent: number, dayOfMonth?: number, daysInMonth?: number, remainingAmount?: number): BudgetStatus {
   if (remainingAmount != null && Math.abs(remainingAmount) < 0.005) return "fully_used"
-  if (percentSpent >= 100) return "over"
+  // The remaining amount also catches spending without an allocation, where
+  // the percentage is 0.
+  if (percentSpent >= 100 || (remainingAmount != null && remainingAmount < 0)) return "over"
   if (percentSpent >= 95) return "critical"
   if (dayOfMonth != null && daysInMonth != null) {
     const idealPercent = (dayOfMonth / daysInMonth) * 100
