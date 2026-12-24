@@ -116,4 +116,4 @@ Every workflow, its trigger and what it does: [DEPLOYMENT.md](../../../DEPLOYMEN
 
 ## Supabase CLI version
 
-Pinned in `package.json` (`devDependencies.supabase`). `supabase/setup-cli@v2` auto-detects from `package-lock.json` in every workflow. Bump via `npm install supabase@<version> --save-dev` and commit; no workflow edits needed.
+Pinned in `package.json` (`devDependencies.supabase`). `supabase/setup-cli` auto-detects it from `package-lock.json` in every workflow. Bump via `npm install supabase@<version> --save-dev` and commit. Before a major version, read its breaking changes: the workflows run on the new version as soon as the PR merges, Prod migrations included.

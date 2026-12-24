@@ -133,7 +133,7 @@ The workflows that check a PR, and those that run after a merge or on a schedule
 ```bash
 # Link and push schema + seeds
 supabase link --project-ref <project-ref>
-supabase db push --include-seed
+supabase db push --remote --include-seed
 ```
 
 Seeds create two test users, categories, budget allocations, expenses, and exchange rates with fake data. Verify in Supabase Dashboard → Table Editor.
@@ -175,7 +175,7 @@ invalid or expired" — request a fresh link and click promptly.
 
 ```bash
 supabase link --project-ref <prod-project-ref>
-supabase db dump -f supabase/migrations/<timestamp>_baseline.sql
+supabase db dump --remote -f supabase/migrations/<timestamp>_baseline.sql
 # Manually add the auth trigger (see comment in the file)
 supabase db reset  # Verify locally
 ```
