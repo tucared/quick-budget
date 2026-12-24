@@ -232,7 +232,7 @@ isOneToOne: false
           Views: {
             "budget_summary": {
                   Row: {
-                    "allocated_amount": number | null,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"currency": string | null,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number | null
+                    "allocated_amount": number,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"currency": string,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number
                   }
                   ComputedFields: never
                   Relationships: [

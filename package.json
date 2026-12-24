@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "npm ci --prefix scripts/test-database --silent && node scripts/test-database/run.mjs",
-    "types:generate": "supabase gen types typescript --local > src/lib/database.types.ts",
+    "types:generate": "supabase gen types typescript > src/lib/database.types.ts",
     "seed:reset": "supabase db reset",
     "setup:signing-keys": "node scripts/generate-signing-keys.mjs"
   },
@@ -59,7 +59,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "postcss": "^8.5.35",
-    "supabase": "^2.122.1",
+    "supabase": "^3.8.0",
     "tailwindcss": "^4.2.1",
     "tw-animate-css": "^1.5.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
