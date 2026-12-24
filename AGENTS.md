@@ -12,7 +12,7 @@
 
 - **Database changes**: use the `supabase-schema-flow` skill before you edit anything under `supabase/`. Look at data with the Supabase MCP of your environment; change the schema only through a PR
 - Seeds are committed directly in `supabase/seeds/` with fake data
-- `npm run lint` runs ESLint only. Run `npm run typecheck` too after touching TS types, component props, or memo return shapes
+- `npm run lint` runs Oxlint only (`.oxlintrc.json`). Run `npm run typecheck` too after touching TS types, component props, or memo return shapes
 - Vitest (`npm test`) covers pure-logic modules only (`src/lib/`). Co-locate new tests as `*.test.ts` next to the source. Ask before adding component or integration tests
 - **Audit Packages is red**: a new CVE can cause this on an unrelated PR, and it doesn't block the merge. Fix it at the root, in a PR of its own; keep the check as strict as it is
 
