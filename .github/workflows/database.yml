@@ -1,51 +1,18 @@
 name: Database
 
-# Builds a throwaway database from every migration and the seeds, then runs the
-# tests in supabase/tests/. Merging a migration runs it on Prod, so this is the
-# only place a hand-authored one is tried first.
-#
-# No `paths:` filter: this is a required check, and one that never starts would
-# leave a PR waiting forever. PRs that don't touch the database pass in seconds.
+# Builds a database from every migration and the seeds, then runs the tests in
+# supabase/tests/. Required to merge, so it runs on every PR.
 
 on:
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   database:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
-      # Two commits: the PR merged into its base, and the base to compare with.
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Does this PR touch the database?
-        id: changes
-        run: |
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] &&
-            git diff --quiet HEAD^1 HEAD -- supabase .github/workflows/database.yml; then
-            echo "No database change: nothing to test." | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: supabase/setup-cli@v2
-        if: steps.changes.outputs.found == 'true'
-
-      - name: Build a database from the migrations and seeds
-        if: steps.changes.outputs.found == 'true'
-        run: supabase db start
-
-      - name: Test it
-        if: steps.changes.outputs.found == 'true'
-        run: supabase test db
+      - run: npm run test:db
