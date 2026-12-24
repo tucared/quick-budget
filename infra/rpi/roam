@@ -237,13 +237,21 @@ failures=0
 result() { # what, 0 when it passed
   if [[ $2 == 0 ]]; then say "  ok    $1"; else say "  FAIL  $1"; failures=$((failures + 1)); fi
 }
-passes() { local what=$1 code=0; shift; "$@" >/dev/null 2>&1 || code=1; result "$what" "$code"; }
+# A failure says why: the last lines the test printed.
+passes() {
+  local what=$1 code=0 out
+  shift
+  out=$("$@" 2>&1 | tr -d '\000') || code=$?
+  result "$what" "$code"
+  [[ $code == 0 ]] || say "        why: exit $code. $(tail -n 3 <<<"$out" | tr -s '\r\n' ' ' | cut -c 1-300)"
+}
 # A refused connection must not look the same as a broken check: the caller tests that SSH works first.
 refused() { local what=$1 code=1; shift; "$@" >/dev/null 2>&1 || code=0; result "$what" "$code"; }
 # Squid must say itself that it refused: a closed port or a missing device would look blocked even with no rule.
 # --noproxy '': the machine's NO_PROXY would send local addresses past the proxy.
 squid_says() { # address, what Squid's error must be
-  on_machine web "curl -s -m 20 -o /dev/null -D - --noproxy '' -x http://10.89.10.2:8888 '$1' | grep -qE '^X-Squid-Error: $2'"
+  on_machine web "got=\$(curl -sS -m 20 -o /dev/null -D - --noproxy '' -x http://10.89.10.2:8888 '$1' 2>&1)
+    printf '%s' \"\$got\" | grep -qE '^X-Squid-Error: $2' || { printf '%s' \"\$got\" | grep -E '^(HTTP|X-Squid|curl)'; false; }"
 }
 denied() { passes "$1" squid_says "$2" ERR_ACCESS_DENIED; }
 
