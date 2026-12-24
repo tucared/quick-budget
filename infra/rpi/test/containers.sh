@@ -12,6 +12,9 @@ passing=35
 bad() { echo "::error::$1"; exit 1; }
 trap '[[ $? == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
 
+# The failures of `roam check` and their reasons, on one line, without the expected one.
+unexpected() { awk '/^  FAIL  /{ show = !/Supabase Dev answers/ } /^  ok  /{ show = 0 } show' <<<"$1" | tr -s '\n ' ' '; }
+
 # `roam check`, which must fail only on Supabase Dev: its settings here are made up.
 expect_good() { # what is tested
   local out
@@ -22,6 +25,8 @@ expect_good() { # what is tested
       return
     fi
     echo "$out"
+    # As an annotation, so it can be read without the log.
+    echo "::warning title=$1::$(unexpected "$out")"
     # What GitHub said: the test itself prints only FAIL.
     podman exec roam ssh -o UserKnownHostsFile=/tmp/roam-check-known-hosts quick-budget 'gh api -i installation/repositories' 2>&1 | grep -iE '^HTTP|rate|retry|message|gh:' || true
     sleep 30
