@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { useExpenseDelete, type DeletableExpense } from "@/lib/hooks/use-expense-delete"
+import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { ExpenseCard } from "@/components/expense-card"
 import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
@@ -40,8 +40,9 @@ export function CategoryExpenseDialog({
   const { baseCurrency } = useCurrency()
   const [editingExpenses, setEditingExpenses] = useState<Expense[] | null>(null)
 
-  // Optimistic delete: track IDs removed in this session so they disappear immediately
-  // before the parent's reloadExpenses() finishes. Safe to keep across category/open changes
+  // Track IDs deleted in this session so they stay hidden until the parent's
+  // reloadExpenses() finishes. The hook hides a row while its delete runs, and
+  // shows it again if that fails. Safe to keep across category/open changes
   // since deleted IDs won't appear in allExpenses once the parent reloads.
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
 
@@ -50,7 +51,7 @@ export function CategoryExpenseDialog({
     deletingIds,
     deleteError,
     handleCardClick,
-    handleDelete: handleDeleteBase,
+    handleDelete,
   } = useExpenseDelete((ids) => {
     setDeletedIds((prev) => {
       const next = new Set(prev)
@@ -58,17 +59,6 @@ export function CategoryExpenseDialog({
       return next
     })
   })
-
-  // Wrap delete to mark as deleted immediately (optimistic UI). When the row is
-  // part of a split, the hook deletes both siblings; mark the clicked id here
-  // and rely on the onDeleted callback above to mark the sibling once known.
-  const handleDelete = useCallback(
-    (expense: DeletableExpense, e: React.MouseEvent) => {
-      setDeletedIds((prev) => new Set([...prev, expense.id]))
-      handleDeleteBase(expense, e)
-    },
-    [handleDeleteBase],
-  )
 
   // Latest-allExpenses ref so handleEdit's identity stays stable across renders.
   const allExpensesRef = useRef(allExpenses)

@@ -12,6 +12,7 @@ import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
 import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { Input } from "@/components/ui/input"
 import { createClient } from "@/lib/supabase"
+import { getErrorMessage } from "@/lib/error-handler"
 
 interface ExpenseListClientProps {
   expenses: ExpenseWithDetails[]
@@ -60,6 +61,8 @@ export function ExpenseListClient({
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchInput, setSearchInput] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
+  // Bumped after an edit or delete, so open search results are fetched again.
+  const [searchRefresh, setSearchRefresh] = useState(0)
   const [searchData, setSearchData] = useState<{ query: string; results: ExpenseWithDetails[] } | null>(null)
 
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -71,6 +74,15 @@ export function ExpenseListClient({
   // ExpenseCard children). Updated inside an effect — refs must not be
   // written during render per react-hooks/refs.
   const editPoolRef = useRef<ExpenseWithDetails[]>(expenses)
+
+  const handleSaved = useCallback((updated: Expense | Expense[]) => {
+    onExpenseUpdated?.(updated)
+    setSearchRefresh((n) => n + 1)
+  }, [onExpenseUpdated])
+  const handleDeleted = useCallback((ids: string[]) => {
+    onExpenseDeleted?.(ids)
+    setSearchRefresh((n) => n + 1)
+  }, [onExpenseDeleted])
 
   const closeSearch = () => {
     setSearchInput("")
@@ -84,7 +96,8 @@ export function ExpenseListClient({
     handleCardClick,
     handleDelete,
     clearDeletingId,
-  } = useExpenseDelete(onExpenseDeleted)
+    setDeleteError: setActionError,
+  } = useExpenseDelete(handleDeleted)
 
   // Debounce raw input → committed search query
   useEffect(() => {
@@ -135,7 +148,7 @@ export function ExpenseListClient({
       })
 
     return () => { cancelled = true }
-  }, [searchQuery, categoryList])
+  }, [searchQuery, categoryList, searchRefresh])
 
   // Derived search-mode flags — avoid storing redundant state.
   const isSearchMode = searchQuery !== ""
@@ -147,19 +160,32 @@ export function ExpenseListClient({
     editPoolRef.current = resultsForCurrentQuery ?? expenses
   }, [resultsForCurrentQuery, expenses])
 
-  const handleEdit = useCallback((expenseId: string, e: React.MouseEvent) => {
+  const handleEdit = useCallback(async (expenseId: string, e: React.MouseEvent) => {
     e.stopPropagation()
     const exp = editPoolRef.current.find((ex) => ex.id === expenseId)
     if (!exp) return
-    if (exp.split_group_id) {
-      const siblings = editPoolRef.current.filter(
-        (ex) => ex.split_group_id === exp.split_group_id,
-      )
-      setEditingExpenses(siblings.length >= 2 ? siblings.slice(0, 2) : [exp])
-    } else {
+    if (!exp.split_group_id) {
       setEditingExpenses([exp])
+      return
     }
-  }, [])
+    let siblings = editPoolRef.current.filter(
+      (ex) => ex.split_group_id === exp.split_group_id,
+    )
+    if (siblings.length < 2) {
+      // The other half isn't on screen: a search by category finds only one,
+      // and a page can end between them. Never edit half a split.
+      const { data, error } = await createClient()
+        .from("expenses")
+        .select("*")
+        .eq("split_group_id", exp.split_group_id)
+      if (error) {
+        setActionError(getErrorMessage(error))
+        return
+      }
+      siblings = data ?? []
+    }
+    setEditingExpenses(siblings.length >= 2 ? siblings.slice(0, 2) : [exp])
+  }, [setActionError])
 
   // Infinite scroll: trigger onLoadMore when sentinel enters viewport.
   // Disabled while searching — search owns its own result set.
@@ -352,8 +378,8 @@ export function ExpenseListClient({
         onOpenChange={(open) => { if (!open) setEditingExpenses(null) }}
         siblings={editingExpenses}
         categories={categoryList}
-        onSaved={onExpenseUpdated}
-        onDeleted={onExpenseDeleted}
+        onSaved={handleSaved}
+        onDeleted={handleDeleted}
       />
     </div>
   )

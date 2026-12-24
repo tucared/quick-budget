@@ -89,6 +89,18 @@ export function deriveCapState(
   }
 }
 
+// Newest first, the order the server pages in. Rows arrive from saves, realtime
+// and paging, so the list is sorted rather than trusting arrival order.
+export function sortExpensesNewestFirst<T extends Pick<ExpenseWithDetails, "expense_date" | "created_at">>(
+  expenses: T[],
+): T[] {
+  return [...expenses].sort(
+    (a, b) =>
+      b.expense_date.localeCompare(a.expense_date) ||
+      Date.parse(b.created_at) - Date.parse(a.created_at),
+  )
+}
+
 // Collapse adjacent sibling expense rows (same split_group_id) into a single
 // SplitGroup item, preserving the original order. Rows without a
 // split_group_id pass through unchanged. An orphan sibling (only one row in
