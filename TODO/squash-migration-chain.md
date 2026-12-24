@@ -173,15 +173,18 @@ The challenge: Dev and Prod already have `schema_migrations` rows for all the ol
 ```bash
 supabase link --project-ref <DEV_PROJECT_REF>
 
-# Mark old chain as reverted (rows stay in schema_migrations but won't trigger re-run)
-# First print every old version, from main (not from this branch):
+# Once, before the first repair: keep the old files and their versions, for Prod and for a rollback.
+# After the merge, main no longer has them.
 git fetch origin
-git ls-tree --name-only origin/main supabase/migrations/ | sed -E 's#.*/([0-9]{14})_.*#\1#' | tr '\n' ' '
-# Then paste them all:
-supabase migration repair --status reverted <every old version>
+git worktree add ../quick-budget-pre-squash origin/main
+ls ../quick-budget-pre-squash/supabase/migrations | sed -E 's/^([0-9]{14})_.*/\1/' | tr '\n' ' ' | tee ../old-versions.txt
 
-# Mark new baseline as applied without running it
-supabase migration repair --status applied <merge-day-ts>
+# 1. Add the new baseline's row, without running it. First, so the history is never empty:
+#    with an empty history, a push from main would run the whole old chain again.
+supabase migration repair --linked --status applied <merge-day-ts>
+
+# 2. Delete the old rows. Paste every version from ../old-versions.txt
+supabase migration repair --linked --status reverted <every old version>
 
 # Verify
 supabase migration list --linked
@@ -189,7 +192,7 @@ supabase migration list --linked
 # psql "$DEV_DB_URL" -c "SELECT version, name FROM supabase_migrations.schema_migrations ORDER BY version;"
 ```
 
-Expected post-repair state: exactly one row for `<merge-day-ts>`, all old versions either gone or in a non-applied state. Then locally:
+Expected post-repair state: exactly one row for `<merge-day-ts>`, and no old version. Then locally:
 
 ```bash
 supabase db push --linked --dry-run            # should report 0 pending migrations
@@ -199,8 +202,8 @@ supabase db push --linked --dry-run            # should report 0 pending migrati
 
 ```bash
 supabase link --project-ref <PROD_PROJECT_REF>
-supabase migration repair --status reverted <every old version, the same list as on Dev>
-supabase migration repair --status applied <merge-day-ts>
+supabase migration repair --linked --status applied <merge-day-ts>
+supabase migration repair --linked --status reverted <every old version, from ../old-versions.txt>
 supabase db push --linked --dry-run            # should report 0 pending migrations
 ```
 
@@ -210,19 +213,23 @@ Read `.github/workflows/migrate-prod.yml` first to confirm `supabase db push` on
 
 1. PR with baseline + docs + schemas rename. Get green CI.
 2. Run `migration repair` against **Dev**, the rehearsal. Go on only when `supabase migration list --linked` shows exactly the new baseline row and `supabase db push --linked --dry-run` reports 0 pending migrations.
-3. Run `migration repair` against **Prod**, and verify the same two things. From here until step 5, merge nothing else that touches `supabase/migrations/`: it would push the old chain to Prod.
+3. Run `migration repair` against **Prod**, and verify the same two things. From here until step 5, merge nothing else that touches `supabase/migrations/`: `main` still has the old chain, so `Migrate Prod` would fail on the changed history.
 4. Confirm the Dashboard auth-hook config is still enabled (Authentication → Hooks → Custom Access Token → `private.custom_access_token_hook`). Unrelated to migrations but worth eyeballing.
 5. Merge the PR right away. `migrate-prod.yml` runs `supabase db push`; should see no pending migrations and exit clean.
 6. Trigger `reset-dev.yml` manually via GitHub Actions UI to confirm Dev rebuilds cleanly from the new baseline rather than waiting for the next daily cron.
 
 **Rollback if Prod cutover fails:**
 
-- All old migration files are preserved in git history. `git revert <squash-commit>` brings them back.
-- Then remove the baseline's `schema_migrations` row and restore the old ones:
+- Work in `../quick-budget-pre-squash`: `--status applied` reads each old file, and stops if one is missing. Link that folder to Prod first.
   ```bash
+  cd ../quick-budget-pre-squash
+  supabase link --project-ref <PROD_PROJECT_REF>
+  supabase migration repair --linked --status applied <every old version, from ../old-versions.txt>
   supabase migration repair --linked --status reverted <merge-day-ts>
-  supabase migration repair --linked --status applied <every old version>
+  supabase db push --linked --dry-run            # should report 0 pending migrations
   ```
+- If the squash PR is already merged, then merge a `git revert` of it, which brings the old files back to `main`. Repair first: otherwise `Migrate Prod` fails on that merge.
+- Do the same on Dev, or run `reset-dev.yml` once `main` has the old files.
 - Prod data is untouched throughout — only `supabase_migrations.schema_migrations` is mutated.
 
 ## Risks

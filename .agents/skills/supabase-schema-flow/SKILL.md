@@ -17,7 +17,7 @@ Steps:
 4. Get `npm run test:db` green (see [Tests](#tests)).
 5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
 
-The workflow owns `src/lib/database.types.ts`. `npm run types:generate` reads a local Supabase, so it is only for a computer with Docker, after `supabase db reset` and `supabase migration up`.
+On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
@@ -31,13 +31,13 @@ Claude Code asks before every edit under `supabase/migrations/**` (`.claude/sett
 | `03_rls.sql` | RLS policies |
 | `05_rpcs.sql` | Stored procedures called via `supabase.rpc()` |
 
-They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments mark each one.
+They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments explain why.
 
 Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `Generate Migration`.
 
 ## When you need a hand-authored migration
 
-Migra (which powers `db diff`) can't reliably track these. Edit `supabase/migrations/` directly:
+`db diff` does track tables, columns, indexes, constraints, function bodies, triggers, grants on tables and policy `CREATE` / `DROP`: leave those to the workflow. Migra, which powers it, can't reliably track the following. Edit `supabase/migrations/` directly:
 
 ### Cross-schema or non-public objects
 

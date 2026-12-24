@@ -29,5 +29,5 @@
 ## Agent skills
 
 - **Issue tracker**: GitHub Issues. Before you read or write one, see `docs/agents/issue-tracker.md`
-- **Triage labels**: default vocabulary. See `docs/agents/triage-labels.md`
-- **Domain docs**: single-context. See `docs/agents/domain.md`
+- **Triage labels**: before you label an issue, see `docs/agents/triage-labels.md`
+- **Domain docs**: before you explore an area or record a decision, see `docs/agents/domain.md`
