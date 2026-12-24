@@ -37,7 +37,7 @@ Keep docs out of `supabase/`: any change there resets Dev on merge, and under `s
 
 ## When you need a hand-authored migration
 
-`db diff` does track tables, columns, indexes, constraints, function bodies, triggers, grants on tables and policy `CREATE` / `DROP`: leave those to the workflow. Migra, which powers it, can't reliably track the following. Edit `supabase/migrations/` directly:
+`db diff` does track tables, columns, indexes, constraints, function bodies, triggers, grants on tables and policy `CREATE` / `DROP`: leave those to the workflow. Migra, which powers it (`[experimental.pgdelta] enabled = false` in `supabase/config.toml` keeps it on), can't reliably track the following. Edit `supabase/migrations/` directly:
 
 ### Cross-schema or non-public objects
 
