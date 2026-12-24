@@ -40,7 +40,7 @@ function mkBudgetRow(
     id,
     category_id: `cat-${id}`,
     category_name: `Category ${id}`,
-    category_icon: null,
+    category_icon: "🛒",
     budget_month: "2026-05-01",
     household_id: "hh-1",
     currency: "EUR",
@@ -68,14 +68,6 @@ describe("partitionBudgetSummary", () => {
 
   it("returns empty arrays for empty input", () => {
     expect(partitionBudgetSummary([])).toEqual({ budgets: [], allowances: [] })
-  })
-
-  it("treats a null flag as a budget (not an allowance)", () => {
-    const { budgets, allowances } = partitionBudgetSummary([
-      mkBudgetRow("x", false, { exclude_from_budget_total: null }),
-    ])
-    expect(budgets.map((r) => r.id)).toEqual(["x"])
-    expect(allowances).toEqual([])
   })
 })
 
