@@ -158,9 +158,9 @@ Known sites:
 git mv supabase/schemas/05_rpcs.sql supabase/schemas/04_rpcs.sql
 ```
 
-Update `supabase/schemas/README.md`'s file table. Schemas files aren't tracked by `schema_migrations`, so this is purely cosmetic and risk-free.
+Update the file table in `.agents/skills/supabase-schema-flow/SKILL.md`. Schemas files aren't tracked by `schema_migrations`, so this is purely cosmetic and risk-free.
 
-Skip adding a stub `04_views.sql` — current README already explains why views are out, and an empty stub is more confusing than absent.
+Skip adding a stub `04_views.sql` — the `supabase-schema-flow` skill already explains why views are out, and an empty stub is more confusing than absent.
 
 ### 6. Cutover for Dev + Prod
 

@@ -21,6 +21,20 @@ The workflow owns `src/lib/database.types.ts`. `npm run types:generate` reads a 
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
+### Files in `supabase/schemas/`
+
+| File | Purpose |
+|---|---|
+| `00_setup.sql` | Default privileges on `public`, the `private` schema and USAGE on it. **Informational only** |
+| `01_functions.sql` | Functions used by triggers |
+| `02_tables.sql` | Tables with their indexes, triggers and grants, and the `private` schema's functions |
+| `03_rls.sql` | RLS policies |
+| `05_rpcs.sql` | Stored procedures called via `supabase.rpc()` |
+
+They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments mark each one.
+
+Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `Generate Migration`.
+
 ## When you need a hand-authored migration
 
 Migra (which powers `db diff`) can't reliably track these. Edit `supabase/migrations/` directly:
