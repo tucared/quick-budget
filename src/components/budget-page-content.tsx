@@ -9,7 +9,6 @@ import {
   fetchBudgetAndAllowanceSummary,
   fetchMonthlyBudgetTarget,
   fetchMonthlyExpenses,
-  fetchTricountCashflowAdjustment,
 } from "@/lib/client/data"
 import { BudgetSummaryCard } from "@/components/budget-summary-card"
 import dynamic from "next/dynamic"
@@ -40,8 +39,6 @@ interface BudgetPageContentProps {
   budgetMonth: string
   /** expense id → tricount title for rows mirrored by sync (read-only in the drill-down). */
   syncedExpenseTitles?: Record<string, string>
-  /** Base-currency adjustment from budget "spent" to actual cash flow (Tricount), or null when none. */
-  initialCashflowAdjustment?: number | null
 }
 
 export function BudgetPageContent({
@@ -53,16 +50,12 @@ export function BudgetPageContent({
   householdId,
   budgetMonth,
   syncedExpenseTitles,
-  initialCashflowAdjustment,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
   const [budgets, setBudgets] = useState<BudgetSummary[]>(initialBudgets)
   const [allowances, setAllowances] = useState<BudgetSummary[]>(initialAllowances)
   const [target, setTarget] = useState<MonthlyBudgetTarget | null>(initialTarget)
   const [expenses, setExpenses] = useState<Expense[]>(initialExpenses)
-  const [cashflowAdjustment, setCashflowAdjustment] = useState<number | null>(
-    initialCashflowAdjustment ?? null
-  )
   const [error, setError] = useState("")
   const [editOpen, setEditOpen] = useState(false)
   const [rebalanceOpen, setRebalanceOpen] = useState(false)
@@ -87,8 +80,6 @@ export function BudgetPageContent({
   useEffect(() => { setTarget(initialTarget) }, [initialTarget])
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setExpenses(initialExpenses) }, [initialExpenses])
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setCashflowAdjustment(initialCashflowAdjustment ?? null) }, [initialCashflowAdjustment])
 
   // Stale-reload guard: an in-flight reload started before month navigation
   // must not overwrite the new month's data when it resolves late.
@@ -124,8 +115,7 @@ export function BudgetPageContent({
     Promise.all([
       fetchBudgetAndAllowanceSummary(supabase, householdId, month),
       fetchMonthlyExpenses(supabase, householdId, month),
-      fetchTricountCashflowAdjustment(supabase, householdId, month),
-    ]).then(([summaryResult, expensesResult, tricountResult]) => {
+    ]).then(([summaryResult, expensesResult]) => {
       if (currentMonthRef.current !== month) return
       if (summaryResult.error) setError(getErrorMessage(summaryResult.error))
       else if (summaryResult.data) {
@@ -134,8 +124,6 @@ export function BudgetPageContent({
       }
       if (expensesResult.error) setError(getErrorMessage(expensesResult.error))
       else if (expensesResult.data) setExpenses(expensesResult.data)
-      // Synced expense changes (incl. on-load auto-sync) shift the cash-flow figure.
-      if (!tricountResult.error) setCashflowAdjustment(tricountResult.data)
     })
   }
 
@@ -219,7 +207,6 @@ export function BudgetPageContent({
             target={hasTarget ? { amount: targetAmount, unallocated } : undefined}
             dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
             daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}
-            cashflowAdjustment={cashflowAdjustment}
             baseCurrency={baseCurrency}
           />
 

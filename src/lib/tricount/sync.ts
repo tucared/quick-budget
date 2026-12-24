@@ -4,15 +4,14 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/lib/database.types"
 import { fetchExchangeRate } from "@/lib/exchange-rate-api"
 import { getErrorMessage } from "@/lib/error-handler"
+import { round2 } from "@/lib/split-utils"
 import { fetchRegistry } from "./client"
 import {
   resolveMembers,
-  mapEntry,
   mapReconcileEntry,
   contentHash,
   type HouseholdUser,
   type MemberMap,
-  type MappedEntry,
   type ReconcileEntry,
 } from "./mapping"
 
@@ -56,10 +55,6 @@ export class EmptyRegistryError extends UserFacingSyncError {}
 export function publicSyncErrorMessage(error: unknown): string {
   if (error instanceof UserFacingSyncError) return error.message
   return getErrorMessage(error)
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100
 }
 
 /**
@@ -133,32 +128,32 @@ async function getRateToBase(
 }
 
 /**
- * Build the expense column values for a mapped entry at a resolved cross-rate
- * (entry currency → household base currency), or null when the converted
- * base-currency amount rounds to 0 (sub-cent share, e.g. a 0.02 BRL allocation).
- * Such an entry must not produce an expense row — the DB CHECK
- * `converted_amount <> 0` would reject the insert and wedge every subsequent
- * sync on the same entry — so it is reconciled ledger-only, like INCOME.
- * Exported for unit tests.
+ * Build the expense column values for an entry at a resolved cross-rate (entry
+ * currency → household base currency). The amount is the household's cash flow:
+ * the full amount it paid, or a negative amount for income it received.
+ *
+ * Null when there is nothing to mirror: an outsider paid, or the converted
+ * amount rounds to 0 (e.g. 0.02 BRL), which the DB CHECK `converted_amount <> 0`
+ * would reject, wedging every later sync on the same entry. Such an entry keeps
+ * only its ledger row. Exported for unit tests.
  */
 export function expenseFields(
-  m: MappedEntry,
-  description: string | null,
+  rc: ReconcileEntry,
   rate: number,
   categoryId: string,
   baseCurrency: string
 ) {
-  const amount = round2(m.shareCents / 100)
+  const amount = round2(rc.paidCents / 100)
   const convertedAmount = round2(amount * rate)
   if (convertedAmount === 0) return null
   return {
     amount,
-    currency: m.currency,
+    currency: rc.currency,
     converted_amount: convertedAmount,
     converted_currency: baseCurrency,
     exchange_rate: rate,
-    expense_date: m.expenseDate,
-    description,
+    expense_date: rc.entryDate,
+    description: rc.description,
     category_id: categoryId,
     is_cash: false,
   }
@@ -174,10 +169,9 @@ export function expenseFields(
  * (deleted, became settlements, dropped to a zero household stake, or whose
  * member was un-mapped) removed. Every reconcilable entry — NORMAL expenses AND
  * INCOME — gets a ledger row carrying the signed owe/owed amounts (paid vs
- * consumed). NORMAL expenses with a non-zero household share also mirror a budget
- * expense in the shared Tricount category (the row's `expense_id`); INCOME is
- * reconciled for owe/owed only, never mirrored as spend (`expense_id` null), as
- * are sub-cent shares whose EUR amount rounds to 0. Entries needing a rate that
+ * consumed). Entries where a household member paid, or received the income, also
+ * mirror that cash as an expense in the shared Tricount category (the row's
+ * `expense_id`); when an outsider paid there is none. Entries needing a rate that
  * couldn't be confirmed this run are left untouched (`skippedForRate`). The
  * tricount title is surfaced as a read-only UI tag, not prefixed into the
  * description. Runs in the caller's session, so RLS scopes every write to their
@@ -219,33 +213,23 @@ export async function runSync(
   // Members still awaiting an explicit decision (not counted until mapped).
   const unmatchedMembers = resolved.filter((r) => r.status === "unset").map((r) => r.name)
 
-  // Desired state, keyed by tricount entry id. `rc` is the signed owe/owed
-  // reconciliation record (covers NORMAL + INCOME); `exp` is the mirrored budget
-  // expense, present only for NORMAL entries with a non-zero household share
-  // (INCOME is reconciled but never mirrored as spend).
-  const desired = new Map<
-    number,
-    { rc: ReconcileEntry; exp: MappedEntry | null; description: string | null; hash: string }
-  >()
+  // Desired state, keyed by tricount entry id.
+  const desired = new Map<number, { rc: ReconcileEntry; hash: string }>()
   for (const entry of registry.entries) {
     const rc = mapReconcileEntry(entry, householdIdSet, link.timezone)
     if (!rc) continue
-    const exp = mapEntry(entry, householdIdSet, link.timezone)
-    // The mirrored row's description is the raw entry description; the tricount
-    // name is surfaced as a tag in the UI (not prefixed here).
-    const description = rc.description
     const hash = contentHash({
       shareCents: rc.shareCents,
       paidCents: rc.paidCents,
       currency: rc.currency,
       expenseDate: rc.entryDate,
-      description,
+      description: rc.description,
     })
-    desired.set(rc.tricountEntryId, { rc, exp, description, hash })
+    desired.set(rc.tricountEntryId, { rc, hash })
   }
 
-  // Current state from the idempotency ledger. `expense_id` is null for income
-  // rows (reconciled, but not mirrored as an expense).
+  // Current state from the idempotency ledger. `expense_id` is null when
+  // an outsider paid (reconciled, but not mirrored as an expense).
   const { data: existingRows, error: mapError } = await supabase
     .from("tricount_entry_map")
     .select("id, tricount_entry_id, expense_id, content_hash")
@@ -319,7 +303,7 @@ export async function runSync(
   let skipped = 0
   let skippedForRate = 0
 
-  for (const [entryId, { rc, exp, description, hash }] of desired) {
+  for (const [entryId, { rc, hash }] of desired) {
     const prior = existing.get(entryId)
 
     if (isUnchanged(entryId, hash)) {
@@ -337,10 +321,7 @@ export async function runSync(
       skippedForRate++
       continue
     }
-    // The mirrored budget expense for this entry, or null when there shouldn't
-    // be one: INCOME (`exp` null) or a sub-cent share whose base-currency amount
-    // rounds to 0 (expenseFields null).
-    const fields = exp ? expenseFields(exp, description, rate, defaultCategoryId, baseCurrency) : null
+    const fields = expenseFields(rc, rate, defaultCategoryId, baseCurrency)
     // Signed base-currency reconciliation amounts, stored on the ledger row.
     const ledgerFields = {
       entry_date: rc.entryDate,
@@ -357,8 +338,7 @@ export async function runSync(
           const { error } = await supabase.from("expenses").update(fields).eq("id", expenseId)
           if (error) throw new Error(`Failed to update expense: ${error.message}`)
         } else {
-          // Entry gained a budget expense (e.g. INCOME → NORMAL, or a sub-cent
-          // share that grew past €0.01).
+          // Entry gained an expense (e.g. the payer changed to a member).
           expenseId = randomUUID()
           const { error } = await supabase.from("expenses").insert({
             id: expenseId,
@@ -369,9 +349,9 @@ export async function runSync(
           if (error) throw new Error(`Failed to insert expense: ${error.message}`)
         }
       } else if (expenseId) {
-        // Entry lost its budget expense (e.g. NORMAL → INCOME, or the share
-        // dropped to a sub-cent EUR amount). Deleting it cascades the ledger
-        // row away, so we re-insert a fresh expense-less row.
+        // Entry lost its expense (e.g. the payer changed to an outsider).
+        // Deleting it cascades the ledger row away, so we re-insert a fresh
+        // expense-less row.
         const { error } = await supabase.from("expenses").delete().eq("id", expenseId)
         if (error) throw new Error(`Failed to delete expense: ${error.message}`)
         expenseId = null
@@ -392,12 +372,18 @@ export async function runSync(
           .from("tricount_entry_map")
           .update({ expense_id: expenseId, ...ledgerFields })
           .eq("id", prior.id)
-        if (error) throw new Error(`Failed to update sync map: ${error.message}`)
+        if (error) {
+          // The ledger doesn't know an expense added just above, so the next
+          // sync would add it again: take it back.
+          if (expenseId && !prior.expense_id) {
+            await supabase.from("expenses").delete().eq("id", expenseId)
+          }
+          throw new Error(`Failed to update sync map: ${error.message}`)
+        }
       }
       updated++
     } else {
-      // New entry — insert the expense (NORMAL with a non-sub-cent share only),
-      // then claim it in the ledger.
+      // New entry — insert the expense, if any, then claim it in the ledger.
       let expenseId: string | null = null
       if (fields) {
         expenseId = randomUUID()
@@ -418,9 +404,12 @@ export async function runSync(
         ...ledgerFields,
       })
       if (mapInsErr) {
-        // Likely a concurrent sync already claimed this entry — roll back any
-        // orphan expense we just created so we don't leave a duplicate.
+        // Roll back the expense we just created so we don't leave a duplicate.
         if (expenseId) await supabase.from("expenses").delete().eq("id", expenseId)
+        // 23505 = unique_violation → a concurrent sync already claimed this entry.
+        if (mapInsErr.code !== "23505") {
+          throw new Error(`Failed to insert sync map: ${mapInsErr.message}`)
+        }
         skipped++
         continue
       }
@@ -436,7 +425,7 @@ export async function runSync(
       const { error: delErr } = await supabase.from("expenses").delete().eq("id", prior.expense_id)
       if (delErr) throw new Error(`Failed to delete expense: ${delErr.message}`)
     } else {
-      // Income row — no expense to cascade, drop the ledger row directly.
+      // No expense to cascade — drop the ledger row directly.
       const { error: delErr } = await supabase
         .from("tricount_entry_map")
         .delete()

@@ -1,8 +1,7 @@
 import { cache } from "react"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { format, startOfMonth, subDays } from "date-fns"
-import { nextMonthString } from "@/lib/date-utils"
-import { partitionBudgetSummary, tricountCashflowAdjustment } from "@/lib/budget-utils"
+import { partitionBudgetSummary } from "@/lib/budget-utils"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import type {
   BudgetSummary,
@@ -230,51 +229,21 @@ export async function getSyncedExpenseTitles(): Promise<Record<string, string>> 
 
   const result: Record<string, string> = {}
   for (const m of maps ?? []) {
-    // Income rows carry no expense_id (reconciled, not mirrored as spend).
+    // Entries an outsider paid carry no expense_id.
     if (!m.expense_id) continue
     result[m.expense_id] = titleByLink.get(m.link_id) ?? "Tricount"
   }
   return result
 }
 
-/**
- * EUR adjustment that turns the budget's share-based "spent" into the month's
- * actual cash flow (what really left the household wallet). The budget total
- * counts each mirrored Tricount entry at the household's *share* (consumption);
- * actual cash is what the household *paid*. So per reconciled entry we add
- * `paid − share` for mirrored expenses (swap consumption for cash) and `paid`
- * for INCOME (cash received, never in the budget total). Adding this to the
- * displayed `totalSpent` yields the real cash out. Returns null when the
- * household has no reconciled entries that month (so the figure can be hidden).
- * RLS scopes to the caller's household.
- */
-export async function getTricountCashflowAdjustment(
-  budgetMonth?: string
-): Promise<number | null> {
-  const supabase = await getSupabase()
-  const month = budgetMonth || format(startOfMonth(new Date()), "yyyy-MM-dd")
-
-  const { data, error } = await supabase
-    .from("tricount_entry_map")
-    .select("paid_converted_amount, share_converted_amount, expense_id")
-    .gte("entry_date", month)
-    .lt("entry_date", nextMonthString(month))
-
-  if (error) {
-    console.error("Failed to fetch tricount cashflow adjustment:", error)
-    return null
-  }
-  return tricountCashflowAdjustment(data ?? [])
-}
-
-/** Per-link signed owe/owed totals (paid & consumed, EUR) for the Sync tab. */
+/** Per-link signed owe/owed totals (paid & consumed, base currency) for the Sync tab. */
 export interface TricountLinkBalance {
   paid: number
   share: number
 }
 
 /**
- * Per-link owe/owed totals across all months, in EUR: for each link, the signed
+ * Per-link owe/owed totals across all months, in the base currency: for each link, the signed
  * sums of `paid_converted_amount` and `share_converted_amount` over its
  * reconciled entries (NORMAL + INCOME). The Sync tab renders the full breakdown
  * (you paid / your share / net). RLS scopes to the caller's household.

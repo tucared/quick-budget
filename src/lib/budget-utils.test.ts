@@ -6,7 +6,6 @@ import {
   getBudgetStatusLabel,
   getBudgetStatusTheme,
   partitionBudgetSummary,
-  tricountCashflowAdjustment,
   unallocatedPool,
 } from "@/lib/budget-utils"
 import type { BudgetSummary, Expense } from "@/lib/types"
@@ -81,55 +80,6 @@ describe("unallocatedPool", () => {
 
   it("is negative when the allocations exceed the target", () => {
     expect(unallocatedPool(100, [{ allocated_amount: 150 }])).toBe(-50)
-  })
-})
-
-describe("tricountCashflowAdjustment", () => {
-  it("returns null for empty input", () => {
-    expect(tricountCashflowAdjustment([])).toBeNull()
-  })
-
-  it("sums paid − share for mirrored rows (expense_id set)", () => {
-    const result = tricountCashflowAdjustment([
-      { paid_converted_amount: 30, share_converted_amount: 10, expense_id: "exp-1" },
-      { paid_converted_amount: 0, share_converted_amount: 5, expense_id: "exp-2" },
-    ])
-    // (30 - 10) + (0 - 5) = 15
-    expect(result).toBe(15)
-  })
-
-  it("counts full paid for income rows (expense_id null), ignoring share", () => {
-    const result = tricountCashflowAdjustment([
-      { paid_converted_amount: -20, share_converted_amount: -8, expense_id: null },
-    ])
-    // income: paid only (share ignored) → -20
-    expect(result).toBe(-20)
-  })
-
-  it("mixes mirrored expenses and income", () => {
-    const result = tricountCashflowAdjustment([
-      { paid_converted_amount: 30, share_converted_amount: 10, expense_id: "exp-1" },
-      { paid_converted_amount: -20, share_converted_amount: -8, expense_id: null },
-    ])
-    // (30 - 10) + (-20) = 0
-    expect(result).toBe(0)
-  })
-
-  it("rounds in integer cents (no float drift)", () => {
-    // 0.1 + 0.2 = 0.30000000000000004 under naive float sum; the integer-cents
-    // reduce must yield exactly 0.3.
-    const result = tricountCashflowAdjustment([
-      { paid_converted_amount: 0.1, share_converted_amount: 0, expense_id: "exp-1" },
-      { paid_converted_amount: 0.2, share_converted_amount: 0, expense_id: "exp-2" },
-    ])
-    expect(result).toBe(0.3)
-  })
-
-  it("coerces string amounts (DB numeric arrives as string)", () => {
-    const result = tricountCashflowAdjustment([
-      { paid_converted_amount: "30.00", share_converted_amount: "10.00", expense_id: "exp-1" },
-    ])
-    expect(result).toBe(20)
   })
 })
 
