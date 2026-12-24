@@ -2,7 +2,9 @@
 // supabase/tests. It uses PGlite, Postgres 17 inside Node: seconds, no Docker.
 //
 //   npm run test:db
+import { execFileSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
+import process from "node:process"
 import { URL } from "node:url"
 import { PGlite } from "@electric-sql/pglite"
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto"
@@ -15,6 +17,21 @@ const sqlFiles = (folder) =>
     .filter((name) => name.endsWith(".sql"))
     .sort()
     .map((name) => ({ name: folder + name, sql: readFileSync(new URL(folder + name, supabase), "utf8") }))
+
+// The tests below only see migrations, so a schema change without one would pass
+// here and never reach Prod. Generate Migration can also fail to write it, and
+// stay green. On GitHub the checkout has no history: fetch main to compare.
+const git = (...args) => execFileSync("git", args, { cwd: supabase, encoding: "utf8" })
+if (process.env.CI) git("fetch", "--quiet", "--depth=1", "origin", "main")
+const main = process.env.CI ? "FETCH_HEAD" : git("merge-base", "origin/main", "HEAD").trim()
+const changedSql = git("diff", "--unified=0", main, "--", "schemas")
+  .split("\n")
+  .filter((line) => /^[+-](?!\+\+ |-- [ab/])\s*(?!--)\S/.test(line))
+const known = git("ls-tree", "--name-only", main, "migrations/")
+if (changedSql.length > 0 && sqlFiles("migrations/").every(({ name }) => known.includes(name))) {
+  console.error("✗ supabase/schemas/ changed, but no migration was added")
+  process.exit(1)
+}
 
 // Extensions PGlite doesn't have. Nothing we own depends on them.
 const MISSING = /^CREATE EXTENSION IF NOT EXISTS "(pg_graphql|pg_stat_statements|supabase_vault)".*$/gm
