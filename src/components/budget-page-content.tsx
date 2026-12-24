@@ -28,6 +28,7 @@ import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
+import { unallocatedPool } from "@/lib/budget-utils"
 
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
@@ -174,12 +175,8 @@ export function BudgetPageContent({
   const isEmpty = budgets.length === 0 && !target
 
   // Unallocated pool: target − sum of regular (non-allowance) allocations.
-  const regularAllocatedTotal = budgets.reduce(
-    (sum, b) => sum + Number(b.allocated_amount),
-    0
-  )
   const targetAmount = target ? Number(target.target_amount) : 0
-  const unallocated = target ? targetAmount - regularAllocatedTotal : 0
+  const unallocated = target ? unallocatedPool(targetAmount, budgets) : 0
   const hasTarget = target !== null
 
   return (

@@ -6,10 +6,10 @@ import { Card } from "@/components/ui/card";
 
 export default function Error({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     // Log error to console for debugging
@@ -44,7 +44,7 @@ export default function Error({
 
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
             <Button
-              onClick={reset}
+              onClick={() => retry()}
               className="w-full sm:w-auto"
             >
               Try again

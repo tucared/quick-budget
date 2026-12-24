@@ -2,6 +2,9 @@
 const nextConfig = {
   allowedDevOrigins: ["192.168.1.*"],
   serverExternalPackages: ['undici'],
+  // Without these, `next dev` writes its own blocks into AGENTS.md.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
 
   async headers() {
     // Build connect-src to include the configured Supabase URL
