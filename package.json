@@ -48,15 +48,14 @@
     "postcss": "$postcss"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3.3.7",
+    "@eslint/js": "^10.0.1",
     "@next/eslint-plugin-next": "^16.5.3",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^25.9.13",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "agent-browser": "^0.45.1",
-    "eslint": "^9.39.5",
-    "eslint-plugin-react": "^7.37.5",
+    "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "postcss": "^8.5.35",
     "supabase": "^2.122.1",

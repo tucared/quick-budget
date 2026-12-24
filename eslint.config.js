@@ -1,6 +1,5 @@
 import js from '@eslint/js';
 import { configs as tseslintConfigs } from 'typescript-eslint';
-import reactPlugin from 'eslint-plugin-react';
 import reactHooksPlugin from 'eslint-plugin-react-hooks';
 import nextPlugin from '@next/eslint-plugin-next';
 
@@ -13,7 +12,6 @@ export default [
   {
     files: ['**/*.{js,mjs,cjs,ts,tsx}'],
     plugins: {
-      'react': reactPlugin,
       'react-hooks': reactHooksPlugin,
       '@next/next': nextPlugin,
     },
@@ -21,11 +19,6 @@ export default [
       ...reactHooksPlugin.configs.recommended.rules,
       ...nextPlugin.configs.recommended.rules,
       ...nextPlugin.configs['core-web-vitals'].rules,
-      'react/react-in-jsx-scope': 'off',
-      'react/prop-types': 'off',
-      'react/no-unknown-property': 'off',
-      'react/jsx-uses-react': 'off',
-      'react/jsx-uses-vars': 'off',
       '@typescript-eslint/no-unused-vars': ['warn', {
         argsIgnorePattern: '^_',
         varsIgnorePattern: '^_',
