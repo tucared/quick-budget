@@ -456,9 +456,9 @@ REVOKE SELECT ON public.tricount_links FROM anon;
 -- every *reconcilable* entry — ACTIVE NORMAL expenses AND ACTIVE INCOME — so the
 -- household's net Tricount balance (paid vs consumed) can be totalled per month
 -- and per link without re-fetching the registry. The mirrored expense is the
--- household's cash flow (`paid_converted_amount`), so a row whose entry an
--- outsider paid carries `expense_id = NULL`, and income the household received is
--- a negative expense.
+-- amount the household paid (`paid_converted_amount`). The app records spending
+-- only, so a row whose entry an outsider paid, or where the household received
+-- income, carries `expense_id = NULL`.
 -- Both amounts are *signed*, in the household's base currency: expense
 -- spend/cash-out is positive, income consumption/cash-in is negative.
 --   * `paid_converted_amount`  — household cash flow for the entry (the full

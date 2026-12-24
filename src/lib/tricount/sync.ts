@@ -129,11 +129,11 @@ async function getRateToBase(
 
 /**
  * Build the expense column values for an entry at a resolved cross-rate (entry
- * currency → household base currency). The amount is the household's cash flow:
- * the full amount it paid, or a negative amount for income it received.
+ * currency → household base currency). The amount is the full amount the
+ * household paid.
  *
- * Null when there is nothing to mirror: an outsider paid, or the converted
- * amount rounds to 0 (e.g. 0.02 BRL), which the DB CHECK `converted_amount <> 0`
+ * Null when there is nothing to mirror: an outsider paid, the household received
+ * the money (the app records spending only), or the converted amount rounds to 0 (e.g. 0.02 BRL), which the DB CHECK `converted_amount <> 0`
  * would reject, wedging every later sync on the same entry. Such an entry keeps
  * only its ledger row. Exported for unit tests.
  */
@@ -145,7 +145,7 @@ export function expenseFields(
 ) {
   const amount = round2(rc.paidCents / 100)
   const convertedAmount = round2(amount * rate)
-  if (convertedAmount === 0) return null
+  if (convertedAmount <= 0) return null
   return {
     amount,
     currency: rc.currency,
@@ -169,9 +169,9 @@ export function expenseFields(
  * (deleted, became settlements, dropped to a zero household stake, or whose
  * member was un-mapped) removed. Every reconcilable entry — NORMAL expenses AND
  * INCOME — gets a ledger row carrying the signed owe/owed amounts (paid vs
- * consumed). Entries where a household member paid, or received the income, also
- * mirror that cash as an expense in the shared Tricount category (the row's
- * `expense_id`); when an outsider paid there is none. Entries needing a rate that
+ * consumed). Entries a household member paid also mirror that amount as an
+ * expense in the shared Tricount category (the row's `expense_id`); when an
+ * outsider paid, or money came in, there is none. Entries needing a rate that
  * couldn't be confirmed this run are left untouched (`skippedForRate`). The
  * tricount title is surfaced as a read-only UI tag, not prefixed into the
  * description. Runs in the caller's session, so RLS scopes every write to their
@@ -229,7 +229,7 @@ export async function runSync(
   }
 
   // Current state from the idempotency ledger. `expense_id` is null when
-  // an outsider paid (reconciled, but not mirrored as an expense).
+  // the household paid nothing (reconciled, but not mirrored as an expense).
   const { data: existingRows, error: mapError } = await supabase
     .from("tricount_entry_map")
     .select("id, tricount_entry_id, expense_id, content_hash")
