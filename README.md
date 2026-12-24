@@ -30,7 +30,7 @@ This is the third iteration of a personal finance tool:
 
 ### Prerequisites
 
-- Node.js 24+
+- Node.js 26
 - Docker Desktop ([download](https://docs.docker.com/desktop/))
 - Supabase CLI: `brew install supabase/tap/supabase`
 
