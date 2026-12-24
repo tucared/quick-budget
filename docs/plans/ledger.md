@@ -1,0 +1,254 @@
+# Plan: Full household ledger (pots, transactions, month close)
+
+> **Status: planned, no stage has shipped.** This is the working plan for turning Quick Budget from a monthly discretionary-spending tracker into the household's full ledger. `supabase/schemas/` (with its comments) and `GLOSSARY.md` describe the app *as it is*; this file describes the *target* and how to get there. Each stage's PR ticks its checkbox here, and updates the schema comments and the glossary for what it ships. Delete this file once the last stage merges.
+>
+> **Before starting any stage:** read this whole file, `GLOSSARY.md`, the comments in `supabase/schemas/` and the `supabase-schema-flow` skill. Decisions under [Decisions](#decisions) were argued out with the owner: don't reopen them without a new reason, and record any change here.
+
+**Order:** stage 0, the two refactors, then stages 1 to 7. Stages 5 and 6 are swapped compared to PR #148 and its comments: Tricount money coming in and out must be covered before the sheet goes away.
+
+## Context
+
+The household runs Quick Budget alongside a Google Sheet with two tabs:
+
+- **Ledger** — every income, spending and allocation line, with pots. Monthly Quick Budget spending is one aggregated line per month; fixed recurring costs another. Headers:
+
+  ```
+  Date | Month | Amount | Pot From | Pot To | Flow | Type | Label
+  2026-06-30 | 2026-06-30 | €XXXX |            | Unallocated | Opening balance | Income     | Opening balance
+  2026-06-30 | 2026-06-30 | €XXXX | Unallocated | Safety Net  |                 | Allocation | Opening balance
+  ```
+
+  Each row fills **2 of 3** of *Pot From*, *Pot To*, *Flow* (Flow = what the money was for, i.e. an expense/income account). A small "Unaccounted" line is added when the ledger can't be made to match the balances exactly.
+
+- **P&L / Reconciliation** — one row per month-end snapshot:
+
+  ```
+  Day | Cloturé | Net Worth (Balances) | Income (Journal) | Spending (Journal) | Net Worth (Journal)
+      | Unaccounted Delta | Net Worth Delta | Valuation | Savings rate | Unallocated | Safety_Net | [other pots…]
+  ```
+
+The app today only knows the monthly envelope (the `monthly_budget_targets` figure split into categories that reset each month) plus allowances. Keeping the rest in the sheet means double bookkeeping and the app being "on the side".
+
+**Goal:** move the *whole ledger* into the app (income, all spending including fixed recurring, allocations between long-lived pots), keep the familiar monthly view on top, and keep **reconciliation in the sheet** for now (a separate future unit of work). The app must export data in the sheet's shape so reconciliation keeps working.
+
+**Non-goals (for now):** bank accounts / per-account balances, in-app reconciliation, planned/forecast transactions, investments/valuation.
+
+## Target vocabulary
+
+The words of the *target*. `GLOSSARY.md` stays the reference for today's app: it still says "category" and "expense", and a stage moves a term there when it ships it.
+
+| Term | Meaning |
+|---|---|
+| **Pot** | An envelope of money with a balance. Replaces today's *category*. All pots behave the same; behaviour differences are settings (`reset_into_pot_id`, `owner_user_id`) or a system `role`. |
+| **Monthly pot** | A pot whose balance resets at month end into the Monthly pot (Groceries, Dining…). Today's shared categories. |
+| **Long-term pot** | A pot that carries its balance over (Safety Net, Holidays, personal allowances). |
+| **Unallocated** | System pot (`role = 'unallocated'`). "Ready to spend": salary lands here; leftovers/overspend of the month end up here. |
+| **Monthly** | System pot (`role = 'monthly'`). Holds the month's discretionary target; monthly pots are funded from it and reset into it. Its balance = target not yet assigned to a monthly pot (replaces today's unallocated pool). |
+| **Uncategorised** | System pot (`role = 'uncategorised'`). Inbox for spending whose pot isn't chosen yet (Tricount entries first). Shown as "unassigned spending"; blocks month close while non-empty for that month. |
+| **Transaction** | One ledger row: money leaving a pot, entering a pot, or both. Replaces today's *expense*. |
+| **Category** | *What the money was for* (the sheet's "Flow"): optional tag on a transaction. Not the same as a pot. NB: today's `categories` table becomes `pots`; a *new* `categories` table is introduced later with this meaning. |
+| **Reset** | Month-end transfer that empties a monthly pot into the pot named by `reset_into_pot_id` (and Monthly into Unallocated). Written by month close. |
+| **Month close** | Locks a month: writes the reset transfers, marks the month closed, forbids edits to its transactions until reopened. |
+| **Ledger start** | `households.ledger_start_date`: first day pot balances are computed from. Opening-balance transactions sit on that date. |
+| **Reimbursement** | A Tricount `BALANCE` entry: a member pays a friend back (money out) or is paid back (money in). Between two members of the household it is neither. |
+
+## Target schema
+
+```
+households              … + ledger_start_date DATE
+
+pots                    id, household_id, name, icon, role?, owner_user_id?,
+                        reset_into_pot_id?, cap_amount?, is_active,
+                        created_at, updated_at
+                        UNIQUE(household_id, role)
+                        role ∈ unallocated | monthly | uncategorised
+
+categories              id, household_id, name, role?, is_in_totals, is_active,
+                        created_at, updated_at
+                        UNIQUE(household_id, role)
+                        role ∈ opening | unaccounted
+                        seeded: Opening balance (is_in_totals = false),
+                                Unaccounted (true)
+
+transactions            id, household_id, transaction_date,
+                        from_pot_id?, to_pot_id?, category_id?,
+                        amount, original_amount?, original_currency?,
+                        description, is_cash, group_id?, recurring_transaction_id?,
+                        created_by_user_id, created_at, updated_at
+
+recurring_transactions  id, household_id, from_pot_id?, to_pot_id?, category_id?,
+                        amount, description, day_of_month, is_active,
+                        created_at, updated_at
+
+month_closes            household_id, budget_month, closed_at, closed_by_user_id
+                        PK(household_id, budget_month)
+
+view pot_balances       per-pot balance from ledger_start_date onward (the ONLY
+                        place that filter lives)
+```
+
+### Semantics
+
+- **Kind is derived from direction** — no `type` column:
+
+  | `from_pot_id` | `to_pot_id` | Kind |
+  |---|---|---|
+  | set | null | spending |
+  | null | set | income |
+  | set | set | transfer (allocation / rebalance / reset) |
+  | null | null | forbidden — `CHECK (from_pot_id IS NOT NULL OR to_pot_id IS NOT NULL)` |
+
+- **`amount` is in the household base currency** (`households.base_currency`) and is what every sum uses. `original_amount` / `original_currency` are set only for foreign-currency spending; the rate is derivable. `DECIMAL(12,2)`.
+- **Sign:** `amount > 0`, except **refunds**, which are spending with a negative amount in the original pot (`from Dining, −30`). `CHECK (amount > 0 OR (amount < 0 AND to_pot_id IS NULL))`. Generators that would produce a negative transfer flip direction instead.
+- **Pot balance** = Σ(incoming) − Σ(outgoing) for `transaction_date >= ledger_start_date`. Monthly views filter by month and ignore the start date.
+- **`category_id`** is optional; spending from a monthly pot normally leaves it null (the pot *is* the category). Special system categories carry the semantics the sheet expressed with Flow: Opening balance, Unaccounted. `is_in_totals` decides whether a row counts in income/spending totals and savings rate.
+- **`group_id`** ties rows that are one real-world event: a split expense (cap + overflow), two-step top-up `Unallocated → Monthly → Groceries`. It references no table (documented exception to the `_id` FK rule).
+- **Month close** (RPC): requires Uncategorised empty for that month; owner adds any Unaccounted adjustment manually first; writes reset transfers dated the month's last day (monthly pot → Monthly, then Monthly → Unallocated, net of over/underspend); inserts `month_closes`. **Reopen** (RPC) deletes those reset transfers and the `month_closes` row. Closes happen in order (can't close Nov while Oct is open); **starting** a new month is never blocked — Unallocated shows the pending reset of an unclosed month as a nag.
+- **Lock**: a trigger on `transactions` rejects INSERT/UPDATE/DELETE whose `transaction_date` (old or new) falls in a closed month, except from the close/reopen RPCs.
+- **Recurring**: "generate" inserts one transaction per active template for a month, dated `day_of_month` (clamped to the month's last day). Idempotent via a unique index on `(recurring_transaction_id, date_trunc('month', transaction_date))`. Inserted rows are ordinary actuals, editable afterwards. The **month-start template** (target `Unallocated → Monthly`, `Monthly → <pot>` per monthly pot, allowance funding `Unallocated → <allowance>`) is just recurring transfers on day 1.
+- **Allowances** become long-term pots (`owner_user_id` set, no reset) funded by a recurring transfer; they carry over.
+
+### Tricount under the new model
+
+Tricount is **pure cash**: only money that moved in or out of the household's wallet is a transaction.
+
+| Tricount entry | Transaction | Since |
+|---|---|---|
+| `NORMAL`, paid by the household | Spending, in full, on the day it was paid. Pot = Uncategorised until the user picks one | #199 (in the Tricount category) |
+| `NORMAL`, paid by a friend | None | #199 |
+| `BALANCE`, member pays a friend back | Money out | Stage 5 |
+| `BALANCE`, friend pays a member back | Money in | Stage 5 |
+| `BALANCE`, between two household members | None | Stage 5 |
+| `INCOME`, received by a member | Money in | Stage 5 |
+
+A `BALANCE` entry has its own date, payer and receiver, so it is imported as its own line, without matching it to an expense. Until stage 5, reimbursements and income are entered in the sheet by hand.
+
+The pot choice is user-owned: a re-sync must never overwrite `from_pot_id` (it's not in `content_hash`).
+
+## Decisions
+
+Settled with the owner, with the alternatives rejected.
+
+1. **One `transactions` table for income, spending and transfers**, kind derived from direction. *Rejected:* explicit `type` enum (`expense|income|transfer|opening|adjustment`) — the special cases are expressed by system categories instead, matching the sheet's 2-of-3 shape. (This is the Firefly III source/destination shape; equivalent to double-entry with "null = outside world".)
+2. **Pots are uniform**; no `kind` column. Behaviour comes from settings (`reset_into_pot_id`, `owner_user_id`) and system `role`. *Rejected:* `kind ∈ monthly|allowance|goal`.
+3. **Category ≠ pot.** Optional `category_id` for "what for" (e.g. car repair paid from Safety Net). *Rejected:* merging them (loses the purpose of long-term-pot spending); full double-entry with categories as accounts (duplicates every monthly pot).
+4. **Refunds = negative spending in the original pot.** No `refund_of` link for now (nullable column can be added later).
+5. **A Monthly system pot** funds the monthly pots; replaces `monthly_budget_targets` and the "unallocated pool". Top-up shortcut when Monthly is empty writes two grouped transfers.
+6. **Allocations are an append-only log of transfers**, not stored absolute amounts. A mid-month change logs another transfer → free as-of-date history. Replaces `budget_allocations`.
+7. **No `month` column** on transactions; the month is derived from `transaction_date`. Allocations for a month are dated its 1st.
+8. **Only actuals.** *Rejected:* planned/expected status on transactions (too complex).
+9. **No accounts for now.** `is_cash` stays as the only hint; it becomes `account_id` (+ optional default account per user per pot) if reconciliation ever needs it. Transfers between bank accounts aren't modelled.
+10. **Amounts stored in base currency** (`amount`), original currency optional. *Rejected:* today's `amount/currency/converted_amount/converted_currency/exchange_rate` on every row (pure duplication for transfers).
+11. **Month close is reversible and manual**; Unaccounted adjustment is the owner's prerogative (no automatic correcting entries). Lock enforced in the DB.
+12. **Closes in order; starting a month never blocked** (nag only).
+13. **Ledger start date + opening balances** from the sheet's last closed P&L row; history before it stays for monthly views but is excluded from balances (via the `pot_balances` view only).
+14. **Tricount is pure cash** (24 December 2026, #199): what the household paid counts in full, what a friend paid doesn't count. Money coming in and reimbursements are left out for now, and are added before the cutover. *Replaces:* share in the monthly view and cash in the full view, through a Tricount pot and an IOU category. *Rejected earlier:* a manual Tricount-balance line in reconciliation (owner stopped doing it, too much hassle).
+15. **Uncategorised is explicit** — counts as unassigned spending, blocks close.
+16. **Unaccounted counts in totals** (`is_in_totals = true`).
+17. **Naming:** `transactions` (not `entries` — clashes with Tricount "entries"), `categories` for the what-for tag (not `flows` — every transaction is a flow), `reset_into_pot_id` (not `sweep_to_pot_id`), `_date` for calendar days. Full rules under [Naming conventions](#naming-conventions).
+18. **No soft delete**; the closed-month lock is the history guarantee.
+19. **Money may move between the monthly pots and the allowances.** The monthly target moves by the same amount (#196), which is what a transfer out of the Monthly pot does.
+
+## Naming conventions
+
+For every new table and column. Existing names that break them are renamed by the stage that touches them.
+
+| What | Pattern | Examples |
+|---|---|---|
+| Tables | plural snake_case noun | `households`, `tricount_links` |
+| Instant (`TIMESTAMPTZ`) | `<past verb>_at` | `created_at`, `last_synced_at`, `closed_at` |
+| Actor | `<past verb>_by_user_id`, paired with its `_at` | `created_by_user_id`, `closed_by_user_id` |
+| Calendar day (`DATE`) | `<noun>_date` | `expense_date`, `rate_date`, `ledger_start_date` |
+| Month (`DATE`, 1st of month, CHECKed) | `budget_month` | `budget_allocations.budget_month` |
+| Boolean | `is_<positive adjective>` — no negative flags | `is_active`, `is_cash` |
+| Money (`DECIMAL(12,2)`) | `amount` or `<role>_amount`; in the household base currency unless prefixed `original_` | `cap_amount`, `original_amount` |
+| Currency code | `currency` or `<role>_currency` | `base_currency`, `original_currency` |
+| Foreign key | `<role>_<singular table>_id` (role optional when unambiguous) | `household_id`, `owner_user_id`, `tricount_link_id` |
+| Correlation key (no FK) | `group_id` — documented exception to the FK rule | `split_group_id` (today) |
+| Enum-like text | `role` / `status`, snake_case values; never `type` | `role = 'unallocated'` |
+| Hide / pause | `is_active` (not `archived_at`) | `categories.is_active` |
+
+Names that break them today: `exclude_from_budget_total` (negative flag), `logged_by_user_id` (no `logged_at`), `tricount_entry_map.link_id`, and the `converted_amount` family. Stages 1 and 2 fix them.
+
+## Stages
+
+One PR per stage or refactor; each leaves the app shippable. Rename UI wording in the same stage that renames the schema (the UI must never say "category" for a pot once stage 1 lands).
+
+### [ ] Stage 0 — Tricount inbox (on today's model)
+
+Independent quick win. Synced expenses land in an "Uncategorised" category (system-flagged) instead of the shared Tricount category; the user assigns each to a real category from the expense list. Synced expenses stay read-only **except** the category. The budget page shows uncategorised as "unassigned spending".
+
+*Watch out:* `runSync` in `src/lib/tricount/sync.ts` writes `category_id` on every update of a changed entry, through `expenseFields`. It must set it only on insert.
+
+*Acceptance:* new entry → Uncategorised; recategorise → survives a re-sync after the entry changed in Tricount; expenses already synced handled as decided (see [Open questions](#open-questions)). Test with `scripts/test-tricount.mjs`, never with a real Tricount (`docs/agents/environments.md`).
+
+### [ ] Refactor A: one module for the expense draft
+
+`expense-form.tsx` and `edit-expense-dialog.tsx` each work out caps, overflow and the budget preview, and have drifted apart. Share one module, so stage 1 renames it once. No visible change.
+
+### [ ] Refactor B: one module for exchange rates
+
+The Tricount sync and `/api/exchange-rates` each have a copy of the lookup and cache. Share one module before stage 1 changes how converted amounts are stored. No visible change.
+
+### [ ] Stage 1 — Rename & reshape (no visible change)
+
+`categories → pots`, `expenses → transactions` (`category_id → from_pot_id`, `expense_date → transaction_date`, `logged_by_user_id → created_by_user_id`, `split_group_id → group_id`), `amount` becomes base-currency (`converted_amount` → `amount`; old `amount`/`currency` → `original_amount`/`original_currency` only when foreign; drop `converted_currency`, `exchange_rate`), `is_active` kept, `exclude_from_budget_total` kept for now (removed in stage 2). Tricount: `tricount_entry_map.link_id → tricount_link_id`, `paid_converted_amount → paid_amount`, `share_converted_amount → share_amount`. UI wording "category" → "pot".
+
+*Inventory to update:* `budget_summary` view, RPCs (`rebalance_budget`, `save_budget`, `allocate_from_unallocated`, `top_up_budget`, `get_expenses_and_categories`), realtime broadcast trigger + topic names (`expenses_household_*`) + `realtime.messages` policy, RLS policies, seeds, generated types, `src/lib/**` (incl. `split-utils`, `tricount/sync.ts`), tests (incl. `supabase/tests/`), `GLOSSARY.md`.
+
+*Migrations:* the schema stays declarative, but `db diff` can't recognise a rename: it writes a drop and a create, which **loses the data**. For each rename:
+
+1. Rename it in `supabase/schemas/`.
+2. Write only the `ALTER … RENAME` by hand, as a migration in the same PR.
+3. Check that Generate Migration then finds nothing left to do for it.
+
+The amounts are more than a rename: `amount` changes meaning. Rename `amount` → `original_amount` first, then `converted_amount` → `amount`, then clear the original columns on rows already in the base currency.
+
+*Acceptance:* app behaves identically; lint/typecheck/test green; Dev dogfooded.
+
+### [ ] Stage 2 — Ledger core
+
+`to_pot_id`, `pots.role` + `reset_into_pot_id` + `owner_user_id`, system pots Unallocated / Monthly / Uncategorised per household, new `categories` table with system rows, `households.ledger_start_date`, `pot_balances` view. Migrate `budget_allocations` → transfers `Monthly → pot` dated the 1st, `monthly_budget_targets` → `Unallocated → Monthly`; rebuild RPCs (rebalance = transfer pot→pot, top-up = transfer from Monthly, with the two-step shortcut) and the budget page on transactions. Drop `budget_allocations`, `monthly_budget_targets`, `exclude_from_budget_total`. Allowances → long-term pots with owner.
+
+Build one module for the month's figures and one loader for the month. `supabase/tests/02_budget_math.test.sql` is a good start for the tests.
+
+*Bugs to fix on the way:*
+
+- A partner's change to only the monthly target doesn't arrive live: `monthly_budget_targets` has no broadcast trigger.
+- One sync reloads the budget page once per changed expense, and overlapping reloads can finish out of order (`budget-page-content.tsx`).
+- Pace colour differs: the forms use the expense's day, the budget page uses today.
+- Editing a split expense writes its two rows in separate requests, so a lost connection can leave them different. Use one database function for rows that share a `group_id` (stage 1 or 2).
+
+*Acceptance:* monthly budget page shows the same numbers as before for historical months; rebalance/top-up work; as-of history derivable.
+
+### [ ] Stage 3 — Month close
+
+`month_closes`, `close_month` / `reopen_month` RPCs, lock trigger, in-order rule, "previous month not closed" nag with pending reset shown on Unallocated, Uncategorised-blocks-close. Decide first what the sync does when a Tricount entry dated in a closed month is edited (see [Open questions](#open-questions)).
+
+### [ ] Stage 4 — Full ledger UI
+
+Log income (to Unallocated or any pot), transfers between pots, spending from long-term pots with optional category, refunds (negative spending), Pots screen with balances, opening-balance seeding at a chosen `ledger_start_date` (SQL from the sheet's last closed P&L row is fine — no import screen needed). Build one list of expenses here, instead of one per screen.
+
+### [ ] Stage 5 — Tricount: reimbursements and income
+
+Import `BALANCE` and `INCOME` entries as in [Tricount under the new model](#tricount-under-the-new-model). Must ship before the cutover: in a real Tricount checked on 24 December 2026, reimbursements were about two thirds of what the household owed for.
+
+### [ ] Stage 6 — Sheet export → **cutover**
+
+Ledger view in the sheet's exact columns (`Date, Month, Amount, Pot From, Pot To, Flow, Type, Label`): monthly-pot spending aggregated to one line per pot per month (or one line per month — match the sheet), everything else line by line. P&L view: month-end Income, Spending (respecting `is_in_totals`), per-pot balances. Copy-paste friendly (TSV). After this stage the owner stops keeping the ledger tab by hand.
+
+### [ ] Stage 7 — Recurring
+
+`recurring_transactions`, management UI, "generate month" (bulk or one by one), month-start template for allocations + allowance funding.
+
+### Later
+
+Accounts (+ default account per user per pot), in-app reconciliation (balance snapshots, net-worth delta), `refund_of` link.
+
+## Open questions
+
+- Stage 0: what happens to expenses already synced into the Tricount category: move to Uncategorised (forces re-categorising history) or leave as is?
+- Stage 3: what does the sync do when a Tricount entry dated in a closed month is edited or deleted?
+- Stage 5: which pot and category do reimbursements use, and do they count in income and spending totals? Which pot does Tricount income land in?
+- Stage 6: aggregate monthly spending per pot or as a single line, to match the sheet exactly?
+- Does Monthly reset into Unallocated in one step per month, or does each monthly pot reset straight into Unallocated (one figure "monthly over/under" vs simpler)? Current plan: via Monthly.

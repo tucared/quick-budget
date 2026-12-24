@@ -2,6 +2,8 @@
 
 A budgeting app for a household of partners tracking day-to-day discretionary spending, in a base currency and one secondary currency. Fixed costs (rent, subscriptions) are out of scope.
 
+This file describes the app as it is today. A full household ledger is planned, and each stage updates the terms it changes: see [docs/plans/ledger.md](docs/plans/ledger.md).
+
 ## Language
 
 ### People

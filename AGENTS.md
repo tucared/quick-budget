@@ -2,6 +2,7 @@
 
 - Read the comments in `supabase/schemas/` when planning for data changes: they carry the invariants and gotchas the schema alone doesn't show
 - Use the vocabulary of `GLOSSARY.md`: read it before you name a domain concept in code, UI text, an issue or a PR
+- Before you work on the full ledger (pots, transactions, month close) or one of its stages, read `docs/plans/ledger.md`, and tick the stage's checkbox in the PR that ships it
 - For the stack, local setup with Docker, or the visual design rules, read `README.md`
 - **Before you run the app, use a browser or touch a database**, read `docs/agents/environments.md`: the tools differ between the Raspberry Pi, Claude Code web and a computer
 - Never merge a PR or push to `main`: the owner reviews and merges, and a merge deploys to production
