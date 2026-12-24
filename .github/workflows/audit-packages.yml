@@ -6,10 +6,8 @@ name: Audit Packages
 
 on:
   pull_request:
-    paths:
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/audit-packages.yml"
+  schedule:
+    - cron: "0 6 * * 1" # Mondays, 06:00 UTC
   push:
     branches: [main]
     paths:
