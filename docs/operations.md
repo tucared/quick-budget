@@ -6,9 +6,9 @@ Running Quick Budget once it is [deployed](./deployment.md).
 
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
-| Check: App | `check-app.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
-| Check: Packages | `check-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
-| Check: Raspberry Pi | `check-rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
+| Check: App | `check-app.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/`. Also fails if `supabase/schemas/` changed without a new migration |
+| Check: Dependencies | `check-dependencies.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
+| Check: Raspberry Pi | `check-rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Tests and lints the Raspberry Pi's scripts; builds and starts its containers, then runs `roam check` |
 | PR: Generate Migration | `pr-generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
 | Dev: Reset | `dev-reset.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
 | Prod: Migrate | `prod-migrate.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
@@ -95,7 +95,7 @@ pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges --clean --if-exists \
 
 ## Update dependencies
 
-There is no update bot and no fixed rhythm. Update when **Check: Packages** is red, or when you want to: ask an agent to follow this section.
+There is no update bot and no fixed rhythm. Update when **Check: Dependencies** is red, or when you want to: ask an agent to follow this section.
 
 **The audit is red:** update only what it reports, in a PR of its own.
 
