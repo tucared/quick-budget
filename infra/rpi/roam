@@ -243,7 +243,7 @@ status() {
   say ""
   free -h | sed -n 1,2p
   df -h / | tail -n 1 | awk '{print "SD card: " $4 " free of " $2}'
-  tailscale serve status 2>/dev/null | grep -q ":$port" || say "Tailscale does not publish Roam. Run: sudo tailscale serve --bg --https=$port 8787"
+  grep -q ":$port" <<<"$(tailscale serve status 2>/dev/null)" || say "Tailscale does not publish Roam. Run: sudo tailscale serve --bg --https=$port 8787"
 }
 
 # `roam check NAME...` runs only the tests whose name starts with one of these. Empty: all of them.

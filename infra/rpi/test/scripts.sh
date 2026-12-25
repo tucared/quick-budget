@@ -103,7 +103,7 @@ ok "roam setup"
 
 # A clone that is behind, as on the rpi.
 mkdir -p "$t/origin/infra"
-cp -r "$here" "$t/origin/infra/rpi"
+cp -R "$here" "$t/origin/infra/rpi"
 commit() { git -C "$t/origin" add -A && git -C "$t/origin" -c user.name=t -c user.email=t@t commit -qm "$1"; }
 git init -q -b main "$t/origin"
 commit first
