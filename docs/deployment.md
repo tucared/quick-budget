@@ -53,6 +53,20 @@ The hook adds `household_id` to the token. The app and the row-level security po
 
 Turn signups off for the whole project, but leave the **Email** provider's own signup setting on. Since GoTrue 2.189, turning that one off disables sign-in by email too. `supabase/config.toml` does the same for local.
 
+### Passkeys
+
+Authentication → Passkeys → enable them with:
+
+| Field | Prod | Dev |
+|---|---|---|
+| Relying Party Display Name | `Quick Budget` | `Quick Budget Dev` |
+| Relying Party ID | `quick-budget-xi.vercel.app` | `localhost` |
+| Relying Party Origins | `https://quick-budget-xi.vercel.app` | `http://localhost:3000` |
+
+- **Keep the Relying Party ID as it is.** Passkeys are bound to it: after a change, for example to another domain, everyone has to register again.
+- **Vercel previews have no passkeys**, only passwords. Each preview has its own host, and a project has one Relying Party ID.
+- Dev passkeys are gone after each reset, which recreates the users.
+
 ## 3. Configure Vercel
 
 Connect the project to the GitHub repo. A push to `main` then deploys to production, and a PR gets a preview.

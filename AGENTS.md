@@ -24,7 +24,7 @@
 - Run the browser as `npx agent-browser`, everywhere, also where a skill says to avoid `npx`: it is a devDependency, not on the PATH
 - Set the viewport after `open`: `npx agent-browser set viewport 402 714` (Safari on iOS) or `427 804` (Firefox on Android)
 - Test on `http://localhost:3000`, not the Vercel preview URL: previews lag behind the branch and have Cloudflare in the path
-- Sign in with `user1@example.com` / `password1` (from `supabase/seeds/01_create_users.sql`), locally and on Dev
+- Sign in through "Use password instead", with `user1@example.com` / `password1` (from `supabase/seeds/01_create_users.sql`), locally and on Dev
 - **Close a dialog** with its Cancel/X button or Escape. Its overlay blocks clicks on everything behind it, the backdrop included
 - **Remove your test data** right after you verify, preferably with SQL (`execute_sql`): expenses you create change budget summaries and category totals. If a UI action fails or times out, switch to SQL instead of repeating it
 

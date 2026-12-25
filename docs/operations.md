@@ -32,6 +32,17 @@ There is no signup in the app, so you create the user in Supabase. This needs th
 1. In the project's SQL Editor, insert the `auth.users` row and its matching `auth.identities` row, as in `supabase/seeds/01_create_users.sql`.
 2. A trigger creates a household and a `public.users` row. To put users in one household, or in one that isn't in EUR, point them to it and delete the leftover households, as the seed does. Its comments show how to make a GBP household.
 3. [Set a password](#set-a-password), and give it to the user.
+4. Help them [add a passkey](#add-a-passkey).
+
+## Add a passkey
+
+Passkeys are the main way to sign in, and the password is the fallback. A passkey can only be added by a signed-in member, in the app:
+
+1. On the member's device, in a normal window, sign in with the password.
+2. Open `/passkeys`. Nothing in the app links to it.
+3. **Add a passkey**, and save it in the password manager they use everywhere. It then works on every device that syncs with it, usually in private windows too. A password manager that is a browser extension must be allowed to run in those.
+
+For a lost device, remove its passkey on the same page. If it was synced, that removes it for all devices. Devices that are signed in stay signed in.
 
 ## Set a password
 
