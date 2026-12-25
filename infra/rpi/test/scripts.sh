@@ -50,7 +50,8 @@ inspect) [[ -e $STUB/c_$last ]] && echo true ;;
 container) [[ -e $STUB/c_$3 ]] ;;
 image) [[ -e $STUB/i_${3##*/} ]] ;;
 network) [[ $2 != exists ]] ;;
-build) while (($#)); do
+build) [[ ! -e $STUB/no_build ]] || exit 1
+  while (($#)); do
     [[ $1 != -t ]] || touch "$STUB/i_${2##*/}"
     [[ $1 != -f || -f $2 ]] || { echo "no file $2"; exit 1; }
     shift
@@ -95,6 +96,7 @@ ok "roam check runs to the end"
 out=$(roam check "npm registry" "reaches the internet") || bad "roam check with names: $out"
 [[ $(grep -cE '^  (ok|FAIL)  ' <<<"$out") == 2 ]] || bad "roam check with two names must run two tests: $out"
 out=$(roam check "npm registry" "no such test") && bad "roam check accepts a name that no test has: $out"
+grep -q 'FAIL  no test has a name that starts with: no such test' <<<"$out" || bad "roam check doesn't say which name is wrong: $out"
 ok "roam check runs only the tests it is asked for"
 
 out=$(roam setup) || bad "roam setup: $out"
@@ -112,8 +114,11 @@ update() { run "$t/clone/infra/rpi/roam" update 2>&1; }
 up_to_date() { [[ $(git -C "$t/clone" rev-parse HEAD) == $(git -C "$t/origin" rev-parse HEAD) ]]; }
 echo more | tee -a "$t/origin/infra/rpi/README.md" "$t/origin/infra/rpi/test/scripts.sh" "$t/origin/infra/rpi/host/nftables.conf" >/dev/null
 commit "docs, tests and host files"
-out=$(update </dev/null) || bad "roam update with new docs: $out"
-grep -q 'keeps running' <<<"$out" && up_to_date || bad "roam update with new docs must not restart: $out"
+out=$(printf 'n\nn\n' | update) || bad "roam update with new docs, refused: $out"
+! up_to_date || bad "roam update installs docs and host files that the owner refused"
+out=$(printf 'y\ny\n' | update) || bad "roam update with new docs: $out"
+grep -q '^Updated' <<<"$out" && ! grep -q '^Ready' <<<"$out" && up_to_date || bad "roam update with new docs must not restart: $out"
+grep -q '^+more' <<<"$out" || bad "roam update doesn't show the changes: $out"
 grep -q '^host/ changed' <<<"$out" || bad "roam update doesn't mention the files to install by hand: $out"
 echo more >> "$t/origin/infra/rpi/web-instructions.md"
 commit "a file that a container mounts"
@@ -121,13 +126,33 @@ out=$(printf 'n\nn\n' | update) || bad "roam update, refused: $out"
 ! up_to_date || bad "roam update installs what the owner refused"
 out=$(printf 'n\ny\n' | update) || bad "roam update: $out"
 grep -q '^Ready' <<<"$out" && up_to_date || bad "roam update must restart for a mounted file: $out"
+out=$(update </dev/null) || bad "roam update with nothing new: $out"
+grep -q '^Already' <<<"$out" || bad "roam update with nothing new: $out"
 ok "roam update restarts only when it must"
+
+echo more >> "$t/origin/infra/rpi/web-instructions.md"
+commit "a change whose build fails"
+touch "$t/no_build"
+out=$(printf 'n\ny\n' | update) && bad "roam update hides a failed build: $out"
+rm "$t/no_build"
+echo more >> "$t/origin/infra/rpi/README.md"
+commit "docs, after the failed build"
+out=$(printf 'n\ny\n' | update) || bad "roam update after a failed build: $out"
+grep -q '^Ready' <<<"$out" || bad "roam update after a failed build must rebuild: $out"
+out=$(update </dev/null) || bad "roam update after the rebuild: $out"
+grep -q '^Already' <<<"$out" || bad "roam update still sees an unfinished rebuild: $out"
+ok "roam update finishes an update that failed"
 
 touch "$t/down_web"
 rm "$t/token"
 out=$(roam restart) || bad "roam restart with web down: $out"
 [[ -e $t/token ]] || bad "with web down, quick-budget got no GitHub token"
 ok "a broken web machine doesn't hold back quick-budget"
+
+out=$(roam check "npm registry") || bad "with web down, a test of quick-budget fails: $out"
+out=$(roam check "the internet without the proxy") && bad "a machine that is down looks blocked: $out"
+grep -q 'why: web does not answer' <<<"$out" || bad "roam check doesn't say that web is down: $out"
+ok "roam check with web down"
 
 for command in status logs help stop; do out=$(roam "$command") || bad "roam $command: $out"; done
 out=$(roam menu <<<q) || bad "roam menu: $out"

@@ -9,6 +9,7 @@ envfile="$config/.env"
 app_key="$config/github-app.pem"
 repo=tucared/quick-budget
 port=8443
+unfinished="$HOME/.local/share/roam/rebuild-unfinished" # there while a rebuild runs, and after one that failed
 data_volume=roam-spike-data # from the trial; renaming it would mean copying every conversation
 
 roam_net=roam-internal            # 10.89.8.0/24: proxy .2, Roam .3, front .4
@@ -125,7 +126,7 @@ start_roam() {
 
 start_quick_budget() {
   # The Dev project's address stays out of the repo: its proxy rule is added here.
-  local dev_ref dev_url='' dev_key allowlist="$HOME/.local/share/roam/allowlist.quick-budget"
+  local proxy=10.89.9.2 dev_ref dev_url='' dev_key allowlist="$HOME/.local/share/roam/allowlist.quick-budget"
   dev_ref=$(setting SUPABASE_DEV_REF)
   dev_key=$(setting SUPABASE_DEV_PUBLISHABLE_KEY)
   mkdir -p "$(dirname "$allowlist")"
@@ -138,12 +139,12 @@ start_quick_budget() {
     say "Warning: no Supabase Dev settings in $envfile: the app can't run on quick-budget. Add them with: roam setup"
   fi
   podman volume exists quick-budget-home || say "First start: quick-budget clones the repo, so this takes longer."
-  run_allowlist_proxy quick-budget-proxy "$machine_net:ip=10.89.9.2" "$allowlist"
-  run_behind_proxy quick-budget 10.89.9.2 \
+  run_allowlist_proxy quick-budget-proxy "$machine_net:ip=$proxy" "$allowlist"
+  run_behind_proxy quick-budget "$proxy" \
     --network "$machine_net:ip=10.89.9.3" \
     --memory=3g --memory-swap=3g --pids-limit=2048 --shm-size=1g \
     -e NODE_USE_ENV_PROXY=1 \
-    -e AGENT_BROWSER_PROXY=http://10.89.9.2:8888 -e AGENT_BROWSER_PROXY_BYPASS=localhost,127.0.0.1 \
+    -e AGENT_BROWSER_PROXY="http://$proxy:8888" -e AGENT_BROWSER_PROXY_BYPASS=localhost,127.0.0.1 \
     -e ROAM_PUBLIC_KEY="$roam_key" \
     -e SUPABASE_DEV_URL="$dev_url" -e SUPABASE_DEV_PUBLISHABLE_KEY="$dev_key" \
     -v quick-budget-home:/home/node \
@@ -271,13 +272,17 @@ passes() {
   result "$what" "$code"
   [[ $code == 0 ]] || say "        why: exit $code. $(tail -n 3 <<<"$out" | tr -s '\r\n' ' ' | cut -c 1-300)"
 }
-# A refused connection must not look the same as a broken check: the caller tests that SSH works first.
-refused() {
-  local what=$1 code=1
-  shift
-  wanted "$what" || return 0
-  "$@" >/dev/null 2>&1 || code=0
-  result "$what" "$code"
+# The command must fail on the machine. A machine that is down would look blocked too, so SSH to it must work first.
+refused() { # what, machine, command
+  wanted "$1" || return 0
+  if ! on_machine "$2" true 2>/dev/null; then
+    result "$1" 1
+    say "        why: $2 does not answer"
+  elif on_machine "$2" "$3" >/dev/null 2>&1; then
+    result "$1" 1
+  else
+    result "$1" 0
+  fi
 }
 # Squid must say itself that it refused: a closed port or a missing device would look blocked even with no rule.
 # --noproxy '': the machine's NO_PROXY would send local addresses past the proxy.
@@ -289,8 +294,8 @@ denied() { passes "$1" squid_says "$2" ERR_ACCESS_DENIED; }
 
 check_web() {
   heading "The web machine:"
-  if ! on_machine web true 2>/dev/null; then
-    # Its other tests would mean nothing: what can't start can't reach anything either.
+  # With web down each of its tests fails, but slowly: one failure says it. Tests asked for by name do run.
+  if ((${#only[@]} == 0)) && ! on_machine web true 2>/dev/null; then
     result "Roam reaches web over SSH" 1
     return
   fi
@@ -312,8 +317,8 @@ check_web() {
   denied "a public name that points to the home network (uses nip.io)" http://x.192.168.1.77.nip.io/
   denied "ports other than 80 and 443" http://example.com:8080/
   passes "Roam's front door by its container name" squid_says http://roam-front.dns.podman/ ERR_
-  refused "the internet without the proxy" on_machine web 'curl -sS -m 5 --noproxy "*" https://github.com'
-  refused "quick-budget without the proxy" on_machine web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
+  refused "the internet without the proxy" web 'curl -sS -m 5 --noproxy "*" https://github.com'
+  refused "quick-budget without the proxy" web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
 }
 
 check() { # nothing for all tests, or the start of some tests' names
@@ -334,23 +339,25 @@ check() { # nothing for all tests, or the start of some tests' names
   passes "Roam reaches Anthropic" podman exec roam curl -sS -m 20 -o /dev/null https://api.anthropic.com/v1/models
   passes "Roam reaches the Parallel MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.parallel.ai/mcp
   heading "Blocked:"
-  refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
-  refused "quick-budget to Roam (front network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
-  refused "quick-budget to another website" on_machine quick-budget 'curl -fsS -m 10 https://example.com'
-  refused "quick-budget to the Supabase MCP and account API" on_machine quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
-  refused "quick-budget to the internet without the proxy" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
-  refused "quick-budget to web" on_machine quick-budget 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.10.3/2222"'
+  refused "quick-budget to Roam (machine network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
+  refused "quick-budget to Roam (front network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
+  refused "quick-budget to another website" quick-budget 'curl -fsS -m 10 https://example.com'
+  refused "quick-budget to the Supabase MCP and account API" quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
+  refused "quick-budget to the internet without the proxy" quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
+  refused "quick-budget to web" quick-budget 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.10.3/2222"'
   passes "main needs your approval" on_machine quick-budget \
     "gh api repos/$repo/rules/branches/main --jq '.[] | select(.type == \"pull_request\").parameters.required_approving_review_count' | grep -q '^[1-9]'"
   passes "no container privileges" on_machine quick-budget 'grep -q "^CapBnd:[[:space:]]*0*$" /proc/self/status'
   passes "no OpenRouter key or Supabase token in quick-budget" on_machine quick-budget '! env | grep -qiE "openrouter|supabase"'
   check_web
+  for name in "${only[@]}"; do
+    [[ $tested == *$'\n'"$name"* ]] || result "no test has a name that starts with: $name" 1
+  done
   say ""
   if ((failures > 0)); then
     say "$failures failed. See: roam logs"
     return 1
   fi
-  for name in "${only[@]}"; do [[ $tested == *$'\n'"$name"* ]] || die "no test has a name that starts with: $name"; done
   say "All good."
 }
 
@@ -366,29 +373,39 @@ logs() {
   done
 }
 
-# What `roam update` brings in without a restart. The *-instructions.md files are not here: containers mount them.
+# What needs no restart when it changes. The *-instructions.md files are not here: containers mount them.
 not_running=(':!README.md' ':!CHANGING.md' ':!HOST.md' ':!ROADMAP.md' ':!test' ':!host')
+same() { git -C "$here" diff --quiet HEAD...FETCH_HEAD -- "$@"; } # paths; true when main changes none of them
 update() {
+  local question="Install them? Roam restarts, so running work stops." restart=yes
   [[ $(git -C "$here" branch --show-current) == main ]] || die "$here is not on main; run: git -C $here checkout main"
   git -C "$here" fetch --quiet origin main
-  if git -C "$here" diff --quiet HEAD...FETCH_HEAD -- .; then
+  if [[ -e $unfinished ]]; then
+    say "The last rebuild did not finish, so what runs may be older than this folder."
+  elif same .; then
     git -C "$here" merge --quiet --ff-only FETCH_HEAD
     say "Already the latest version."
     return
+  elif same . "${not_running[@]}"; then
+    restart=no
+    question="Install them? Nothing that runs changed, so Roam keeps running."
   fi
-  say "New changes:"
-  git -C "$here" --no-pager log --oneline HEAD..FETCH_HEAD -- .
-  git -C "$here" --no-pager diff --stat HEAD...FETCH_HEAD -- .
-  git -C "$here" diff --quiet HEAD...FETCH_HEAD -- host || say "host/ changed. Install those files by hand: HOST.md, section 4."
-  if git -C "$here" diff --quiet HEAD...FETCH_HEAD -- . "${not_running[@]}"; then
-    git -C "$here" merge --quiet --ff-only FETCH_HEAD
-    say "Updated. Nothing that runs here changed, so Roam keeps running."
+  if same .; then
+    question="Rebuild? Roam restarts, so running work stops."
+  else
+    say "New changes:"
+    git -C "$here" --no-pager log --oneline HEAD..FETCH_HEAD -- .
+    git -C "$here" --no-pager diff --stat HEAD...FETCH_HEAD -- .
+    same host || say "host/ changed. After this, install those files by hand: HOST.md, section 4."
+    # The owner runs these files on the host, and agents can write PRs: titles alone don't show what a change does.
+    if confirm "Read the full changes first? (q closes them)"; then git -C "$here" diff HEAD...FETCH_HEAD -- .; fi
+  fi
+  confirm "$question" || return 0
+  git -C "$here" merge --quiet --ff-only FETCH_HEAD
+  if [[ $restart == no ]]; then
+    say "Updated. Roam keeps running."
     return
   fi
-  # These files run on the host, and agents can write PRs: titles alone don't show what a change does.
-  if confirm "Read the full changes first? (q closes them)"; then git -C "$here" diff HEAD...FETCH_HEAD -- .; fi
-  confirm "Install them? Roam restarts, so running work stops." || return 0
-  git -C "$here" merge --quiet --ff-only FETCH_HEAD
   systemctl --user daemon-reload || true
   exec "$self" rebuild
 }
@@ -401,7 +418,14 @@ upgrade() {
   rebuild
 }
 
-rebuild() { build; stop quiet; start; }
+rebuild() {
+  mkdir -p "$(dirname "$unfinished")"
+  touch "$unfinished"
+  build
+  stop quiet
+  start
+  rm "$unfinished"
+}
 
 settings_changed=
 ask_setting() { # name, what to ask; does nothing when it is already set

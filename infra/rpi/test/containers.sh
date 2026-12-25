@@ -54,6 +54,13 @@ no_warning() { # what is tested, what `roam` printed
   ! grep -q '^Warning' <<<"$2" || bad "$1: $(grep '^Warning' <<<"$2" | tr '\n' ' ')"
 }
 
+restart() { # what is tested
+  local out
+  out=$("$roam" restart 2>&1) || bad "$1: $out"
+  echo "$out"
+  no_warning "$1" "$out"
+}
+
 stage "Install"
 ln -s "$(cd "$rpi/../.." && pwd)" "$HOME/sandbox-src"
 mkdir -p "$config" "$HOME/stand-in"
@@ -139,9 +146,7 @@ before=$(keys)
 podman volume exists roam-spike-data || bad "Roam's data volume has another name"
 podman exec roam touch /data/kept
 podman exec quick-budget touch /home/node/quick-budget/kept
-out=$("$roam" restart 2>&1) || bad "roam restart: $out"
-echo "$out"
-no_warning "a restart" "$out"
+restart "a restart"
 podman exec roam test -e /data/kept || bad "a restart loses Roam's conversations"
 podman exec quick-budget test -e /home/node/quick-budget/kept || bad "a restart loses agents' work"
 [[ $(keys) == "$before" ]] || bad "a machine changed its SSH host key: Roam would refuse it"
@@ -154,7 +159,7 @@ USER root
 RUN sed -i '/^http_access deny private/d' /etc/squid/web.conf
 USER proxy
 X
-"$roam" restart
+restart "a restart without protections"
 podman network connect roam-egress quick-budget
 podman network connect web-egress web
 # Only these tests: with the protections gone, each of the others would wait for its time limit. The first `ok` is there

@@ -33,7 +33,7 @@ Never put a server's token in an `mcp.json` on the machine.
 
 ## Add a setting or a key
 
-`ask_setting NAME "question"` in `setup` saves it in `~/.config/roam/.env`; `setting NAME` reads it. After the merge the owner runs `roam setup`, which asks for it. It never asks again for a value it has: to change one, edit that file and run `roam restart`. To pass a value on to agents, three places: `podman run` in `start`, the `for name in` list in `start-quick-budget.sh` (SSH sessions don't inherit the container's environment), and the keys table in README.md.
+`ask_setting NAME "question"` in `setup` saves it in `~/.config/roam/.env`; `setting NAME` reads it. After the merge the owner runs `roam setup`, which asks for it. It never asks again for a value it has: to change one, edit that file and run `roam restart`. To pass a value on to agents, three places: the `-e` options of `quick-budget` in `start_quick_budget`, the `for name in` list in `start-quick-budget.sh` (SSH sessions don't inherit the container's environment), and the keys table in README.md.
 
 ## Add a `roam` command
 
@@ -76,7 +76,7 @@ Memory: Roam may use 2 GB, `quick-budget` 3 GB and `web` 1 GB of the rpi's 8. A 
 
 Then the owner, on the Roam page:
 
-1. HOST.md §7, steps 1 to 3, for the new machine and its project. **Disable here** covers "This device" and every other machine.
+1. HOST.md §7, steps 1, 2 and 4, for the new machine and its project. **Disable here** covers "This device" and every other machine.
 2. In every other project: Disable here for the new machine. SSH hosts added at Global show up everywhere.
 
 ## A machine with open internet
