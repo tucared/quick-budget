@@ -2,7 +2,8 @@
 
 - Read the comments in `supabase/schemas/` when planning for data changes: they carry the invariants and gotchas the schema alone doesn't show
 - Use the vocabulary of `GLOSSARY.md`: read it before you name a domain concept in code, UI text, an issue or a PR
-- For the stack, local setup with Docker, or the visual design rules, read `README.md`
+- Before you change the UI, read `docs/design.md`
+- For local setup with Docker, read `docs/development.md`; for CI, backups, adding users or a Postgres upgrade, `docs/operations.md`; for the Vercel, Supabase or GitHub settings, `docs/deployment.md`
 - **Before you run the app, use a browser or touch a database**, read `docs/agents/environments.md`: the tools differ between the Raspberry Pi, Claude Code web and a computer
 - Never merge a PR or push to `main`: the owner reviews and merges, and a merge deploys to production
 - For anything about the Raspberry Pi, Pi Roam or the `roam` command, use the `rpi-sandbox` skill

@@ -1,133 +1,33 @@
 # Quick Budget
 
-Fast expense tracking and flexible budgeting for partners. Used daily by a two-person household splitting expenses across EUR and BRL.
+Fast expense tracking and flexible budgeting for couples. Two of us use it every day, in EUR and BRL.
 
-Scope: running discretionary spending only. Rent, subscriptions, and other fixed costs are netted out upstream — the monthly target represents what's left to spend day-to-day, so even spending across the month is a realistic baseline.
+<p>
+  <img src="./docs/images/expenses.png" alt="Expenses page: a form to log an expense, above the recent ones" width="300">
+  <img src="./docs/images/budget.png" alt="Budget page: what is left this month, above a chart of spending against plan" width="300">
+</p>
 
-- Log expenses in seconds, including in foreign currency with automatic conversion
-- Per-household base currency (e.g. EUR or GBP) with a configurable secondary currency for foreign entries — set at household creation
-- Shared budget dashboard with real-time sync between partners
-- Mid-month rebalancing — move money between categories when priorities shift
-- Personal allowances tracked separately from shared spending
-- Connect a Tricount and sync what your household pays in it (read-only)
-- Month-end spent (shared categories and each allowance) to feed the household's financial journal
+It covers day-to-day spending only. Rent, subscriptions and other fixed costs stay out.
 
-## Background
+- Log an expense in seconds, with automatic currency conversion
+- Share one budget, synced live between partners
+- Move money between categories mid-month
+- Keep personal allowances separate from shared spending
+- Import what you paid from Tricount
 
-This is the third iteration of a personal finance tool:
+## Why
 
-1. **[personal-expense-tracker](https://github.com/tucared/personal-expense-tracker)** — Notion + Google Sheets + GCP data pipeline. Overengineered: logging and viewing were split across tools, so keeping up with expenses never became a habit.
-2. **[expense-tracker](https://github.com/tucared/expense-tracker)** — Observable Framework dashboard. More of a proof of concept — clunky to deploy and mixing JS with Markdown felt like a step down.
-3. **Quick Budget** — Decided to try fully vibecoding a complete app with [Claude Code](https://claude.ai/claude-code). Every line of React, SQL, and infra config was AI-generated. We switched to it from day one — both of us — without keeping the old system around. Light touches and iterations done via Claude Code web.
+My first two attempts, [a Notion and Google Sheets pipeline](https://github.com/tucared/personal-expense-tracker) and [a dashboard](https://github.com/tucared/expense-tracker), were too clunky to become a habit. This one is written entirely by AI coding agents, and we've used it since day one.
 
-## Stack
+## Run it locally
 
-- **Frontend**: Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui
-- **Backend**: Supabase (PostgreSQL + Auth + Real-time)
-- **Deployment**: Vercel + Supabase Cloud
+Built with Next.js, Supabase and Tailwind CSS. You need Node.js 26, Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development).
 
-## Local Development
+1. Run `npm ci && npm run setup:signing-keys`
+2. Uncomment `signing_keys_path` in `supabase/config.toml` (login fails without it)
+3. Run `supabase start && npm run dev`
+4. Open http://localhost:3000 and sign in with `user1@example.com` / `password1`
 
-### Prerequisites
+More: [development](./docs/development.md) · [design](./docs/design.md) · [deployment](./docs/deployment.md) · [operations](./docs/operations.md) · [glossary](./GLOSSARY.md)
 
-- Node.js 26
-- Docker Desktop ([download](https://docs.docker.com/desktop/))
-- Supabase CLI: `brew install supabase/tap/supabase`
-
-### Quick Start
-
-```bash
-npm ci                          # Strict install from package-lock.json
-npm run setup:signing-keys      # One-time: generate local JWT signing key (ES256)
-# Then uncomment `signing_keys_path = "./signing_keys.json"` in supabase/config.toml
-supabase start                  # First run takes ~3 min to download images
-npm run dev
-```
-
-Visit http://localhost:3000 — login with `user1@example.com` / `password1`
-
-> **Why the signing-keys step?** The app verifies JWT signatures locally via
-> JWKS (`src/lib/server/jwt-verify.ts`). Local Supabase defaults to HS256, which
-> the JWKS verifier (`jose`) can't validate — the proxy (`src/proxy.ts`) would reject every
-> session. `npm run setup:signing-keys` writes a gitignored `signing_keys.json`
-> at the repo root that switches local Supabase to ES256 (Dev/Prod use
-> dashboard-managed asymmetric keys). Skip the uncomment step and `supabase
-> start` keeps signing with HS256, so login appears to work then redirects
-> straight back to `/login`.
-
-### Password recovery / onboarding
-
-Login is email + password (`signInWithPassword`). There is also a self-service
-password-recovery flow used both for forgotten passwords and for onboarding new
-users provisioned **without** a password (see the GBP-household example in
-`supabase/seeds/01_create_users.sql`):
-
-- "Forgot password?" on `/login` calls `resetPasswordForEmail` with a
-  `redirectTo` of `/auth/callback`.
-- `/auth/callback` (route handler) exchanges the link's `code` / `token_hash`
-  for a session, then forwards to `/auth/update-password`.
-- `/auth/update-password` calls `updateUser({ password })` and lands on
-  `/expenses`.
-
-**Project config required for the email to send and the link to work** (per
-environment — local `supabase/config.toml`, and the Dev/Prod dashboards under
-Authentication → URL Configuration):
-
-- The app origin + `/auth/callback` must be in the **redirect URL allowlist**
-  (locally, `[auth].additional_redirect_urls` plus the app's `site_url`).
-- Email delivery uses the project's SMTP. Supabase's built-in email is
-  rate-limited; configure custom SMTP for real users. Locally, recovery mail
-  lands in Mailpit (http://localhost:54324).
-
-### Useful URLs
-
-| URL | What |
-|-----|------|
-| http://localhost:3000 | App |
-| http://localhost:54323 | Supabase Studio (DB UI) |
-| http://localhost:54324 | Mailpit (email testing) |
-
-### Key Commands
-
-```bash
-supabase start              # Start all services
-supabase stop               # Stop all services
-supabase db reset           # Reset DB + reapply migrations + seeds
-npm run dev                 # Start Next.js dev server
-npm run build               # Production build
-npm run lint                # Run Oxlint
-npm run typecheck           # TypeScript type check (no emit)
-npm test                    # Run Vitest unit tests once
-npm run test:watch          # Run Vitest in watch mode
-npm run test:db             # Test the migrations and seeds (no Docker needed)
-npm run types:generate      # Regenerate TypeScript types from the local Supabase (CI does it on PRs)
-```
-
-## Database
-
-Schema is defined declaratively in `supabase/schemas/`. The migration files in `supabase/migrations/` are CI-generated by the **Generate Migration** workflow on every PR that touches the schemas. Only a few cases are written by hand (function grants, views, the `private` schema, data changes).
-
-Seeds in `supabase/seeds/` provide ~3 months of fake data (two users, shared household, budget allocations, expenses, exchange rates).
-
-To change the schema, follow [`supabase-schema-flow`](./.agents/skills/supabase-schema-flow/SKILL.md). For what runs on merge, see [DEPLOYMENT.md](./DEPLOYMENT.md#cicd-pipeline).
-
-## Design
-
-Functionalist visual direction inspired by Dieter Rams and Braun industrial design — information-dense, zero decoration, quiet typography.
-
-- **Palette**: Warm grays (off-white backgrounds, warm borders). Single accent color: Braun orange for focus states, warnings, and active elements.
-- **Status colors**: Muted and functional — teal for on-track, orange for warning, brick red for over-budget. No decorative color.
-- **Surfaces**: Completely flat. No shadows on cards or buttons. Expense rows use hairline dividers instead of bordered cards.
-- **Typography**: DM Sans. Normal-case labels everywhere — no tracked uppercase. Section headings are small and quiet (`text-xs font-medium`). Hierarchy comes from size and weight, not decoration.
-- **Density**: Tight spacing throughout. The expense form uses `space-y-3` with no outer card border. Category budget cards show colored percentage text without bullet indicators.
-
-## Documentation
-
-- **[DEPLOYMENT.md](./DEPLOYMENT.md)** — Production deployment guide
-- **[GLOSSARY.md](./GLOSSARY.md)** — Domain vocabulary
-- **[docs/agents/](./docs/agents/)** — Agent skill config (where agents work and what they can use, issue tracker, triage labels, domain docs)
-- **[infra/rpi/README.md](./infra/rpi/README.md)** — Pi Roam (coding agent, used from the phone) on a Raspberry Pi: how it works, how to fix it, how to extend it
-
-## License
-
-MIT
+MIT license
