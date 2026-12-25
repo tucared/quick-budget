@@ -159,8 +159,8 @@ A script can't do these. The names are Roam's own, so a `roam upgrade` can chang
    | Quick Budget | `quick-budget` | `/home/node/quick-budget` | This device, `web` |
    | Research | `web` | `/home/node` | This device, `quick-budget` |
 
-3. **Test that This device is blocked.** In a session of each project, ask the agent to work on This device: it must be refused. `roam check` can't test this, and the keys are there.
-4. **Model key**, only after step 3. In Global's Settings, open the OpenRouter provider and enter its key. For Anthropic, use an API key from its Console; the plan sign-in uses extra usage.
+3. **Model key**, only after every Disable here of step 2. In Global's Settings, open the OpenRouter provider and enter its key. For Anthropic, use an API key from its Console; the plan sign-in uses extra usage.
+4. **Test that This device is blocked.** In a session of each project, ask the agent to work on This device: it must be refused. `roam check` can't test this, and the keys are there.
 5. **MCP servers.** In the project's Settings, not Global's: + New → MCP server.
 
    | Project | Name | Web address | Sign in | Its Tools must list |
@@ -190,3 +190,5 @@ pihole -up
 roam update
 roam upgrade    # optional: the newest Pi Roam, no way back
 ```
+
+After a `roam upgrade`, repeat step 4 of section 7: the new Roam must still block This device.
