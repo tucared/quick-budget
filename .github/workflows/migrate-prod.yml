@@ -1,4 +1,4 @@
-name: Migrate Prod
+name: "Prod: Migrate"
 
 on:
   push:

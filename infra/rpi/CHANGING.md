@@ -5,7 +5,7 @@ Every change: edit this folder in a PR → the owner merges → `roam update` on
 ## Test a change
 
 - `infra/rpi/test/quick.sh`, before you push: seconds, no podman. It shows only that the scripts run to the end.
-- The **Raspberry Pi** workflow, on every PR that touches this folder: it builds and starts the real containers on GitHub, then runs `roam check`. A PR is ready when this is green. If you can't see the result, say so in the PR.
+- The **Check: Raspberry Pi** workflow, on every PR that touches this folder: it builds and starts the real containers on GitHub, then runs `roam check`. A PR is ready when this is green. If you can't see the result, say so in the PR.
 - A new machine, network or protection needs its test in `test/containers.sh` or `roam check`, and you should see that test fail once without it.
 - Not covered: Tailscale, the real GitHub App and Supabase Dev, `roam update` over existing data, and the rpi's older podman (4.3). `roam check` on the rpi, after the merge, is the last word.
 

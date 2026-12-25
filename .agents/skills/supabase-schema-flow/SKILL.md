@@ -7,7 +7,7 @@ description: "Change the database: schema, RLS, views, functions, grants or migr
 
 ## Default: edit `supabase/schemas/`
 
-The `Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
+The `Dev: Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
 
 Steps:
 
@@ -17,7 +17,7 @@ Steps:
 4. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
 5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
 
-On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
+On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `Dev: Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
@@ -33,7 +33,7 @@ Claude Code asks before every edit under `supabase/migrations/**` (`.claude/sett
 
 They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments explain why.
 
-Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `Generate Migration`.
+Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `Dev: Generate Migration`.
 
 ## When you need a hand-authored migration
 
@@ -84,11 +84,11 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 Green leaves two things for you to check by reading the migration:
 
 - **Prod's rows**: the seeds are fake, so a new `NOT NULL` or `CHECK` can still fail on real data.
-- **Rights**: PGlite runs as superuser, Supabase doesn't. `Generate Migration` covers this on PRs that touch `supabase/schemas/`; a PR with only hand-authored migrations has no such cover.
+- **Rights**: PGlite runs as superuser, Supabase doesn't. `Dev: Generate Migration` covers this on PRs that touch `supabase/schemas/`; a PR with only hand-authored migrations has no such cover.
 
 ## Dogfooding on Dev
 
-Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily `Reset Dev` run.
+Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily `Dev: Reset` run.
 
 Adding the label later on an existing PR triggers the Dev push immediately, with no new commit. The PR must touch `supabase/schemas/**`: a PR with only hand-authored migrations never starts the workflow, so it reaches Dev only after merge.
 
@@ -112,7 +112,7 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 
 ## CI
 
-Every workflow, its trigger and what it does: [operations.md](../../../docs/operations.md#cicd-pipeline). On merge, `Migrate Prod` applies the migrations to production and `Reset Dev` rebuilds Dev.
+Every workflow, its trigger and what it does: [operations.md](../../../docs/operations.md#cicd-pipeline). On merge, `Prod: Migrate` applies the migrations to production and `Dev: Reset` rebuilds Dev.
 
 ## Supabase CLI version
 
