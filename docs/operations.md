@@ -17,6 +17,8 @@ Running Quick Budget once it is [deployed](./deployment.md).
 
 The daily runs are scheduled for 03:17 (backup) and 05:17 UTC (reset), but GitHub often starts them hours late.
 
+GitHub turns off the schedules of a public repo after 60 days without activity: no more backups, audits or resets. If it emails you about that, turn them on again under **Actions → the workflow → Enable workflow**.
+
 To reset Dev or back up Prod at any time, use **Actions → the workflow → Run workflow**.
 
 ## Review a schema change
@@ -91,6 +93,31 @@ pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges --clean --if-exists \
 2. Save the file in 1Password. Keep the previous key for 90 days, until the last backup made with it is gone.
 3. Put the new public key in `.github/backup-recipient.txt`, as its only line: `age1pq1...`, without the `# public key: ` prefix.
 4. Open a PR and merge it. The next backup uses the new key.
+
+## Update dependencies
+
+There is no update bot and no fixed rhythm. Update when **Audit Packages** is red, or when you want to: ask an agent to follow this section.
+
+**The audit is red:** update only what it reports, in a PR of its own.
+
+**Update everything:** the audit covers only production packages, so go through the whole table. Take releases that are at least 7 days old, except for a security fix.
+
+| What | Where | How |
+|---|---|---|
+| npm packages | `package.json` | `npm update --min-release-age=7` (`ETARGET`: a package we already have is newer than that, so wait or leave the flag out), then `npm outdated` for major versions: read their breaking changes first |
+| Supabase CLI and its action | `package.json`, workflows | [`supabase-schema-flow`](../.agents/skills/supabase-schema-flow/SKILL.md#supabase-cli-version) |
+| Other GitHub Actions | `uses:` in `.github/workflows/` | The latest major version |
+| `age` | `AGE_VERSION` in `backup-prod.yml` | Its latest release |
+| Node.js | `.nvmrc`, `engines`, `@types/node`, `node` images in `infra/rpi/`, Vercel | One major version everywhere |
+| Raspberry Pi: base images, `gh` | `infra/rpi/Containerfile.*` | [`rpi-sandbox`](../.agents/skills/rpi-sandbox/SKILL.md#bumping-pins) |
+| PGlite | `scripts/test-database/package.json` | Only with [Postgres](#upgrade-postgres) |
+
+Then:
+
+1. Run `npm audit`, lint, typecheck, Vitest, `npm run test:db` and `npm run build`.
+2. Try the app in a browser: the checks don't cover the screens, and a merge deploys to production.
+3. Open one PR for the app and one for `infra/rpi/`. Agents on the Raspberry Pi can't change workflows: they give the owner those edits.
+4. After the merge, run `Backup Prod` if `age` changed, and `Reset Dev` and `Migrate Prod` if the Supabase CLI or its action changed.
 
 ## Upgrade Postgres
 

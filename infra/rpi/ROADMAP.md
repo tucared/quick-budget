@@ -16,10 +16,9 @@ How to add any of these: [CHANGING.md](./CHANGING.md).
 - Start `main`, then `roam rebuild` with the PR: catches a change that breaks existing volumes and networks
 - The same tests on Debian 12 with podman 4.3, as on the rpi
 
-## Version bumps
+## Decided against
 
-- `.github/dependabot.yml` with `cooldown: default-days: 7`: `docker` in `/infra/rpi` (base image digests), `npm` and `github-actions` in `/`
-- Dependabot can't see the `gh` pin (`ARG`): Renovate, or a weekly workflow that opens an issue
+- Dependabot, Renovate, or a weekly issue for updates (December 2026). The Monday audit reports security holes in production packages, and an agent session can fix and try the app before the PR. How: [Update dependencies](../../docs/operations.md#update-dependencies)
 
 ## Later
 
