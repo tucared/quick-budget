@@ -1,50 +1,17 @@
 name: Generate Migration
 
-# When a PR changes a declarative schema file (`supabase/schemas/**`), this
-# workflow boots a local Postgres (via `supabase db start` — just the DB,
-# not the full auth/storage/realtime stack), runs `supabase db diff` against
-# the already-applied migration chain, and auto-commits the generated
-# migration back to the PR branch — but only if the diff has real DDL. A
-# comment-only or empty diff is treated as a no-op so this is safe to run on
-# every PR.
+# When a PR changes supabase/schemas/, this generates the migration with
+# `supabase db diff` on a local Postgres, regenerates the TypeScript types, and
+# commits both to the PR branch. An empty or comment-only diff commits nothing.
+# So agents can change the schema without Docker, and the migration always
+# matches the declared schema.
 #
-# `budget_summary` is NOT declared in supabase/schemas/. The view body lives
-# entirely in supabase/migrations/ (baseline plus future hand-authored
-# migrations for body changes). Migra has too many bugs around views
-# (supabase/cli#3973, #792): it doesn't read pg_class.reloptions, doesn't
-# diff GRANT/REVOKE, emits a drop+recreate on every db diff regardless of
-# whether anything changed, and silently strips both options and grants on
-# the recreate. Every PR to schemas/** was getting a junk auto-commit that
-# also dropped security_invoker and grants on commit.
+# With the `apply-to-dev` label, a second job pushes the migrations to Dev. It is
+# a separate job so the Supabase token never shares a runner with PR-branch code
+# (`npm ci`, tests).
 #
-# Defense: the `gen` step below strips any `budget_summary` view DDL migra
-# emits from the auto-migration before evaluating REAL_LINES. For no-op
-# emissions (view-only output), this empties the file and the workflow
-# drops it. For side-effect cases (column adds + drop+recreate emitted by
-# migra out of conservatism), this strips the drop+recreate and keeps just
-# the column adds — Postgres allows ALTER TABLE ADD COLUMN without touching
-# dependent views, so the recreate was unnecessary anyway, and skipping it
-# means the view's options and grants are preserved.
-#
-# Real view body changes are hand-authored migrations. So is the pinning
-# migration (supabase/migrations/*_pin_budget_summary_view_options_and_grants.sql)
-# that owns the security_invoker option + grants for steady-state.
-#
-# The workflow also regenerates `src/lib/database.types.ts` on every run so
-# the committed TypeScript types always reflect the current schema. If a
-# developer forgets `npm run types:generate` locally, the bot commits the
-# updated file alongside (or instead of) the migration.
-#
-# If the PR carries the `apply-to-dev` label, the separate `apply-to-dev` job
-# pushes the resulting migration chain to the Dev Supabase project (via
-# `supabase db push`), so an agent can dogfood the schema change without an
-# extra MCP round-trip. Labeling fires the workflow even when no code changed.
-# It's a separate job so the Supabase token never shares a runner with
-# PR-branch code (`npm ci`, tests).
-#
-# Why: lets agents (Claude Code on the web, etc.) iterate on schemas without
-# needing local Docker for `supabase start`. The CLI-generated migration is
-# guaranteed to match the declarative schema, so PRs ship without drift.
+# What `db diff` can't track, and why views such as `budget_summary` are written
+# by hand: .agents/skills/supabase-schema-flow/SKILL.md
 
 on:
   pull_request:
@@ -53,12 +20,16 @@ on:
       - "supabase/schemas/**"
   workflow_dispatch:
 
-# When a PR is opened already carrying `apply-to-dev`, GitHub fires `opened`
-# and `labeled` near-simultaneously. Two concurrent workflow runs would each
-# generate a migration and race to push to the PR branch. Serialize per-PR so
-# newer events cancel older runs cleanly.
+# One run per PR, the newest: two would race to push to its branch. Adding any
+# other label also starts a run, whose jobs are all skipped: it gets a group of
+# its own, so it can't cancel a real one.
 concurrency:
-  group: generate-migration-${{ github.event.pull_request.number || github.run_id }}
+  group: >-
+    generate-migration-${{
+      github.event.action == 'labeled' && github.event.label.name != 'apply-to-dev' && github.run_id
+      || github.event.pull_request.number
+      || github.run_id
+    }}
   cancel-in-progress: true
 
 jobs:
@@ -78,18 +49,18 @@ jobs:
       pull-requests: write
 
     steps:
-      - name: Checkout PR branch
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ github.head_ref }}
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      # supabase/setup-cli@v3 auto-detects the version from package-lock.json
+      # setup-cli auto-detects the version from package-lock.json
       # (the `supabase` devDependency is the single source of truth — bump it
       # via `npm install supabase@<version> --save-dev` to upgrade).
       - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
 
       - name: Start local Postgres
         run: supabase db start
@@ -117,15 +88,17 @@ jobs:
           # also intentionally outside this diff scope — schema changes there
           # require a hand-authored migration too.
           supabase db diff -f "$NAME" --schema public
-          FILE=$(ls -1t supabase/migrations/*_"$NAME".sql 2>/dev/null | head -1 || true)
+          # Only a file git doesn't know yet: older *_auto.sql files are committed,
+          # and the CLI may write none.
+          FILE=$(git ls-files --others --exclude-standard -- "supabase/migrations/*_$NAME.sql")
           if [ -z "$FILE" ]; then
             echo "produced=false" >> "$GITHUB_OUTPUT"
             echo "no file produced"
             exit 0
           fi
 
-          # Strip any budget_summary view DDL migra emitted. See the header
-          # comment for the full rationale. Two patterns:
+          # Strip any budget_summary view DDL migra emitted. Why:
+          # the Views section of the supabase-schema-flow skill. Two patterns:
           #   1. `drop view if exists "public"."budget_summary";` — single line.
           #   2. `create or replace view "public"."budget_summary" as ...;` —
           #      multi-line, ends with `;` on its own (or trailing) line.
@@ -206,8 +179,9 @@ jobs:
           git commit -m "Auto-generate migration and regenerate TypeScript types"
           git push
 
+      # A manual run has no PR to comment on.
       - name: Comment on PR
-        if: steps.regen.outputs.has_changes == 'true'
+        if: github.event_name == 'pull_request' && steps.regen.outputs.has_changes == 'true'
         uses: actions/github-script@v9
         with:
           script: |
@@ -225,8 +199,8 @@ jobs:
 
   # `db push` is idempotent (tracks applied versions in supabase_migrations)
   # so this safely no-ops if the migration chain already matches Dev.
-  # Multiple labeled PRs open at once will share Dev — daily reset-dev.yml
-  # at 05:00 UTC cleans up.
+  # Multiple labeled PRs open at once will share Dev — the daily
+  # reset-dev.yml cleans up.
   apply-to-dev:
     needs: generate
     if: contains(github.event.pull_request.labels.*.name, 'apply-to-dev')
@@ -235,15 +209,20 @@ jobs:
     environment: Preview
     permissions:
       contents: read
+    # Shared with reset-dev.yml, so a reset and this push can't overlap on Dev.
+    concurrency:
+      group: reset-dev
+      cancel-in-progress: false
 
     steps:
-      - name: Checkout PR branch
+      - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ github.head_ref }}
+          persist-credentials: false
 
       - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
 
       - name: Push migration chain to Dev
         env:
