@@ -1,9 +1,10 @@
 name: Backup Prod
 
-# Runs every day at 03:00 UTC (05:00 CET)
+# Runs every day. GitHub often starts it hours late. Off the hour, there is less
+# of a queue.
 on:
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "17 3 * * *"
   workflow_dispatch: # Allow manual trigger from GitHub UI
 
 permissions:
@@ -16,8 +17,10 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install PostgreSQL 17 client
         run: |
@@ -36,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          AGE_VERSION=v1.4.0       
+          AGE_VERSION=v1.4.0
           gh release download "$AGE_VERSION" --repo FiloSottile/age \
             --pattern "age-${AGE_VERSION}-linux-amd64.tar.gz" --output /tmp/age.tgz --clobber
           sudo tar -xz -C /usr/local/bin --strip-components=1 -f /tmp/age.tgz age/age
@@ -44,8 +47,10 @@ jobs:
 
       - name: Run pg_dump and encrypt
         env:
+          # Port 5432 is the pooler's session mode: pg_dump relies on session
+          # settings, which transaction mode (6543) doesn't keep.
           # Password via PGPASSWORD so special characters need no URL-encoding.
-          DATABASE_URL: postgresql://postgres.${{ secrets.SUPABASE_PROJECT_REF }}@${{ vars.SUPABASE_POOLER_HOST }}:6543/postgres
+          DATABASE_URL: postgresql://postgres.${{ secrets.SUPABASE_PROJECT_REF }}@${{ vars.SUPABASE_POOLER_HOST }}:5432/postgres
           PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           set -euo pipefail
@@ -61,19 +66,27 @@ jobs:
             --format=plain \
             > "$BACKUP_FILE"
 
-          # Verify the dump is non-empty and contains expected tables. Runs on
-          # plaintext before encryption so the per-table grep still works.
           if [ ! -s "$BACKUP_FILE" ]; then
             echo "::error::Backup file is empty"
             exit 1
           fi
 
-          for table in users households categories expenses budget_allocations; do
-            if ! grep -q "CREATE TABLE.*${table}" "$BACKUP_FILE" 2>/dev/null && \
-               ! grep -q "COPY.*${table}" "$BACKUP_FILE" 2>/dev/null; then
-              echo "::warning::Table '${table}' not found in backup — may be expected if empty"
+          # Every table of supabase/schemas must be in the dump, with its data
+          # section: pg_dump writes both, also for an empty table. A gap fails the
+          # job only after the upload, because a partial backup beats none.
+          TABLES=$(sed -nE 's/^CREATE TABLE ([a-z_]+) \($/\1/p' supabase/schemas/02_tables.sql)
+          if [ -z "$TABLES" ]; then
+            echo "::error::Found no tables in supabase/schemas/02_tables.sql"
+            exit 1
+          fi
+          MISSING=""
+          for table in $TABLES; do
+            if ! grep -qF "CREATE TABLE public.${table} (" "$BACKUP_FILE" || \
+               ! grep -qF "COPY public.${table} (" "$BACKUP_FILE"; then
+              MISSING="$MISSING $table"
             fi
           done
+          echo "missing_tables=$MISSING" >> "$GITHUB_ENV"
 
           # Encrypt to the committed PQ-hybrid recipient. Private key lives only
           # in 1Password — this runner cannot decrypt what it produces.
@@ -102,3 +115,9 @@ jobs:
           name: db-backup-${{ env.backup_file }}
           path: ${{ env.backup_file }}
           retention-days: 90
+
+      - name: Fail if a table is missing
+        if: env.missing_tables != ''
+        run: |
+          echo "::error::Not in the backup:$missing_tables"
+          exit 1
