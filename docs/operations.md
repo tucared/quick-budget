@@ -6,13 +6,13 @@ Running Quick Budget once it is [deployed](./deployment.md).
 
 | Workflow | File | Trigger | What it does |
 |---|---|---|---|
-| Check: Required | `checks.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
-| Check: Packages | `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
-| Dev: Generate Migration | `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
-| Check: Raspberry Pi | `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
-| Prod: Migrate | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
-| Dev: Reset | `reset-dev.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
-| Prod: Backup | `backup-prod.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
+| Check: App | `check-app.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
+| Check: Packages | `check-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
+| Check: Raspberry Pi | `check-rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
+| Dev: Generate Migration | `dev-generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
+| Dev: Reset | `dev-reset.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
+| Prod: Migrate | `prod-migrate.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
+| Prod: Backup | `prod-backup.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
 
 The daily runs are scheduled for 03:17 (backup) and 05:17 UTC (reset), but GitHub often starts them hours late.
 
@@ -61,7 +61,7 @@ It must report one row. Then delete the query from the editor, which saves it wi
 
 ## Backups
 
-`backup-prod.yml` encrypts each dump with [`age`](https://age-encryption.org) for the public key in `.github/backup-recipient.txt`, and stores it as a GitHub Actions artifact. The private key is only in 1Password, as "Quick Budget backup key". The workflow can't decrypt its own backups, which is why they can sit in a public repo. Without that key, nobody can restore them.
+`prod-backup.yml` encrypts each dump with [`age`](https://age-encryption.org) for the public key in `.github/backup-recipient.txt`, and stores it as a GitHub Actions artifact. The private key is only in 1Password, as "Quick Budget backup key". The workflow can't decrypt its own backups, which is why they can sit in a public repo. Without that key, nobody can restore them.
 
 You need `age` 1.3.0 or later for the steps below: `brew upgrade age`, or its [releases](https://github.com/FiloSottile/age/releases).
 
@@ -106,7 +106,7 @@ There is no update bot and no fixed rhythm. Update when **Check: Packages** is r
 | npm packages | `package.json` | `npm update --min-release-age=7` (`ETARGET`: a package we already have is newer than that, so wait or leave the flag out), then `npm outdated` for major versions: read their breaking changes first |
 | Supabase CLI and its action | `package.json`, workflows | [`supabase-schema-flow`](../.agents/skills/supabase-schema-flow/SKILL.md#supabase-cli-version) |
 | Other GitHub Actions | `uses:` in `.github/workflows/` | The latest major version |
-| `age` | `AGE_VERSION` in `backup-prod.yml` | Its latest release |
+| `age` | `AGE_VERSION` in `prod-backup.yml` | Its latest release |
 | Node.js | `.nvmrc`, `engines`, `@types/node`, `node` images in `infra/rpi/`, Vercel | One major version everywhere |
 | Raspberry Pi: base images, `gh` | `infra/rpi/Containerfile.*` | [`rpi-sandbox`](../.agents/skills/rpi-sandbox/SKILL.md#bumping-pins) |
 | PGlite | `scripts/test-database/package.json` | Only with [Postgres](#upgrade-postgres) |
@@ -127,7 +127,7 @@ Postgres 17 everywhere. Four places decide it, and nothing keeps them equal for 
 | Dev and Prod | Supabase, per project: Dashboard → Settings → General → "Upgrade project". Nothing in this repo changes it |
 | Local Supabase and `Dev: Generate Migration` | `major_version` in `supabase/config.toml` |
 | `npm run test:db` | `@electric-sql/pglite` in `scripts/test-database/package.json`: 0.4 is Postgres 17, 0.5 is 18, 0.6 is 19 |
-| Backups | `postgresql-client-17` in `backup-prod.yml`. `pg_dump` refuses a server newer than itself |
+| Backups | `postgresql-client-17` in `prod-backup.yml`. `pg_dump` refuses a server newer than itself |
 
 **Tests must not run on a newer major version than Prod**: a migration could pass them and then fail on Prod. So PGlite stays on 0.4, although newer ones exist, until Supabase offers the next major version.
 
@@ -139,7 +139,7 @@ An upgrade needs no migration and keeps the data. But every new database replays
 
 1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `Dev: Generate Migration` on the branch: it must produce no migration.
 2. Upgrade Dev, run `Dev: Reset`, and check the app.
-3. Raise the client in `backup-prod.yml` (a newer `pg_dump` reads older servers), then run `Prod: Backup`.
+3. Raise the client in `prod-backup.yml` (a newer `pg_dump` reads older servers), then run `Prod: Backup`.
 4. Upgrade Prod, run `Prod: Backup` again, and merge the PR.
 
 [Supabase's guide](https://supabase.com/docs/guides/platform/upgrading) lists what blocks an upgrade.

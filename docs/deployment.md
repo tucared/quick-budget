@@ -94,11 +94,11 @@ The workflows need access to both databases.
 
 | Name | Kind | Used by | What |
 |---|---|---|---|
-| `SUPABASE_ACCESS_TOKEN` | secret | migrate-prod, reset-dev, apply-to-dev | The token from step 1 |
+| `SUPABASE_ACCESS_TOKEN` | secret | prod-migrate, dev-reset, apply-to-dev | The token from step 1 |
 | `SUPABASE_PROJECT_REF` | secret | all | Project ref (Project Settings) |
 | `SUPABASE_DB_PASSWORD` | secret | all | Database password |
-| `SUPABASE_POOLER_HOST` | variable, `Production` only | backup-prod | Pooler host, e.g. `aws-0-eu-west-3.pooler.supabase.com` (Connect) |
+| `SUPABASE_POOLER_HOST` | variable, `Production` only | prod-backup | Pooler host, e.g. `aws-0-eu-west-3.pooler.supabase.com` (Connect) |
 
 ## 5. Set up backups
 
-Supabase's free tier has none, so `backup-prod.yml` makes them. Create a key pair as in [Rotate the backup key](./operations.md#rotate-the-backup-key), then run **Actions → Prod: Backup → Run workflow** and check that it uploads a file.
+Supabase's free tier has none, so `prod-backup.yml` makes them. Create a key pair as in [Rotate the backup key](./operations.md#rotate-the-backup-key), then run **Actions → Prod: Backup → Run workflow** and check that it uploads a file.

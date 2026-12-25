@@ -7,12 +7,12 @@ on:
   pull_request:
     paths:
       - "infra/rpi/**"
-      - ".github/workflows/rpi.yml"
+      - ".github/workflows/check-rpi.yml"
   push:
     branches: [main]
     paths:
       - "infra/rpi/**"
-      - ".github/workflows/rpi.yml"
+      - ".github/workflows/check-rpi.yml"
   workflow_dispatch:
 
 permissions:

@@ -148,7 +148,7 @@ jobs:
           fi
 
       # GitHub suppresses workflow re-triggers when an action pushes with the
-      # default GITHUB_TOKEN, so checks.yml does not re-run on the bot's
+      # default GITHUB_TOKEN, so check-app.yml does not re-run on the bot's
       # commit. Verify the regenerated types/migrations against the codebase
       # here, before committing, so the bot can't push a broken state.
       - name: Set up Node.js (for verification)
@@ -200,7 +200,7 @@ jobs:
   # `db push` is idempotent (tracks applied versions in supabase_migrations)
   # so this safely no-ops if the migration chain already matches Dev.
   # Multiple labeled PRs open at once will share Dev — the daily
-  # reset-dev.yml cleans up.
+  # dev-reset.yml cleans up.
   apply-to-dev:
     needs: generate
     if: contains(github.event.pull_request.labels.*.name, 'apply-to-dev')
@@ -209,7 +209,7 @@ jobs:
     environment: Preview
     permissions:
       contents: read
-    # Shared with reset-dev.yml, so a reset and this push can't overlap on Dev.
+    # Shared with dev-reset.yml, so a reset and this push can't overlap on Dev.
     concurrency:
       group: reset-dev
       cancel-in-progress: false
