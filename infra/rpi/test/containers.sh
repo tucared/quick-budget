@@ -14,7 +14,12 @@ bad() { echo "::error::$1"; exit 1; }
 errors=$(mktemp)
 exec 2> >(tee "$errors" >&2)
 trap 'echo "::error::line $LINENO: $BASH_COMMAND: $(tail -n 3 "$errors" | tr "\n" " ")"' ERR
-trap 'code=$?; stage "" || true; echo "::notice title=Time per stage::$times"; [[ $code == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
+finish() { # exit code
+  stage "" || true
+  echo "::notice title=Time per stage::$times"
+  [[ $1 == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }
+}
+trap 'finish $?' EXIT
 
 # Starts a stage and ends the one before. The times are an annotation too, so they can be read without the log.
 current='' times='' began=0
@@ -90,7 +95,7 @@ for name in roam-proxy quick-budget-proxy; do
 done
 expect_good "a fresh start"
 page || bad "Roam's page doesn't answer"
-podman exec roam pi-roam --dir /data/pi | grep -q '/sign-in/owner/#' || bad "Roam gives no sign-in link"
+grep -q '/sign-in/owner/#' <<<"$(podman exec roam pi-roam --dir /data/pi)" || bad "Roam gives no sign-in link"
 echo "ok    Roam's page and sign-in link"
 
 stage "What roam check can't see"
