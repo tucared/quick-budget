@@ -8,7 +8,7 @@ description: Operate, explain or change Pi Roam on the Raspberry Pi (`infra/rpi/
 Read `infra/rpi/README.md` first: words, parts, keys, daily use, and a table of symptoms. Then, for the task at hand:
 
 - adding or changing anything: `infra/rpi/CHANGING.md`
-- the host, the GitHub App, a lost SD card: `infra/rpi/HOST.md`
+- the host, the GitHub App, settings on Roam's page (machines, projects, MCP servers), a lost SD card: `infra/rpi/HOST.md`
 
 ## Guide the owner
 
@@ -25,7 +25,7 @@ The owner runs everything on the rpi; you usually can't reach it. They are often
 ## Rules
 
 - **Ask before every `ssh rpi`**, even read-only. The owner runs anything with `sudo`.
-- Ask before anything that restarts Roam: `update`, `rebuild`, `restart` and `upgrade` stop running work.
+- Ask before anything that restarts Roam: `rebuild`, `restart` and `upgrade` stop running work, and so does `update` unless only docs, tests or `host/` changed.
 - The repo is public: no secrets, and no Tailscale network name.
 - Agents never work on "This device": it is Roam's own container, next to the keys.
 - Files under `infra/rpi/host/` go to `/etc` by hand (HOST.md §4). `roam update` doesn't install them.
