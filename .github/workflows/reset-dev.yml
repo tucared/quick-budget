@@ -2,7 +2,8 @@ name: Reset Dev
 
 on:
   schedule:
-    - cron: "0 5 * * *"
+    # GitHub often starts it hours late. Off the hour, there is less of a queue.
+    - cron: "17 5 * * *"
   push:
     branches: [main]
     paths:
@@ -12,7 +13,8 @@ on:
 permissions:
   contents: read
 
-# A cron run and a push-to-main run can otherwise overlap mid-reset.
+# One change to Dev at a time: a cron run, a push to main, or the apply-to-dev
+# job of generate-migration.yml, which uses the same group.
 concurrency:
   group: reset-dev
   cancel-in-progress: false
@@ -24,11 +26,13 @@ jobs:
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Install Supabase CLI
-        uses: supabase/setup-cli@v3
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
 
       - name: Reset linked dev database
         env:
@@ -37,29 +41,3 @@ jobs:
         run: |
           supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
           supabase db reset --linked --yes
-
-      # The repo is public and cloud Dev is internet-reachable, so the seed
-      # password (`password1`) in supabase/seeds/01_create_users.sql is a
-      # working credential for anyone who reads the repo. This step replaces
-      # it after every reset with a private one. Opt-in: it only runs when
-      # these are set in the `Preview` environment —
-      #   DEV_SEED_PASSWORD      secret: the password Dev logins should actually use
-      #   SUPABASE_POOLER_HOST   variable: pooler host from the dashboard
-      # Until they're set, Dev keeps the public seed password (status quo).
-      # If you set them, use the same DEV_SEED_PASSWORD when dogfooding
-      # against Dev (Claude Code env config, Vercel previews).
-      - name: Rotate seed user passwords (skipped until secrets are set)
-        env:
-          POOLER_HOST: ${{ vars.SUPABASE_POOLER_HOST }}
-          PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          DEV_SEED_PASSWORD: ${{ secrets.DEV_SEED_PASSWORD }}
-        if: env.POOLER_HOST != '' && env.DEV_SEED_PASSWORD != ''
-        # The SQL goes in via stdin, not -c: psql only interpolates :'pw'-style
-        # variables in scripts (stdin/-f) — a -c string is sent to the server
-        # verbatim and the :'pw' placeholder would be a syntax error.
-        run: |
-          psql "postgresql://postgres.${{ secrets.SUPABASE_PROJECT_REF }}@${POOLER_HOST}:5432/postgres" -v ON_ERROR_STOP=1 -v pw="$DEV_SEED_PASSWORD" <<'SQL'
-          UPDATE auth.users
-             SET encrypted_password = extensions.crypt(:'pw', extensions.gen_salt('bf'))
-           WHERE email IN ('user1@example.com', 'user2@example.com');
-          SQL
