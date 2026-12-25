@@ -1,5 +1,20 @@
 import { describe, it, expect, vi, afterEach } from "vitest"
-import { formatCurrency, formatNumber, fetchConversionRate } from "@/lib/currency"
+import { formatCurrency, formatNumber, toPlainAmount, fetchConversionRate } from "@/lib/currency"
+
+describe("toPlainAmount", () => {
+  it("uses a decimal point and no thousands separator", () => {
+    expect(toPlainAmount(1234567.5)).toBe("1234567.50")
+  })
+
+  it("keeps the sign of a refund", () => {
+    expect(toPlainAmount(-12.3)).toBe("-12.30")
+  })
+
+  it("hides the rounding noise of a sum", () => {
+    expect(toPlainAmount(0.1 + 0.2)).toBe("0.30")
+    expect(toPlainAmount(0.1 + 0.2 - 0.3 - 0.0001)).toBe("0.00")
+  })
+})
 
 describe("formatNumber", () => {
   it("formats positive integer with default 2 decimals", () => {

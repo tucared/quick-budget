@@ -3,6 +3,7 @@ import { Plus } from "lucide-react"
 import type { BudgetSummary } from "@/lib/types"
 import { formatCurrency, formatNumber } from "@/lib/currency"
 import { getBudgetStatusTheme } from "@/lib/budget-utils"
+import { CopyAmountButton } from "@/components/copy-amount-button"
 
 interface CategoryBudgetCardProps {
   budget: BudgetSummary | null
@@ -14,6 +15,9 @@ interface CategoryBudgetCardProps {
   // instead of per-row arrow closures that defeat React.memo.
   onClick?: (budget: BudgetSummary) => void
   onAddFunds?: (e: React.MouseEvent, budget: BudgetSummary) => void
+  // Show a button that copies the spent amount (allowances: each is its own
+  // line in the financial journal).
+  copySpent?: boolean
   additionalAmount?: number
   loading?: boolean
   // Single-line variant for the expense form: keeps the progress bar (subtly)
@@ -46,6 +50,7 @@ function CategoryBudgetCardImpl({
   daysInMonth,
   onClick,
   onAddFunds,
+  copySpent = false,
   additionalAmount = 0,
   loading = false,
   compact = false,
@@ -208,8 +213,11 @@ function CategoryBudgetCardImpl({
 
       {/* Spent / allocated + remaining */}
       <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">
-          {formatCurrency(spent, 2, baseCurrency)} <span className="mx-0.5">/</span> {formatCurrency(allocated, 2, baseCurrency)}
+        <span className="flex items-center text-muted-foreground">
+          <span>
+            {formatCurrency(spent, 2, baseCurrency)} <span className="mx-0.5">/</span> {formatCurrency(allocated, 2, baseCurrency)}
+          </span>
+          {copySpent && <CopyAmountButton amount={spent} label={`${budget.category_name} spent`} />}
         </span>
         <span>
           <span className="font-semibold">{formatCurrency(remaining, 2, baseCurrency)} left</span>
