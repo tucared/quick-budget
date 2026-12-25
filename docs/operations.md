@@ -27,18 +27,23 @@ Merging applies the migration to Prod. How to write one is in [`supabase-schema-
 
 ## Add a user
 
-There is no signup in the app. You create the user without a password, and they choose one through password recovery. This needs the [access token hook](./deployment.md#access-token-hook) and [email](./deployment.md#email).
+There is no signup in the app, so you create the user in Supabase. This needs the [access token hook](./deployment.md#access-token-hook).
 
-1. Insert the `auth.users` row and its matching `auth.identities` row, as in `supabase/seeds/01_create_users.sql`, with:
-   - `encrypted_password = extensions.crypt(gen_random_uuid()::text, extensions.gen_salt('bf'))`, which nobody can know
-   - `email_confirmed_at = NOW()`
-   - a real address: Supabase rejects ones like `example.com` with `email_address_invalid`
+1. In the project's SQL Editor, insert the `auth.users` row and its matching `auth.identities` row, as in `supabase/seeds/01_create_users.sql`.
 2. A trigger creates a household and a `public.users` row. To put users in one household, or in one that isn't in EUR, point them to it and delete the leftover households, as the seed does. Its comments show how to make a GBP household.
-3. The user opens `/login` → **Forgot password?**, follows the link and sets a password.
+3. [Set a password](#set-a-password), and give it to the user.
 
-If the link is "invalid or expired" on the first click, the email provider may have opened it first (DuckDuckGo Email does). Ask for a new one and click it quickly.
+## Set a password
 
-An unknown address gets the same confirmation on screen, but no email and no account.
+The app can't change or recover a password. When someone forgets theirs, run this in the project's SQL Editor:
+
+```sql
+UPDATE auth.users
+   SET encrypted_password = extensions.crypt('<new password>', extensions.gen_salt('bf', 10))
+ WHERE email = '<their email>';
+```
+
+It must report one row. Then delete the query from the editor, which saves it with the password in it. Devices that are signed in stay signed in.
 
 ## Backups
 
