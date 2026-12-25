@@ -2,7 +2,7 @@
 # Installs the setup as on the rpi (real containers, real systemd units), then runs `roam check`. For GitHub Actions
 # only (.github/workflows/check-rpi.yml): it uses the rpi's own names, so on the rpi it would replace what runs.
 set -Eeuo pipefail
-[[ ${GITHUB_ACTIONS:-} == true ]] || { echo "Only on GitHub Actions. Here, run quick.sh."; exit 1; }
+[[ ${GITHUB_ACTIONS:-} == true ]] || { echo "Only on GitHub Actions. Here, run scripts.sh."; exit 1; }
 rpi="$(cd "$(dirname "$0")/.." && pwd)"
 roam="$rpi/roam"
 config="$HOME/.config/roam"

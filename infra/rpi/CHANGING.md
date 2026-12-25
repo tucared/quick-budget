@@ -4,7 +4,7 @@ Every change: edit this folder in a PR → the owner merges → `roam update` on
 
 ## Test a change
 
-- `infra/rpi/test/quick.sh`, before you push: seconds, no podman. It shows only that the scripts run to the end.
+- `infra/rpi/test/scripts.sh`, before you push: seconds, no podman. It shows only that the scripts run to the end.
 - The **Check: Raspberry Pi** workflow, on every PR that touches this folder: it builds and starts the real containers on GitHub, then runs `roam check`. A PR is ready when this is green. If you can't see the result, say so in the PR.
 - A new machine, network or protection needs its test in `test/containers.sh` or `roam check`, and you should see that test fail once without it.
 - Not covered: Tailscale, the real GitHub App and Supabase Dev, `roam update` over existing data, and the rpi's older podman (4.3). `roam check` on the rpi, after the merge, is the last word.
@@ -57,7 +57,7 @@ In this folder, with `NAME` for the machine and the next free network. `10.89.8`
 
 1. `Containerfile.NAME` and `start-NAME.sh`, from the `quick-budget` ones. Keep the SSH server part as it is, and a base image with OpenSSH 9.8 or newer (Debian trixie); change the repo and the variables. For a machine that needs no repo, start from the `web` ones.
 2. `allowlist.NAME.txt`, an `Allow 10.89.11.0/24` line in `tinyproxy.conf`, and an instructions file for its agents.
-3. `start-roam.sh`: a `Host NAME` block with `HostName 10.89.11.3`, before the line that says `CONFIG`. A mistake here stops Roam itself: run `test/quick.sh`.
+3. `start-roam.sh`: a `Host NAME` block with `HostName 10.89.11.3`, before the line that says `CONFIG`. A mistake here stops Roam itself: run `test/scripts.sh`.
 4. `roam`, everywhere `quick-budget` appears (`grep -n quick-budget roam`):
    - `containers`, `build`, and the image list in `start`
    - `start`: create the network with `--internal`, run its proxy on `.2`, add `--network NAME-internal:ip=10.89.11.4` to the `roam` container, run the machine on `.3` with its own volume and memory limit, its proxy variables pointing to `10.89.11.2`, `ROAM_PUBLIC_KEY`, and its instructions file mounted; wait for it
@@ -66,7 +66,7 @@ In this folder, with `NAME` for the machine and the next free network. `10.89.8`
    - `github_token` and `mint_token`, only if it may push. `repo` is fixed there, and the App must be installed on another repo
    - `logs`, `shell`, `menu`, and steps 4 and 5 of `setup`, which also print the fingerprint
    - `delete_everything`: its volume, network and images
-5. `test/quick.sh` and `test/containers.sh`: the machine's name in their lists, its networks, and the new number of tests.
+5. `test/scripts.sh` and `test/containers.sh`: the machine's name in their lists, its networks, and the new number of tests.
 6. README.md: the diagram and the tables. `docs/agents/environments.md`: a row. Give the clone another folder name, because agents recognise their row by the folder.
 
 The allowlist needs `github.com`, or the first clone fails. An identical machine can reuse the `quick-budget` image, instructions and allowlist: only names, network and volume differ. The steps above made `web`: a `grep -n web roam` shows each place.
