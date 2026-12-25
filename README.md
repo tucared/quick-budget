@@ -2,10 +2,7 @@
 
 Fast expense tracking and flexible budgeting for couples. Two of us use it every day, in EUR and BRL.
 
-<p>
-  <img src="./docs/images/expenses.png" alt="Expenses page: a form to log an expense, above the recent ones" width="300">
-  <img src="./docs/images/budget.png" alt="Budget page: what is left this month, above a chart of spending against plan" width="300">
-</p>
+<img src="./docs/images/demo.gif" alt="Logging an expense, then seeing it counted on the budget page" width="300">
 
 It covers day-to-day spending only. Rent, subscriptions and other fixed costs stay out.
 
