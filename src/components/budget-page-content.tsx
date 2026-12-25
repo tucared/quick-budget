@@ -248,6 +248,7 @@ export function BudgetPageContent({
                     key={allowance.id}
                     budget={allowance}
                     showHeader
+                    copySpent
                     isCurrentMonth={isCurrentMonth}
                     dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
                     daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}

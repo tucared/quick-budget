@@ -128,6 +128,15 @@ export function formatNumber(value: number, decimals: number = 2): string {
 }
 
 /**
+ * An amount as a spreadsheet reads it: two decimals after a point, with no
+ * currency symbol or thousands separator (e.g., "1234.50").
+ */
+export function toPlainAmount(value: number): string {
+  const text = value.toFixed(2)
+  return text === '-0.00' ? '0.00' : text
+}
+
+/**
  * Format a currency amount with European style
  * @param value - The amount to format
  * @param decimals - Number of decimal places (default: 2)

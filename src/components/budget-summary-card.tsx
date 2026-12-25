@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card"
+import { CopyAmountButton } from "@/components/copy-amount-button"
 import type { BudgetSummary } from "@/lib/types"
 import { formatCurrency, formatNumber } from "@/lib/currency"
 import { getBudgetProgressBarColor, getBudgetStatusLabel, getBudgetStatusColor, getBudgetStatusTheme } from "@/lib/budget-utils"
@@ -45,8 +46,11 @@ export function BudgetSummaryCard({ budgets, target, dayOfMonth, daysInMonth, ba
           />
         </div>
 
-        <div className="text-xs text-muted-foreground">
-          {formatCurrency(totalSpent, 2, baseCurrency)} of {formatCurrency(paceBaseline, 2, baseCurrency)} spent · {formatNumber(percentSpent, 0)}%{target ? " of target" : ""}
+        <div className="flex items-center text-xs text-muted-foreground">
+          <span>
+            {formatCurrency(totalSpent, 2, baseCurrency)} of {formatCurrency(paceBaseline, 2, baseCurrency)} spent · {formatNumber(percentSpent, 0)}%{target ? " of target" : ""}
+          </span>
+          <CopyAmountButton amount={totalSpent} label="total spent, without allowances" />
         </div>
       </CardContent>
     </Card>
