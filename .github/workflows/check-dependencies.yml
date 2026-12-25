@@ -1,4 +1,4 @@
-name: "Check: Packages"
+name: "Check: Dependencies"
 
 # Fails if a production dependency has a high or critical CVE. devDependencies
 # are left out: they don't ship to production.
