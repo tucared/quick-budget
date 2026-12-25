@@ -1,4 +1,4 @@
-name: "Dev: Generate Migration"
+name: "PR: Generate Migration"
 
 # When a PR changes supabase/schemas/, this generates the migration with
 # `supabase db diff` on a local Postgres, regenerates the TypeScript types, and

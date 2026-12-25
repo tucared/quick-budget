@@ -9,7 +9,7 @@ Running Quick Budget once it is [deployed](./deployment.md).
 | Check: App | `check-app.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
 | Check: Packages | `check-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
 | Check: Raspberry Pi | `check-rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
-| Dev: Generate Migration | `dev-generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
+| PR: Generate Migration | `pr-generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
 | Dev: Reset | `dev-reset.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
 | Prod: Migrate | `prod-migrate.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
 | Prod: Backup | `prod-backup.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
@@ -125,7 +125,7 @@ Postgres 17 everywhere. Four places decide it, and nothing keeps them equal for 
 | Where | Set by |
 |---|---|
 | Dev and Prod | Supabase, per project: Dashboard → Settings → General → "Upgrade project". Nothing in this repo changes it |
-| Local Supabase and `Dev: Generate Migration` | `major_version` in `supabase/config.toml` |
+| Local Supabase and `PR: Generate Migration` | `major_version` in `supabase/config.toml` |
 | `npm run test:db` | `@electric-sql/pglite` in `scripts/test-database/package.json`: 0.4 is Postgres 17, 0.5 is 18, 0.6 is 19 |
 | Backups | `postgresql-client-17` in `prod-backup.yml`. `pg_dump` refuses a server newer than itself |
 
@@ -137,7 +137,7 @@ An upgrade needs no migration and keeps the data. But every new database replays
 
 **Major version**, once Supabase offers it. Merge no other database change until the end:
 
-1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `Dev: Generate Migration` on the branch: it must produce no migration.
+1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `PR: Generate Migration` on the branch: it must produce no migration.
 2. Upgrade Dev, run `Dev: Reset`, and check the app.
 3. Raise the client in `prod-backup.yml` (a newer `pg_dump` reads older servers), then run `Prod: Backup`.
 4. Upgrade Prod, run `Prod: Backup` again, and merge the PR.
