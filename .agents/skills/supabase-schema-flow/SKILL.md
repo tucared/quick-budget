@@ -117,3 +117,5 @@ Every workflow, its trigger and what it does: [operations.md](../../../docs/oper
 ## Supabase CLI version
 
 Pinned in `package.json` (`devDependencies.supabase`). `supabase/setup-cli` auto-detects it from `package-lock.json` in every workflow. Bump via `npm install supabase@<version> --save-dev` and commit. Before a major version, read its breaking changes: the workflows run on the new version as soon as the PR merges, Prod migrations included.
+
+The action itself is pinned to a commit, because it runs next to the Prod secrets, and nothing updates that hash for you. With each CLI upgrade, compare it with the [latest release](https://github.com/supabase/setup-cli/releases) and update it, with its version comment, in every workflow that uses it.

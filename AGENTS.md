@@ -4,7 +4,7 @@
 - Use the vocabulary of `GLOSSARY.md`: read it before you name a domain concept in code, UI text or a PR
 - Architecture decisions go in `docs/adr/`, which exists once there is one. Read those on your area, and say so when your proposal contradicts one
 - Before you change the UI, read `docs/design.md`
-- For local setup with Docker, read `docs/development.md`; for CI, backups, adding users or a Postgres upgrade, `docs/operations.md`; for the Vercel, Supabase or GitHub settings, `docs/deployment.md`
+- For local setup with Docker, read `docs/development.md`; for CI, backups, adding users, updating dependencies or a Postgres upgrade, `docs/operations.md`; for the Vercel, Supabase or GitHub settings, `docs/deployment.md`
 - **Before you run the app, use a browser or touch a database**, read `docs/agents/environments.md`: the tools differ between the Raspberry Pi, Claude Code web and a computer
 - Never merge a PR or push to `main`: the owner reviews and merges, and a merge deploys to production
 - For anything about the Raspberry Pi, Pi Roam or the `roam` command, use the `rpi-sandbox` skill
