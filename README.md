@@ -23,7 +23,7 @@ Built with Next.js, Supabase and Tailwind CSS. You need Node.js 26, Docker and t
 1. Run `npm ci && npm run setup:signing-keys`
 2. Uncomment `signing_keys_path` in `supabase/config.toml` (login fails without it)
 3. Run `supabase start && npm run dev`
-4. Open http://localhost:3000 and sign in with `user1@example.com` / `password1`
+4. Open http://localhost:3000 and sign in through "Use password instead" with `user1@example.com` / `password1`
 
 More: [development](./docs/development.md) · [design](./docs/design.md) · [deployment](./docs/deployment.md) · [operations](./docs/operations.md) · [glossary](./GLOSSARY.md)
 
