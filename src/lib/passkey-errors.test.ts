@@ -13,7 +13,8 @@ describe("classifyPasskeyError", () => {
       "cancelled",
     ],
     [{ name: "AbortError", code: "ERROR_CEREMONY_ABORTED" }, "cancelled"],
-    [{ name: "AuthApiError", code: "webauthn_credential_not_found" }, "unknown-passkey"],
+    [{ name: "AuthApiError", code: "webauthn_verification_failed" }, "rejected"],
+    [{ name: "AuthApiError", code: "webauthn_credential_not_found" }, "rejected"],
     [{ name: "AuthApiError", code: "webauthn_credential_exists" }, "already-registered"],
     [
       { name: "InvalidStateError", code: "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED" },

@@ -59,8 +59,8 @@ export default function LoginForm() {
         case "network":
           setError(NETWORK_ERROR)
           break
-        case "unknown-passkey":
-          setError("This passkey is no longer valid. Log in with your password.")
+        case "rejected":
+          setError("This passkey wasn't accepted. Log in with your password.")
           setPasswordChosen(true)
           break
         case "disabled":
