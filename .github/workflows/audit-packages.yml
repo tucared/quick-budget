@@ -1,8 +1,7 @@
 name: Audit Packages
 
-# Fails the PR if any production dependency has a high or critical CVE.
-# devDependencies are intentionally excluded — the agent-browser / selenium
-# chain carries known vulns that don't ship to production.
+# Fails if a production dependency has a high or critical CVE. devDependencies
+# are left out: they don't ship to production.
 
 on:
   pull_request:
@@ -18,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -25,6 +28,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
