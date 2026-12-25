@@ -88,7 +88,7 @@ Green leaves two things for you to check by reading the migration:
 
 ## Dogfooding on Dev
 
-Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily 05:00 UTC `Reset Dev` cron.
+Add the `apply-to-dev` label to your PR if you want the workflow to also push the resulting migration chain to the Dev Supabase project. Without the label, schema PRs only generate the migration; Dev stays at `main`'s state until merge or the daily `Reset Dev` run.
 
 Adding the label later on an existing PR triggers the Dev push immediately, with no new commit. The PR must touch `supabase/schemas/**`: a PR with only hand-authored migrations never starts the workflow, so it reaches Dev only after merge.
 

@@ -30,6 +30,6 @@ Never sync a real Tricount into Dev: it holds other people's names and spending.
 | Try a schema change on Dev | Label the PR `apply-to-dev`. It works only if the PR touches `supabase/schemas/**` |
 | Look at data, or remove your test rows | `execute_sql` in your Supabase MCP. Without one, use the app |
 | Check for missing RLS | `get_advisors` |
-| Get a clean Dev | It resets at 05:00 UTC and at every merge that touches `supabase/`, or the owner runs `reset-dev.yml` |
+| Get a clean Dev | It resets daily, often around noon UTC, and at every merge that touches `supabase/`, or the owner runs `reset-dev.yml` |
 
 Never write to Prod. It changes only through migrations merged to `main`.
