@@ -4,12 +4,13 @@
  * - `cancelled`: the member closed the prompt, it timed out, or the device has
  *   no passkey for this app. Browsers report all three as NotAllowedError, on
  *   purpose, so a page can't find out which accounts exist.
- * - `unknown-passkey`: the device offered a passkey that Supabase doesn't have,
- *   for example one removed on /passkeys but still in the password manager.
+ * - `rejected`: Supabase refused the passkey. Mostly one removed on /passkeys
+ *   but still in the password manager: that returns webauthn_verification_failed,
+ *   not the webauthn_credential_not_found of Supabase's docs.
  */
 export type PasskeyFailure =
   | "cancelled"
-  | "unknown-passkey"
+  | "rejected"
   | "already-registered"
   | "disabled"
   | "network"
@@ -33,7 +34,9 @@ export function classifyPasskeyError(error: unknown): PasskeyFailure {
   ) {
     return "cancelled"
   }
-  if (code === "webauthn_credential_not_found") return "unknown-passkey"
+  if (code === "webauthn_verification_failed" || code === "webauthn_credential_not_found") {
+    return "rejected"
+  }
   if (
     code === "webauthn_credential_exists" ||
     code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED"
