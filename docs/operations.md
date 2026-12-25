@@ -6,8 +6,7 @@ Running Quick Budget once it is [deployed](./deployment.md).
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `checks.yml` | Every PR; push to `main` | Lint, type check, unit tests |
-| `database.yml` | Every PR | `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
+| `checks.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
 | `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
 | `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
 | `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
