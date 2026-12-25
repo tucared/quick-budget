@@ -113,7 +113,9 @@ Have ready:
 ~/sandbox-src/infra/rpi/roam setup
 ```
 
-Copy the App's key to the rpi first (below). Setup asks for the two Supabase values, then the App ID (kept in `~/.config/roam/`), builds, installs `roam.service` and the `roam` command, then walks through the steps on Roam's page. At step 3, do section 6 first if this Roam is new.
+Copy the App's key to the rpi first (below). Setup asks for the two Supabase values, then the App ID (kept in `~/.config/roam/`), builds, installs `roam.service` and the `roam` command, and runs `roam check`. It ends with the values that section 7 needs; run it again to see them.
+
+Then publish Roam to your phone: `sudo tailscale serve --bg --https=8443 8787`
 
 ### GitHub App
 
@@ -142,7 +144,33 @@ A new Roam answers on `localhost` only. From a computer:
 3. In Roam: Global's Settings → Public address → add `<machine>.<tailnet>.ts.net:8443`.
 4. Stop the `ssh` command. From now on, `roam link` works on the phone.
 
-## 7. Clients
+## 7. Settings on Roam's page
+
+A script can't do these. The names are Roam's own, so a `roam upgrade` can change them: correct them here.
+
+1. **Machines.** In Global's Settings (the gear), under Machines, add two SSH hosts, `quick-budget` and `web`:
+   - Host: the machine's name. Port becomes 2222 and User becomes `node`.
+   - How Pi signs in: This machine's SSH setup. Leave Identity file empty.
+   - Tap Test connection. Trust the key only if its fingerprint is the one `roam setup` printed for that machine.
+2. **Projects.** Make both, then open each one's Settings and use Disable here on what the last column names:
+
+   | Name | Machine | Folder | Disable here |
+   |---|---|---|---|
+   | Quick Budget | `quick-budget` | `/home/node/quick-budget` | This device, `web` |
+   | Research | `web` | `/home/node` | This device, `quick-budget` |
+
+3. **Test that This device is blocked.** In a session of each project, ask the agent to work on This device: it must be refused. `roam check` can't test this, and the keys are there.
+4. **Model key**, only after step 3. In Global's Settings, open the OpenRouter provider and enter its key. For Anthropic, use an API key from its Console; the plan sign-in uses extra usage.
+5. **MCP servers.** In the project's Settings, not Global's: + New → MCP server.
+
+   | Project | Name | Web address | Sign in | Its Tools must list |
+   |---|---|---|---|---|
+   | Quick Budget | `supabase-dev` | the one `roam setup` printed | yes, to the organization that has Dev | `execute_sql` |
+   | Research | `parallel-search` | `https://mcp.parallel.ai/mcp` | no, and no key | `web_search`, `web_fetch` |
+
+   If the last page of the sign-in doesn't load, copy its address and paste it in Roam.
+
+## 8. Clients
 
 Mac `~/.ssh/config`, above `Host *` (keeps 1Password out of it; Tailscale SSH needs no key):
 ```

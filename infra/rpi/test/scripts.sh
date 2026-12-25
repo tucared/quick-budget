@@ -97,6 +97,32 @@ out=$(roam check "npm registry" "reaches the internet") || bad "roam check with 
 out=$(roam check "npm registry" "no such test") && bad "roam check accepts a name that no test has: $out"
 ok "roam check runs only the tests it is asked for"
 
+out=$(roam setup) || bad "roam setup: $out"
+grep -q 'project_ref=madeupproject&' <<<"$out" || bad "roam setup doesn't print the values for Roam's page: $out"
+ok "roam setup"
+
+# A clone that is behind, as on the rpi.
+mkdir -p "$t/origin/infra"
+cp -r "$here" "$t/origin/infra/rpi"
+commit() { git -C "$t/origin" add -A && git -C "$t/origin" -c user.name=t -c user.email=t@t commit -qm "$1"; }
+git init -q -b main "$t/origin"
+commit first
+git clone -q "$t/origin" "$t/clone"
+update() { run "$t/clone/infra/rpi/roam" update 2>&1; }
+up_to_date() { [[ $(git -C "$t/clone" rev-parse HEAD) == $(git -C "$t/origin" rev-parse HEAD) ]]; }
+echo more | tee -a "$t/origin/infra/rpi/README.md" "$t/origin/infra/rpi/test/scripts.sh" "$t/origin/infra/rpi/host/nftables.conf" >/dev/null
+commit "docs, tests and host files"
+out=$(update </dev/null) || bad "roam update with new docs: $out"
+grep -q 'keeps running' <<<"$out" && up_to_date || bad "roam update with new docs must not restart: $out"
+grep -q '^host/ changed' <<<"$out" || bad "roam update doesn't mention the files to install by hand: $out"
+echo more >> "$t/origin/infra/rpi/web-instructions.md"
+commit "a file that a container mounts"
+out=$(printf 'n\nn\n' | update) || bad "roam update, refused: $out"
+! up_to_date || bad "roam update installs what the owner refused"
+out=$(printf 'n\ny\n' | update) || bad "roam update: $out"
+grep -q '^Ready' <<<"$out" && up_to_date || bad "roam update must restart for a mounted file: $out"
+ok "roam update restarts only when it must"
+
 touch "$t/down_web"
 rm "$t/token"
 out=$(roam restart) || bad "roam restart with web down: $out"

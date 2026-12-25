@@ -35,15 +35,14 @@ To manage it: `ssh rpi`, then `roam`. Without a word after it, it shows a menu.
 |---|---|
 | `roam start` / `stop` / `restart` | Conversations and files are kept |
 | `roam status` | What runs, memory, disk |
-| `roam check` | Tests what must work, and what must be blocked |
+| `roam check` | Tests what must work, and what must be blocked. With names after it, only the tests that start with them |
 | `roam logs` | What went wrong, refused websites included |
-| `roam update` | Shows what changed in this folder on `main`, installs it, restarts |
+| `roam update` | Shows what changed in this folder on `main` and installs it. Restarts only if something that runs changed |
 | `roam link` | Signs in a new browser. The link works once, for 10 minutes. Never share it |
 | `roam upgrade` | Newest Pi Roam. No way back, and there is no backup |
 | `roam github` | Connects the GitHub App, or its new key |
 | `roam github-token` | Renews the agents' GitHub token now. A timer does it every 30 minutes |
-| `roam mcp` | Shows how to give agents the Supabase and web search tools |
-| `roam setup` | All first-time steps, one by one. Safe to repeat |
+| `roam setup` | First-time setup, and the values for Roam's page (HOST.md §7). Safe to repeat |
 | `roam rebuild` / `shell` | Build the containers again / a shell in `quick-budget` (`roam shell web` for `web`) |
 | `roam delete-everything` | Conversations, settings, keys and unpushed files, after you type `DELETE` |
 
@@ -124,14 +123,14 @@ Start with `roam check`.
 | An agent can't reach a website | Expected if it isn't on the allowlist: `roam logs` names it, CHANGING.md adds it |
 | `gh: no GitHub token` or 401 | `roam github-token`. If that fails: `roam github` |
 | Supabase tools are missing | Open the MCP server in the project's Settings: sign in again or Reconnect |
-| Web search is missing or refused in Research | Missing: `roam mcp` shows the setup. Refused: probably the free rate limit; wait, or let the agent open pages with `curl` |
+| Web search is missing or refused in Research | Missing: HOST.md §7. Refused: probably the free rate limit; wait, or let the agent open pages with `curl` |
 | The machine is "Unavailable" | `roam start`, then `roam logs` |
 | `web` can't open a website | Expected for a private address, or a port other than 80 and 443. Anything else: `roam check`, then `roam logs` |
 | `ssh rpi` shows a link | Normal: Tailscale asks you to confirm every 12 hours |
 
 ## Known limits
 
-- **"This device" is blocked per project**, by "Disable here" in the project's Settings. A session started outside the project can still work there, next to the keys. `roam check` can't test this.
+- **"This device" is blocked per project**, by "Disable here" in the project's Settings. A session started outside the project can still work there, next to the keys. `roam check` can't test this: do it by hand, as in HOST.md §7.
 - An agent can misuse the GitHub token: push branches, edit PRs and issues, and label a PR `apply-to-dev`, which runs its migrations on Supabase Dev. Any host it reaches can receive data.
 - The approval rule covers the App only. Claude Code sessions act as the owner.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
