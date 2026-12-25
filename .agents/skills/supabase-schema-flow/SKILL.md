@@ -7,7 +7,7 @@ description: "Change the database: schema, RLS, views, functions, grants or migr
 
 ## Default: edit `supabase/schemas/`
 
-The `Dev: Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
+The `PR: Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
 
 Steps:
 
@@ -17,7 +17,7 @@ Steps:
 4. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
 5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
 
-On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `Dev: Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
+On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `PR: Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
 
 Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
 
@@ -33,7 +33,7 @@ Claude Code asks before every edit under `supabase/migrations/**` (`.claude/sett
 
 They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments explain why.
 
-Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `Dev: Generate Migration`.
+Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `PR: Generate Migration`.
 
 ## When you need a hand-authored migration
 
@@ -66,7 +66,7 @@ Views are NOT declared in `supabase/schemas/`. The body, options, and grants all
 - It doesn't diff `GRANT/REVOKE`, and Postgres drops a view's grants when the view is dropped — so any recreate leaves the view with only the owner's grants.
 - It emits an unconditional `DROP VIEW + CREATE OR REPLACE VIEW` on every `db diff` run regardless of whether anything actually changed, and again whenever a column is added/dropped/renamed on a referenced table (even when Postgres doesn't require the recreate).
 
-`dev-generate-migration.yml` strips any `budget_summary` view DDL migra emits from the auto-migration before counting `REAL_LINES`. For pure no-op emissions, the file becomes empty and gets dropped. For "side-effect" emissions (column add + view recreate), the column add survives but the recreate is removed — Postgres allows `ALTER TABLE ADD COLUMN` without touching dependent views, so skipping the recreate is safe AND preserves the view's options and grants. No manual follow-up migration needed for column adds.
+`pr-generate-migration.yml` strips any `budget_summary` view DDL migra emits from the auto-migration before counting `REAL_LINES`. For pure no-op emissions, the file becomes empty and gets dropped. For "side-effect" emissions (column add + view recreate), the column add survives but the recreate is removed — Postgres allows `ALTER TABLE ADD COLUMN` without touching dependent views, so skipping the recreate is safe AND preserves the view's options and grants. No manual follow-up migration needed for column adds.
 
 Steady-state options and grants are owned by `supabase/migrations/20260515190000_pin_budget_summary_view_options_and_grants.sql`: an idempotent block that applies `ALTER VIEW SET (security_invoker = true)` and its grants (`SELECT` to `authenticated` and `service_role`, revoked from `anon`). Run once at chain apply, never touched by migra again.
 
@@ -84,7 +84,7 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 Green leaves two things for you to check by reading the migration:
 
 - **Prod's rows**: the seeds are fake, so a new `NOT NULL` or `CHECK` can still fail on real data.
-- **Rights**: PGlite runs as superuser, Supabase doesn't. `Dev: Generate Migration` covers this on PRs that touch `supabase/schemas/`; a PR with only hand-authored migrations has no such cover.
+- **Rights**: PGlite runs as superuser, Supabase doesn't. `PR: Generate Migration` covers this on PRs that touch `supabase/schemas/`; a PR with only hand-authored migrations has no such cover.
 
 ## Dogfooding on Dev
 

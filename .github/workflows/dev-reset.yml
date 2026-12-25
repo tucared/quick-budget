@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 # One change to Dev at a time: a cron run, a push to main, or the apply-to-dev
-# job of dev-generate-migration.yml, which uses the same group.
+# job of pr-generate-migration.yml, which uses the same group.
 concurrency:
   group: reset-dev
   cancel-in-progress: false
