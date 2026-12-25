@@ -92,6 +92,11 @@ out=$(roam check) || true
 grep -qE '^(All good|[0-9]+ failed)' <<<"$out" || bad "roam check stops halfway: $out"
 ok "roam check runs to the end"
 
+out=$(roam check "npm registry" "reaches the internet") || bad "roam check with names: $out"
+[[ $(grep -cE '^  (ok|FAIL)  ' <<<"$out") == 2 ]] || bad "roam check with two names must run two tests: $out"
+out=$(roam check "npm registry" "no such test") && bad "roam check accepts a name that no test has: $out"
+ok "roam check runs only the tests it is asked for"
+
 touch "$t/down_web"
 rm "$t/token"
 out=$(roam restart) || bad "roam restart with web down: $out"

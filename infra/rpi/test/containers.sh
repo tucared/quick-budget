@@ -14,7 +14,15 @@ bad() { echo "::error::$1"; exit 1; }
 errors=$(mktemp)
 exec 2> >(tee "$errors" >&2)
 trap 'echo "::error::line $LINENO: $BASH_COMMAND: $(tail -n 3 "$errors" | tr "\n" " ")"' ERR
-trap '[[ $? == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
+trap 'code=$?; stage "" || true; echo "::notice title=Time per stage::$times"; [[ $code == 0 ]] || { podman ps -a; journalctl --user -n 80 --no-pager; "$roam" logs 80; }' EXIT
+
+# Starts a stage and ends the one before. The times are an annotation too, so they can be read without the log.
+current='' times='' began=0
+stage() { # name; empty to end the last one
+  [[ -z $current ]] || { times+="$current: $((SECONDS - began)) s. "; echo "      took $((SECONDS - began)) s"; }
+  current=$1 began=$SECONDS
+  [[ -z $1 ]] || echo "== $1"
+}
 
 # The failures of `roam check` and their reasons, on one line, without the expected one.
 unexpected() { awk '/^  FAIL  /{ show = !/Supabase Dev answers/ } /^  ok  /{ show = 0 } show' <<<"$1" | tr -s '\n ' ' '; }
@@ -37,12 +45,11 @@ expect_good() { # what is tested
   done
   bad "$1: roam check must have $passing ok, and fail only on Supabase Dev"
 }
-expect_fail() { # output of roam check, the test that must fail
-  grep -qF "  FAIL  $2" <<<"$1" || { echo "$1"; bad "roam check did not notice: $2"; }
-  echo "ok    roam check notices: $2"
+no_warning() { # what is tested, what `roam` printed
+  ! grep -q '^Warning' <<<"$2" || bad "$1: $(grep '^Warning' <<<"$2" | tr '\n' ' ')"
 }
 
-echo "== Install"
+stage "Install"
 ln -s "$(cd "$rpi/../.." && pwd)" "$HOME/sandbox-src"
 mkdir -p "$config" "$HOME/stand-in"
 printf "SUPABASE_DEV_REF='madeupproject'\nSUPABASE_DEV_PUBLISHABLE_KEY='made-up'\n" > "$config/.env"
@@ -50,6 +57,7 @@ printf "SUPABASE_DEV_REF='madeupproject'\nSUPABASE_DEV_PUBLISHABLE_KEY='made-up'
 openssl genrsa -out "$config/github-app.pem" 2048 2>/dev/null
 cat > "$HOME/stand-in/curl" <<'X'
 #!/bin/sh
+cat >/dev/null # roam sends the header on stdin: leaving before it is read fails roam, now and then
 case "$*" in *access_tokens) echo "{ \"token\": \"$GITHUB_TOKEN\" }" ;; *) echo '{ "id": 7 }' ;; esac
 X
 chmod +x "$HOME/stand-in/curl"
@@ -67,9 +75,14 @@ printf '[containers]\ndns_servers = ["1.1.1.1", "9.9.9.9"]\n' >> "$HOME/.config/
 echo 123 | "$roam" github
 systemctl --user enable "$rpi/roam.service"
 
-echo "== Start, as after a reboot"
+stage "Start, as after a reboot"
 systemctl --user start roam.service || bad "roam.service did not start"
-journalctl --user -u roam.service -n 15 --no-pager
+# Only what `roam` says itself, with the time of each build.
+started=$(journalctl --user -u roam.service -o cat --no-pager | grep -E '^(Built|First start|Started|Warning|Ready)') || true
+echo "$started"
+times+="$(grep '^Built' <<<"$started" | tr '\n' ',') " || true
+no_warning "the first start" "$started"
+stage "Tests after a fresh start"
 for name in roam-proxy quick-budget-proxy; do
   [[ $(podman inspect -f '{{.State.Running}}' "$name") == true ]] || bad "$name stopped: $(podman logs --tail 3 "$name" 2>&1 | tr '\n' ' ')"
   address=$(podman exec "$name" getent ahostsv4 api.github.com | awk 'NR == 1 { print $1 }') || true
@@ -80,7 +93,7 @@ page || bad "Roam's page doesn't answer"
 podman exec roam pi-roam --dir /data/pi | grep -q '/sign-in/owner/#' || bad "Roam gives no sign-in link"
 echo "ok    Roam's page and sign-in link"
 
-echo "== What roam check can't see"
+stage "What roam check can't see"
 [[ $(podman port roam-front) == "8787/tcp -> 127.0.0.1:8787" ]] || bad "Roam's port is open to the network: $(podman port roam-front)"
 networks=$(for name in "${all[@]}"; do
   echo "$name: $(podman inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$name")"
@@ -107,27 +120,29 @@ podman exec quick-budget cat /home/node/.config/pi/AGENTS.md | cmp - "$rpi/machi
 podman exec web cat /home/node/.config/pi/AGENTS.md | cmp - "$rpi/web-instructions.md" || bad "web has no instructions"
 echo "ok    ports, networks, privileges, instructions"
 
-echo "== The timer's unit gives a new GitHub token"
+stage "The timer's unit gives a new GitHub token"
 systemctl --user is-active --quiet roam-github-token.timer || bad "the timer is off"
 podman exec quick-budget rm /home/node/.ssh-server/github-token
 systemctl --user start roam-github-token.service || bad "roam-github-token.service failed"
 podman exec quick-budget test -s /home/node/.ssh-server/github-token || bad "no new token"
 echo "ok    the token comes back"
 
-echo "== A restart keeps conversations, work and keys"
+stage "A restart keeps conversations, work and keys"
 keys() { for name in quick-budget web; do podman exec "$name" cat /home/node/.ssh-server/host_key.pub; done; }
 before=$(keys)
 # Renaming this volume would start Roam empty on the rpi: the name is written here too, on purpose.
 podman volume exists roam-spike-data || bad "Roam's data volume has another name"
 podman exec roam touch /data/kept
 podman exec quick-budget touch /home/node/quick-budget/kept
-"$roam" restart
+out=$("$roam" restart 2>&1) || bad "roam restart: $out"
+echo "$out"
+no_warning "a restart" "$out"
 podman exec roam test -e /data/kept || bad "a restart loses Roam's conversations"
 podman exec quick-budget test -e /home/node/quick-budget/kept || bad "a restart loses agents' work"
 [[ $(keys) == "$before" ]] || bad "a machine changed its SSH host key: Roam would refuse it"
 expect_good "after a restart"
 
-echo "== roam check notices broken protections"
+stage "roam check notices broken protections"
 podman build -q -t localhost/web-proxy -f - "$rpi" <<'X'
 FROM localhost/web-proxy
 USER root
@@ -137,9 +152,14 @@ X
 "$roam" restart
 podman network connect roam-egress quick-budget
 podman network connect web-egress web
-out=$("$roam" check 2>&1) || true
-# It must still work: a dead proxy would fail the tests below too, and prove nothing.
-grep -q '  ok    reaches the internet' <<<"$out" || { echo "$out"; bad "web's proxy does not work"; }
-expect_fail "$out" "a public name that points to the home network"
-expect_fail "$out" "quick-budget to the internet without the proxy"
-expect_fail "$out" "the internet without the proxy"
+# Only these tests: with the protections gone, each of the others would wait for its time limit. The first `ok` is there
+# because a dead proxy would fail the tests below it too, and prove nothing.
+out=$("$roam" check "quick-budget to the internet without the proxy" "reaches the internet" \
+  "a public name that points to the home network" "the internet without the proxy" 2>&1) || true
+diff - <(grep -E '^  (ok|FAIL)  ' <<<"$out") <<'X' || { echo "$out"; bad "roam check does not notice broken protections"; }
+  FAIL  quick-budget to the internet without the proxy
+  ok    reaches the internet
+  FAIL  a public name that points to the home network (uses nip.io)
+  FAIL  the internet without the proxy
+X
+echo "ok    roam check notices all three"

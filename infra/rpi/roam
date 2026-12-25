@@ -233,20 +233,39 @@ status() {
   tailscale serve status 2>/dev/null | grep -q ":$port" || say "Tailscale does not publish Roam. Run: sudo tailscale serve --bg --https=$port 8787"
 }
 
+# `roam check NAME...` runs only the tests whose name starts with one of these. Empty: all of them.
+only=()
+tested=$'\n' # the names of the tests that ran, one per line
+wanted() { # test
+  local name
+  ((${#only[@]} > 0)) || return 0
+  for name in "${only[@]}"; do [[ $1 != "$name"* ]] || return 0; done
+  return 1
+}
+heading() { ((${#only[@]} > 0)) || say "$1"; }
+
 failures=0
 result() { # what, 0 when it passed
+  tested+=$1$'\n'
   if [[ $2 == 0 ]]; then say "  ok    $1"; else say "  FAIL  $1"; failures=$((failures + 1)); fi
 }
 # A failure says why: the last lines the test printed.
 passes() {
   local what=$1 code=0 out
   shift
+  wanted "$what" || return 0
   out=$("$@" 2>&1 | tr -d '\000') || code=$?
   result "$what" "$code"
   [[ $code == 0 ]] || say "        why: exit $code. $(tail -n 3 <<<"$out" | tr -s '\r\n' ' ' | cut -c 1-300)"
 }
 # A refused connection must not look the same as a broken check: the caller tests that SSH works first.
-refused() { local what=$1 code=1; shift; "$@" >/dev/null 2>&1 || code=0; result "$what" "$code"; }
+refused() {
+  local what=$1 code=1
+  shift
+  wanted "$what" || return 0
+  "$@" >/dev/null 2>&1 || code=0
+  result "$what" "$code"
+}
 # Squid must say itself that it refused: a closed port or a missing device would look blocked even with no rule.
 # --noproxy '': the machine's NO_PROXY would send local addresses past the proxy.
 squid_says() { # address, what Squid's error must be
@@ -256,17 +275,17 @@ squid_says() { # address, what Squid's error must be
 denied() { passes "$1" squid_says "$2" ERR_ACCESS_DENIED; }
 
 check_web() {
-  say "The web machine:"
+  heading "The web machine:"
   if ! on_machine web true 2>/dev/null; then
     # Its other tests would mean nothing: what can't start can't reach anything either.
     result "Roam reaches web over SSH" 1
     return
   fi
-  result "Roam reaches web over SSH" 0
+  passes "Roam reaches web over SSH" on_machine web true
   passes "reaches the internet" on_machine web 'curl -fsS -m 20 https://github.com -o /dev/null'
   passes "reads the repo from GitHub" on_machine web 'git ls-remote -q https://github.com/tucared/quick-budget HEAD | grep -q HEAD'
   passes "has no key" on_machine web '! env | grep -qiE "token|key|supabase|openrouter|gh_"'
-  say "Blocked for web:"
+  heading "Blocked for web:"
   denied "its proxy's own localhost" http://127.0.0.1/
   denied "Roam" http://10.89.8.3/
   denied "quick-budget" http://10.89.9.3/
@@ -284,11 +303,12 @@ check_web() {
   refused "quick-budget without the proxy" on_machine web 'timeout 5 bash -c "exec 3<>/dev/tcp/10.89.9.3/2222"'
 }
 
-check() {
-  failures=0
+check() { # nothing for all tests, or the start of some tests' names
+  local name
+  only=("$@")
   running roam && running quick-budget || die "not running; run: roam start"
   on_machine quick-budget true || die "Roam can't reach quick-budget over SSH; see: roam logs"
-  say "Works:"
+  heading "Works:"
   passes "Roam reaches quick-budget over SSH" on_machine quick-budget true
   passes "the repo is there" on_machine quick-budget 'git -C ~/quick-budget rev-parse HEAD'
   passes "GitHub accepts the App's token" on_machine quick-budget 'gh api installation/repositories'
@@ -300,7 +320,7 @@ check() {
   # Not platform.claude.com: it rate-limits datacenter IPs, such as the GitHub runner that runs this.
   passes "Roam reaches Anthropic" podman exec roam curl -sS -m 20 -o /dev/null https://api.anthropic.com/v1/models
   passes "Roam reaches the Parallel MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.parallel.ai/mcp
-  say "Blocked:"
+  heading "Blocked:"
   refused "quick-budget to Roam (machine network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" on_machine quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   refused "quick-budget to another website" on_machine quick-budget 'curl -fsS -m 10 https://example.com'
@@ -313,12 +333,12 @@ check() {
   passes "no OpenRouter key or Supabase token in quick-budget" on_machine quick-budget '! env | grep -qiE "openrouter|supabase"'
   check_web
   say ""
-  if ((failures == 0)); then
-    say "All good. By hand, in a Quick Budget session: ask the agent to work on This device. It must be refused."
-  else
+  if ((failures > 0)); then
     say "$failures failed. See: roam logs"
     return 1
   fi
+  for name in "${only[@]}"; do [[ $tested == *$'\n'"$name"* ]] || die "no test has a name that starts with: $name"; done
+  say "All good."
 }
 
 logs() {
@@ -525,6 +545,7 @@ Less often:
 roam github     connect the GitHub App the agents act as
 roam github-token  renew the agents' GitHub token now
 roam mcp        how to give agents the Supabase and web search tools
+roam check NAME...  only the tests whose name starts with NAME
 roam restart    stop, then start
 roam rebuild    build the containers again
 roam shell      a shell in quick-budget (or: roam shell web)
@@ -559,7 +580,8 @@ TEXT
 
 command=${1:-menu}
 case $command in
-menu | start | link | status | check | update | upgrade | rebuild | setup | github | mcp | help) "$command" ;;
+menu | start | link | status | update | upgrade | rebuild | setup | github | mcp | help) "$command" ;;
+check) check "${@:2}" ;;
 stop) stop ;;
 restart) stop quiet; start ;;
 logs) logs "${2:-40}" ;;
