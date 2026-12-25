@@ -45,7 +45,7 @@ jobs:
           sudo tar -xz -C /usr/local/bin --strip-components=1 -f /tmp/age.tgz age/age
           age --version
 
-      - name: Run pg_dump and encrypt
+      - name: Dump, check and encrypt
         env:
           # Port 5432 is the pooler's session mode: pg_dump relies on session
           # settings, which transaction mode (6543) doesn't keep.

@@ -23,21 +23,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quick:
+  scripts:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: infra/rpi/test/quick.sh
-      - run: shellcheck -S warning infra/rpi/roam infra/rpi/*.sh infra/rpi/test/*.sh
+      - name: Test the scripts
+        run: infra/rpi/test/scripts.sh
+      - name: Lint the scripts
+        run: shellcheck -S warning infra/rpi/roam infra/rpi/*.sh infra/rpi/test/*.sh
 
   containers:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Give podman a user session, as on the rpi
@@ -46,6 +50,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
           podman version
-      - run: infra/rpi/test/containers.sh
+      - name: Test the containers
+        run: infra/rpi/test/containers.sh
         env:
           GITHUB_TOKEN: ${{ github.token }}

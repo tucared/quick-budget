@@ -22,7 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [lint, typecheck, test]
+        include:
+          - { check: lint, script: lint }
+          - { check: typecheck, script: typecheck }
+          - { check: unit-tests, script: test }
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,11 +44,11 @@ jobs:
         run: npm ci
 
       - name: Run ${{ matrix.check }}
-        run: npm run ${{ matrix.check }}
+        run: npm run ${{ matrix.script }}
 
   # Builds a database from every migration and the seeds, then runs the tests in
   # supabase/tests/.
-  database:
+  database-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
