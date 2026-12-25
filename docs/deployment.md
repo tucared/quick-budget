@@ -90,15 +90,14 @@ The workflows need access to both databases.
 2. In the repo's **Settings → Environments**, use the two that Vercel created:
    - **`Production`** is Prod. Limit its deployment branches to `main`, so no other branch gets Prod secrets.
    - **`Preview`** is Dev. Leave it unrestricted: the `apply-to-dev` job runs on PR branches.
-3. Add these to **each** environment, with that project's values. Keep them out of the repository-level secrets.
+3. Add these to **each** environment, with that project's values, unless the table names one environment. Keep them out of the repository-level secrets.
 
 | Name | Kind | Used by | What |
 |---|---|---|---|
 | `SUPABASE_ACCESS_TOKEN` | secret | migrate-prod, reset-dev, apply-to-dev | The token from step 1 |
 | `SUPABASE_PROJECT_REF` | secret | all | Project ref (Project Settings) |
 | `SUPABASE_DB_PASSWORD` | secret | all | Database password |
-| `SUPABASE_POOLER_HOST` | variable | backup-prod, reset-dev | Pooler host, e.g. `aws-0-eu-west-3.pooler.supabase.com` (Connect) |
-| `DEV_SEED_PASSWORD` | secret, `Preview` only | reset-dev | Optional: replaces the public password of the Dev users after each reset |
+| `SUPABASE_POOLER_HOST` | variable, `Production` only | backup-prod | Pooler host, e.g. `aws-0-eu-west-3.pooler.supabase.com` (Connect) |
 
 ## 5. Set up backups
 

@@ -12,8 +12,10 @@ Running Quick Budget once it is [deployed](./deployment.md).
 | `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
 | `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
 | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
-| `reset-dev.yml` | Daily 05:00 UTC; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
-| `backup-prod.yml` | Daily 03:00 UTC | Encrypted dump of Prod, kept 90 days |
+| `reset-dev.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
+| `backup-prod.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
+
+The daily runs are scheduled for 03:17 (backup) and 05:17 UTC (reset), but GitHub often starts them hours late.
 
 To reset Dev or back up Prod at any time, use **Actions → the workflow → Run workflow**.
 
