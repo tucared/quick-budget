@@ -26,17 +26,6 @@ The seeds are for Dev only: they create users whose passwords are public in this
 
 These settings live in each project's dashboard, under **Authentication**. Do them in both projects, before the app points at them.
 
-### Redirect URLs
-
-URL Configuration:
-
-| | Site URL | Redirect URLs |
-|---|---|---|
-| **Prod** | `https://quick-budget-xi.vercel.app` | `https://quick-budget-xi.vercel.app/**` |
-| **Dev** | `https://quick-budget-tucareds-projects.vercel.app` | `https://*-tucareds-projects.vercel.app/**` (covers every preview) |
-
-Password recovery returns to `/auth/callback`. If you narrow the redirect URLs, keep that path in them: otherwise Supabase silently sends the link to the Site URL, and recovery breaks. `localhost` isn't allowed by default: to test recovery from a local app against Dev, add `http://localhost:3000/**` there.
-
 ### Signing keys
 
 Signing Keys → rotate the active key to **ES256** (P-256). The app rejects every token signed with the older HMAC keys, because they have no public key to check against (`src/lib/server/jwt-verify.ts`).
@@ -59,10 +48,6 @@ The hook adds `household_id` to the token. The app and the row-level security po
 - The setting survives the daily Dev reset.
 
 [Supabase's guide](https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook) describes the hook in full.
-
-### Email
-
-SMTP Settings → add a custom provider on Prod (Resend, SendGrid, SES, Postmark…), with a sender your domain may use. Password recovery and new users depend on these emails. Supabase's built-in sender allows only a few an hour: adding two users can be enough to hit `429 over_email_send_rate_limit`.
 
 ### Signups
 
