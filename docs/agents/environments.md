@@ -12,7 +12,7 @@ The rules in `AGENTS.md` hold everywhere. The tools don't: find your row first.
 | Browser | `npx agent-browser` | no browser | `npx agent-browser` with extra flags | `npx agent-browser` |
 | Internet | allowlist only | open, private addresses refused; web search through the Parallel MCP | see its doc | open |
 | On GitHub you are | the App `tucared-pi-agent`: can't merge | nobody: a public clone, nothing pushed | the owner: could merge | the owner: could merge |
-| Details | [infra/rpi/README.md](../../infra/rpi/README.md) | [web-instructions.md](../../infra/rpi/web-instructions.md) | [cloud-environment.md](./cloud-environment.md) | [README.md](../../README.md) |
+| Details | [infra/rpi/README.md](../../infra/rpi/README.md) | [web-instructions.md](../../infra/rpi/web-instructions.md) | [cloud-environment.md](./cloud-environment.md) | [development.md](../development.md) |
 
 The owner merges, everywhere, also where GitHub would let you.
 

@@ -5,7 +5,7 @@
 //
 // After running this, uncomment `signing_keys_path = "./signing_keys.json"` in
 // supabase/config.toml and restart the local stack (`supabase stop && supabase
-// start`). See README "Quick Start" for the full bootstrap.
+// start`). See docs/development.md, "Signing keys".
 
 import { writeFile } from "node:fs/promises"
 import { randomUUID } from "node:crypto"

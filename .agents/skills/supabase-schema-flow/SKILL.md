@@ -112,7 +112,7 @@ The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/sc
 
 ## CI
 
-Every workflow, its trigger and what it does: [DEPLOYMENT.md](../../../DEPLOYMENT.md#cicd-pipeline). On merge, `Migrate Prod` applies the migrations to production and `Reset Dev` rebuilds Dev.
+Every workflow, its trigger and what it does: [operations.md](../../../docs/operations.md#cicd-pipeline). On merge, `Migrate Prod` applies the migrations to production and `Reset Dev` rebuilds Dev.
 
 ## Supabase CLI version
 
