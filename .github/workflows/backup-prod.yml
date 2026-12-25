@@ -1,4 +1,4 @@
-name: Backup Prod
+name: "Prod: Backup"
 
 # Runs every day. GitHub often starts it hours late. Off the hour, there is less
 # of a queue.

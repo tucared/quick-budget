@@ -4,15 +4,15 @@ Running Quick Budget once it is [deployed](./deployment.md).
 
 ## CI/CD pipeline
 
-| Workflow | Trigger | What it does |
-|---|---|---|
-| `checks.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
-| `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
-| `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
-| `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
-| `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
-| `reset-dev.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
-| `backup-prod.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
+| Workflow | File | Trigger | What it does |
+|---|---|---|---|
+| Check: Required | `checks.yml` | Every PR; push to `main` | Required to merge. Lint, type check, unit tests, and `npm run test:db`: builds a database from all migrations and seeds in PGlite, then runs `supabase/tests/` |
+| Check: Packages | `audit-packages.yml` | Every PR; Mondays; push to `main` that touches `package.json` or `package-lock.json` | Fails on high or critical CVEs in production dependencies. Not required to merge |
+| Dev: Generate Migration | `generate-migration.yml` | PR touching `supabase/schemas/**`; again when `apply-to-dev` is added | Commits the generated migration and TypeScript types to the PR. With the `apply-to-dev` label, also applies the migration to Dev |
+| Check: Raspberry Pi | `rpi.yml` | PR or push to `main` touching `infra/rpi/**` | Builds and starts the Raspberry Pi's containers, then runs `roam check` |
+| Prod: Migrate | `migrate-prod.yml` | Push to `main` touching `supabase/migrations/**` | Applies the migrations to Prod, then fails on advisor errors such as missing RLS |
+| Dev: Reset | `reset-dev.yml` | Daily; push to `main` touching `supabase/**` | Rebuilds Dev from migrations and seeds |
+| Prod: Backup | `backup-prod.yml` | Daily | Encrypted dump of Prod, kept 90 days. Red if a table is missing from it |
 
 The daily runs are scheduled for 03:17 (backup) and 05:17 UTC (reset), but GitHub often starts them hours late.
 
@@ -26,7 +26,7 @@ Merging applies the migration to Prod. How to write one is in [`supabase-schema-
 
 - Read the SQL the bot produced, especially RLS on any new table.
 - GitHub starts no checks on the bot's commit. The PR can merge only after one more push to the branch, even an empty commit.
-- Before a risky change, run **Backup Prod**.
+- Before a risky change, run **Prod: Backup**.
 
 ## Add a user
 
@@ -67,7 +67,7 @@ You need `age` 1.3.0 or later for the steps below: `brew upgrade age`, or its [r
 
 ### Restore
 
-1. Download the artifact from **Actions → Backup Prod**, and unzip it.
+1. Download the artifact from **Actions → Prod: Backup**, and unzip it.
 2. Decrypt it with the private key from 1Password, then restore:
    ```bash
    age -d -i ~/quick-budget-backup-key.txt \
@@ -95,7 +95,7 @@ pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges --clean --if-exists \
 
 ## Update dependencies
 
-There is no update bot and no fixed rhythm. Update when **Audit Packages** is red, or when you want to: ask an agent to follow this section.
+There is no update bot and no fixed rhythm. Update when **Check: Packages** is red, or when you want to: ask an agent to follow this section.
 
 **The audit is red:** update only what it reports, in a PR of its own.
 
@@ -116,7 +116,7 @@ Then:
 1. Run `npm audit`, lint, typecheck, Vitest, `npm run test:db` and `npm run build`.
 2. Try the app in a browser: the checks don't cover the screens, and a merge deploys to production.
 3. Open one PR for the app and one for `infra/rpi/`. Agents on the Raspberry Pi can't change workflows: they give the owner those edits.
-4. After the merge, run `Backup Prod` if `age` changed, and `Reset Dev` and `Migrate Prod` if the Supabase CLI or its action changed.
+4. After the merge, run `Prod: Backup` if `age` changed, and `Dev: Reset` and `Prod: Migrate` if the Supabase CLI or its action changed.
 
 ## Upgrade Postgres
 
@@ -125,7 +125,7 @@ Postgres 17 everywhere. Four places decide it, and nothing keeps them equal for 
 | Where | Set by |
 |---|---|
 | Dev and Prod | Supabase, per project: Dashboard → Settings → General → "Upgrade project". Nothing in this repo changes it |
-| Local Supabase and `Generate Migration` | `major_version` in `supabase/config.toml` |
+| Local Supabase and `Dev: Generate Migration` | `major_version` in `supabase/config.toml` |
 | `npm run test:db` | `@electric-sql/pglite` in `scripts/test-database/package.json`: 0.4 is Postgres 17, 0.5 is 18, 0.6 is 19 |
 | Backups | `postgresql-client-17` in `backup-prod.yml`. `pg_dump` refuses a server newer than itself |
 
@@ -137,10 +137,10 @@ An upgrade needs no migration and keeps the data. But every new database replays
 
 **Major version**, once Supabase offers it. Merge no other database change until the end:
 
-1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `Generate Migration` on the branch: it must produce no migration.
-2. Upgrade Dev, run `Reset Dev`, and check the app.
-3. Raise the client in `backup-prod.yml` (a newer `pg_dump` reads older servers), then run `Backup Prod`.
-4. Upgrade Prod, run `Backup Prod` again, and merge the PR.
+1. In a PR, raise `major_version` and PGlite. From 0.5 on, `pgtap` comes from its own package, `@electric-sql/pglite-pgtap`. Get `npm run test:db` green, and run `Dev: Generate Migration` on the branch: it must produce no migration.
+2. Upgrade Dev, run `Dev: Reset`, and check the app.
+3. Raise the client in `backup-prod.yml` (a newer `pg_dump` reads older servers), then run `Prod: Backup`.
+4. Upgrade Prod, run `Prod: Backup` again, and merge the PR.
 
 [Supabase's guide](https://supabase.com/docs/guides/platform/upgrading) lists what blocks an upgrade.
 

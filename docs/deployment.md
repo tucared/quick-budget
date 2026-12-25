@@ -101,4 +101,4 @@ The workflows need access to both databases.
 
 ## 5. Set up backups
 
-Supabase's free tier has none, so `backup-prod.yml` makes them. Create a key pair as in [Rotate the backup key](./operations.md#rotate-the-backup-key), then run **Actions → Backup Prod → Run workflow** and check that it uploads a file.
+Supabase's free tier has none, so `backup-prod.yml` makes them. Create a key pair as in [Rotate the backup key](./operations.md#rotate-the-backup-key), then run **Actions → Prod: Backup → Run workflow** and check that it uploads a file.

@@ -1,4 +1,4 @@
-name: Raspberry Pi
+name: "Check: Raspberry Pi"
 
 # Builds and starts the containers of infra/rpi for real, on the rpi's processor type, and tries what must be blocked.
 # Agents write these scripts but can't run podman where they work, and a mistake there stops Roam on the owner's phone.
