@@ -3,7 +3,7 @@ import {
   expenseFields,
   publicSyncErrorMessage,
   refuseRemovingAll,
-  EmptyRegistryError,
+  NothingToSyncError,
 } from "./sync"
 import type { MemberMap, ReconcileEntry } from "./mapping"
 import type { FetchedRegistry, TricountMembership } from "./types"
@@ -166,47 +166,60 @@ describe("refuseRemovingAll", () => {
     expect(refusal(memberMap)).toBeNull()
   })
 
-  it("refuses when no entries came back, whoever is mapped", () => {
-    expect(refusal(NOBODY, { entries: [] })).toContain("returned no entries")
-    expect(refusal(ANA, { entries: [] })).toContain("returned no entries")
-  })
+  const NO_REMAP = "If not, try again later."
+  const REMAP = "If not, check the member mapping or try again later."
 
   it.each<[string, Partial<FetchedRegistry>]>([
+    ["no entries", { entries: [] }],
     ["unknown entry type", { entries: [entry({ type_transaction: "EXPENSE" })] }],
     ["unknown entry status", { entries: [entry({ status: "OPEN" })] }],
     ["unreadable date", { entries: [entry({ date: "07/06/2026" })] }],
     ["no payer and no allocations", { entries: [entry({ membership_owned: undefined, allocations: [] })] }],
-    ["empty member list", { members: [] }],
-    ["member list with other ids", { members: [{ id: 71, name: "Ana" }] }],
+    ["no participants", { members: [] }],
+    ["participants with other ids", { members: [{ id: 71, name: "Ana" }] }],
   ])("refuses when nothing could be read, whoever is mapped: %s", (_, registry) => {
-    expect(refusal(NOBODY, registry)).toContain("could be read")
-    expect(refusal(ANA, registry)).toContain("could be read")
+    expect(refusal(NOBODY, registry)).toContain(NO_REMAP)
+    expect(refusal(ANA, registry)).toContain("nothing that could be synced")
   })
 
-  it("refuses when someone is mapped but no entry involves them", () => {
-    const entries = [entry({ membership_owned: membership(2), allocations: [alloc(2, "-20.00")] })]
-    expect(refusal(ANA, { entries })).toContain("mapped to a household member")
+  const outsidersOnly = entry({ membership_owned: membership(2), allocations: [alloc(2, "-20.00")] })
+
+  it.each<[string, Entry[]]>([
+    ["no entry involves them", [outsidersOnly]],
+    ["their only entry was deleted", [outsidersOnly, entry({ id: 1, status: "DELETED" })]],
+    ["their only entry is a settlement", [outsidersOnly, entry({ id: 1, type_transaction: "BALANCE" })]],
+  ])("refuses when a participant is mapped but %s", (_, entries) => {
+    expect(refusal(ANA, { entries })).toContain(REMAP)
   })
 
-  it("refuses when the mapped id is gone from a registry that still reads fine", () => {
-    expect(refusal({ "71": "u1", "72": null })).toContain("mapped to a household member")
+  it("refuses when the mapped participant is no longer listed, without suggesting the mapping", () => {
+    // The mapping editor only lists current participants.
+    expect(refusal({ "71": "u1", "72": null })).toContain(NO_REMAP)
+    expect(refusal(ANA, { members: [{ id: 2, name: "Friend" }] })).toContain(NO_REMAP)
   })
 
-  it("refuses when the mapping points at a user who left the household", () => {
+  it("refuses when the mapping points at a member who left the household", () => {
     // resolveMembers calls this participant excluded, but nobody chose that.
-    expect(refusal({ "1": "left-the-household", "2": null })).toContain("mapped to a household member")
+    expect(refusal({ "1": "left-the-household", "2": null })).toContain(REMAP)
   })
 
-  it("names the tricount and counts the entries at stake", () => {
-    expect(refusal(ANA, { entries: [] }, 1)).toContain('"Trip" returned no entries while 1 synced entry exists')
-    expect(refusal(ANA, { entries: [] }, 5)).toContain("while 5 synced entries exist")
+  it("names the tricount and counts the synced entries", () => {
+    expect(refusal(ANA, {}, 1)).toBe(
+      'Tricount returned nothing that could be synced for your household in "Trip", ' +
+        "so its 1 synced entry was kept. If that is right, use Unlink & delete. " +
+        "If not, check the member mapping or try again later."
+    )
+    expect(refusal(NOBODY, { entries: [] }, 5)).toBe(
+      'Tricount returned nothing that could be synced for your household in "Trip", ' +
+        "so its 5 synced entries were kept. If that is right, use Unlink & delete. If not, try again later."
+    )
   })
 })
 
 describe("publicSyncErrorMessage", () => {
-  it("passes the shape-drift abort message through verbatim", () => {
-    const message = '"Trip" returned no entries while 5 synced entries exist — sync aborted.'
-    expect(publicSyncErrorMessage(new EmptyRegistryError(message))).toBe(message)
+  it("passes a message written for the person through verbatim", () => {
+    const message = "Tricount returned nothing that could be synced."
+    expect(publicSyncErrorMessage(new NothingToSyncError(message))).toBe(message)
   })
 
   it("launders internal errors instead of leaking raw detail", () => {

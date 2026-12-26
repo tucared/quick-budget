@@ -6,6 +6,7 @@ import { fetchExchangeRate } from "@/lib/exchange-rate-api"
 import { getErrorMessage } from "@/lib/error-handler"
 import { round2 } from "@/lib/split-utils"
 import { fetchRegistry } from "./client"
+import { UserFacingSyncError } from "./errors"
 import {
   resolveMembers,
   mapReconcileEntry,
@@ -33,27 +34,20 @@ export interface SyncResult {
 }
 
 /**
- * A sync failure whose message is written for the user and surfaced verbatim
- * (unlike other sync errors, which are laundered) because the situation needs
- * a human decision.
- */
-export class UserFacingSyncError extends Error {}
-
-/**
  * Raised by the shape-drift guard in {@link runSync}: nothing is left to mirror
  * while the ledger still has rows, and {@link refuseRemovingAll} doesn't trust it.
  */
-export class EmptyRegistryError extends UserFacingSyncError {}
+export class NothingToSyncError extends UserFacingSyncError {}
 
 /**
  * Whether a sync that found nothing to mirror may remove all `syncedCount`
- * ledger entries: null when it may, else the reason not to, for the user.
+ * ledger entries: null when it may, else the reason not to, as shown to the person.
  *
  * Tricount's response is undocumented, so an empty result more likely means its
  * shape drifted than that everything is gone. It is trusted only when the saved
  * mapping itself maps nobody and the registry is still readable. The mapping is
- * read as saved, not as resolved: a member list that drifted, or a user who left
- * the household, also resolves to nobody, but nobody chose that.
+ * read as saved, not as resolved: a participant list that drifted, or a member
+ * who left the household, also resolves to nobody, but nobody chose that.
  */
 export function refuseRemovingAll(
   registry: FetchedRegistry,
@@ -61,32 +55,19 @@ export function refuseRemovingAll(
   timeZone: string,
   syncedCount: number
 ): string | null {
-  const refuse = (finding: string, wayOut: string) =>
-    `"${registry.title}" ${finding} while ${syncedCount} synced ` +
-    `${syncedCount === 1 ? "entry exists" : "entries exist"} — sync aborted to avoid ` +
-    `deleting them. ${wayOut}`
-
-  if (registry.entries.length === 0) {
-    return refuse(
-      "returned no entries",
-      "If this tricount was genuinely emptied, use Unlink & delete."
-    )
-  }
   // Readable: were every participant mapped, some entry would be mirrored.
   const everyone = new Set(registry.members.map((m) => m.id))
-  if (!registry.entries.some((e) => mapReconcileEntry(e, everyone, timeZone))) {
-    return refuse(
-      "returned no expense or income that could be read",
-      "If this tricount genuinely has none left, use Unlink & delete."
-    )
-  }
-  if (Object.values(memberMap).some(Boolean)) {
-    return refuse(
-      "returned no entry involving anyone mapped to a household member",
-      "Check the member mapping, or use Unlink & delete if your household has no part in it anymore."
-    )
-  }
-  return null
+  const readable = registry.entries.some((e) => mapReconcileEntry(e, everyone, timeZone))
+  if (readable && !Object.values(memberMap).some(Boolean)) return null
+
+  // The mapping editor lists only current participants: it can't help with others.
+  const canRemap = registry.members.some((m) => memberMap[String(m.id)])
+  return (
+    `Tricount returned nothing that could be synced for your household in "${registry.title}", ` +
+    `so its ${syncedCount} synced ${syncedCount === 1 ? "entry was" : "entries were"} kept. ` +
+    "If that is right, use Unlink & delete. If not, " +
+    (canRemap ? "check the member mapping or try again later." : "try again later.")
+  )
 }
 
 /**
@@ -297,7 +278,7 @@ export async function runSync(
   // let a later good sync self-heal.
   if (desired.size === 0 && existing.size > 0) {
     const refusal = refuseRemovingAll(registry, manual, link.timezone, existing.size)
-    if (refusal) throw new EmptyRegistryError(refusal)
+    if (refusal) throw new NothingToSyncError(refusal)
   }
 
   const rateCache = new Map<string, number | null>()
@@ -538,7 +519,7 @@ export async function runSyncAll(
       out.push({ linkId: link.id, title: result.title, result })
     } catch (e) {
       // Raw detail stays server-side; the Sync tab gets a laundered message
-      // (the shape-drift "registry empty" abort keeps its distinct text).
+      // (a UserFacingSyncError keeps its own text).
       console.error(`Tricount sync failed for link ${link.id}:`, e)
       out.push({
         linkId: link.id,
