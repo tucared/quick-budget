@@ -176,7 +176,7 @@ export async function runSync(
   if (usersError) throw new Error(`Failed to load household users: ${usersError.message}`)
 
   const { data: ledger, error: mapError } = await readLedger(supabase, link.id)
-  if (mapError) throw new Error(`Failed to load sync map: ${mapError.message}`)
+  if (mapError) throw new Error(`Failed to load sync ledger: ${mapError.message}`)
 
   const plan = planSync({
     registry,
@@ -220,7 +220,7 @@ export async function runSync(
     // behind: leave both to the next sync.
     const { error } = await (table === "expenses" ? removal : removal.is("expense_id", null))
     if (error) {
-      const what = table === "expenses" ? "expense" : "sync map"
+      const what = table === "expenses" ? "expense" : "ledger row"
       throw new Error(`Failed to delete ${what}: ${error.message}`)
     }
   }

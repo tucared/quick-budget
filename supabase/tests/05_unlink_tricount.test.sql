@@ -2,6 +2,8 @@
 -- else, or leaves everything.
 --
 -- Runs unlink_tricount as a signed-in member. Everything is rolled back.
+-- One connection can't overlap with itself: that an unlink and a sync take turns
+-- is not tested here.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT * FROM no_plan();
