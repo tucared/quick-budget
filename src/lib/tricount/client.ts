@@ -1,6 +1,7 @@
 import "server-only"
 import { generateKeyPairSync, randomUUID } from "node:crypto"
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout"
+import { UserFacingSyncError } from "./errors"
 import type { FetchedRegistry, TricountMembership } from "./types"
 
 // Read-only client for Tricount's undocumented app backend (bunq infra).
@@ -97,9 +98,20 @@ async function authenticate(): Promise<{ token: string; userId: number; headers:
 
 /**
  * Fetch and normalize a tricount registry by its public share token.
- * @throws on auth/network failure or when the token resolves to no registry.
+ * @throws UserFacingSyncError, whatever went wrong; the detail is its `cause`.
  */
 export async function fetchRegistry(token: string): Promise<FetchedRegistry> {
+  try {
+    return await requestRegistry(token)
+  } catch (error) {
+    if (error instanceof UserFacingSyncError) throw error
+    throw new UserFacingSyncError("Tricount isn't answering properly. Try again later.", {
+      cause: error,
+    })
+  }
+}
+
+async function requestRegistry(token: string): Promise<FetchedRegistry> {
   const { token: authToken, userId, headers } = await authenticate()
 
   const res = await fetchWithTimeout(
@@ -112,6 +124,10 @@ export async function fetchRegistry(token: string): Promise<FetchedRegistry> {
   }
 
   const json = (await res.json()) as { Response?: Array<{ Registry?: unknown }> }
+  // How Tricount answers an unknown share code: HTTP 200 and an empty list.
+  if (json.Response?.length === 0) {
+    throw new UserFacingSyncError("This tricount can't be found. Check that its link is right.")
+  }
   const registry = json.Response?.[0]?.Registry as
     | {
         title: string
@@ -122,7 +138,7 @@ export async function fetchRegistry(token: string): Promise<FetchedRegistry> {
     | undefined
 
   if (!registry) {
-    throw new Error("Tricount registry not found for the provided link")
+    throw new Error("Tricount response has no registry")
   }
 
   return {

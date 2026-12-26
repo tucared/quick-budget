@@ -56,8 +56,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ configured: results.length > 0, results })
   } catch (error) {
     // Raw detail (Postgres text, upstream HTTP bodies) stays server-side; the
-    // client gets a laundered message (the shape-drift "registry empty" abort
-    // keeps its distinct text).
+    // client gets a laundered message (a UserFacingSyncError keeps its own text).
     console.error("Tricount sync failed:", error)
     return NextResponse.json({ error: publicSyncErrorMessage(error) }, { status: 502 })
   }
