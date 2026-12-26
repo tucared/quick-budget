@@ -227,7 +227,7 @@ export async function getSyncedExpenseTitles(): Promise<Record<string, string>> 
   for (const l of links ?? []) titleByLink.set(l.id, l.title || "Tricount")
 
   const result: Record<string, string> = {}
-  for (const m of maps ?? []) {
+  for (const m of maps) {
     // Entries the household didn't pay carry no expense_id.
     if (!m.expense_id) continue
     result[m.expense_id] = titleByLink.get(m.link_id) ?? "Tricount"
@@ -259,7 +259,7 @@ export async function getTricountLinkBalances(): Promise<Record<string, Tricount
 
   // Accumulate in integer cents to avoid float drift, then convert back.
   const cents = new Map<string, { paid: number; share: number }>()
-  for (const r of data ?? []) {
+  for (const r of data) {
     const acc = cents.get(r.link_id) ?? { paid: 0, share: 0 }
     acc.paid += Math.round(Number(r.paid_converted_amount) * 100)
     acc.share += Math.round(Number(r.share_converted_amount) * 100)

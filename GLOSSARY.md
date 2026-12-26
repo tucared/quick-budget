@@ -127,6 +127,10 @@ _Avoid_: Trip category
 What the household paid in a Tricount entry, mirrored as an expense in full. Always filed under the Tricount category, so no cap applies to it.
 _Avoid_: Imported expense, Tricount expense
 
+**Sync ledger**:
+What the app stored for each Tricount entry at the last sync: the version it saw, the household's amounts, and the synced expense if there is one. Distinct from the Tricount itself.
+_Avoid_: Sync map, entry map
+
 **Owe/owed balance**:
 The net difference between what the household paid and its share across a Tricount's entries.
 _Avoid_: Debt, settlement

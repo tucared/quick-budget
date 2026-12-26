@@ -138,9 +138,8 @@ function refuseRemovingAll(
  * The arguments of save_tricount_entry for a planned entry, except the link, at
  * the rate from its currency to the base currency.
  *
- * The amounts are signed. The database adds an expense when the household paid,
- * so when `p_paid_converted_amount` is above 0: an outsider's payment is 0,
- * money received is negative, and a tiny amount can round to 0 (0.02 BRL).
+ * The amounts are signed: `p_paid_converted_amount` decides there whether the
+ * entry has an expense.
  */
 export function entryToSave({ entry, hash }: PlannedEntry, rate: number, baseCurrency: string) {
   return {
@@ -149,7 +148,7 @@ export function entryToSave({ entry, hash }: PlannedEntry, rate: number, baseCur
     p_entry_date: entry.entryDate,
     p_description: entry.description ?? undefined,
     p_currency: entry.currency,
-    p_paid_amount: entry.paidCents / 100,
+    p_paid_amount: round2(entry.paidCents / 100),
     p_base_currency: baseCurrency,
     p_exchange_rate: rate,
     p_paid_converted_amount: round2((entry.paidCents / 100) * rate),
