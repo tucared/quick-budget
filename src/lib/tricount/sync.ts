@@ -6,6 +6,7 @@ import { fetchExchangeRate } from "@/lib/exchange-rate-api"
 import { getErrorMessage } from "@/lib/error-handler"
 import { fetchRegistry } from "./client"
 import { UserFacingSyncError } from "./errors"
+import { readLedger } from "./ledger"
 import type { HouseholdUser, MemberMap, ReconcileEntry } from "./mapping"
 import { planEntryWrites, planSync, type EntryWrites } from "./sync-plan"
 
@@ -177,10 +178,7 @@ export async function runSync(
     .eq("household_id", householdId)
   if (usersError) throw new Error(`Failed to load household users: ${usersError.message}`)
 
-  const { data: ledger, error: mapError } = await supabase
-    .from("tricount_entry_map")
-    .select("id, tricount_entry_id, expense_id, content_hash")
-    .eq("link_id", link.id)
+  const { data: ledger, error: mapError } = await readLedger(supabase, link.id)
   if (mapError) throw new Error(`Failed to load sync map: ${mapError.message}`)
 
   const plan = planSync({
@@ -188,7 +186,7 @@ export async function runSync(
     memberMap: (link.member_map ?? {}) as MemberMap,
     users: (users ?? []) as HouseholdUser[],
     timeZone: link.timezone,
-    ledger: ledger ?? [],
+    ledger,
   })
   if ("refusal" in plan) throw new NothingToSyncError(plan.refusal)
 
