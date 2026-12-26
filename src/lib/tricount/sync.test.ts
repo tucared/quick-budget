@@ -140,7 +140,7 @@ describe("runSync", () => {
 
     it("changes nothing when a next part of the ledger can't be read", async () => {
       db.before = ({ after }) => after !== undefined
-      await expect(sync([entry(1)])).rejects.toThrow("Failed to load sync map: connection lost")
+      await expect(sync([entry(1)])).rejects.toThrow("Failed to load sync ledger: connection lost")
       expect(ledger()).toHaveLength(2001)
     })
   })
