@@ -32,6 +32,16 @@ INSERT INTO expenses (id, household_id, logged_by_user_id, category_id, amount, 
   ('a0000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000000',
    'a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000d', 25, 25, '2020-01-15', '2020-01-15 10:00Z');
 
+-- A synced expense in A.
+INSERT INTO expenses (id, household_id, category_id, amount, converted_amount, expense_date) VALUES
+  ('a0000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000000',
+   'a0000000-0000-0000-0000-00000000000d', 40, 40, '2020-01-15');
+INSERT INTO tricount_links (id, household_id, public_identifier_token) VALUES
+  ('a0000000-0000-0000-0000-00000000001a', 'a0000000-0000-0000-0000-000000000000', 'token');
+INSERT INTO tricount_entry_map (household_id, link_id, tricount_entry_id, expense_id, content_hash, entry_date) VALUES
+  ('a0000000-0000-0000-0000-000000000000', 'a0000000-0000-0000-0000-00000000001a', 1,
+   'a0000000-0000-0000-0000-000000000004', 'hash', '2020-01-15');
+
 -- ---------------------------------------------------------------------------
 -- Helpers
 -- ---------------------------------------------------------------------------
@@ -84,7 +94,7 @@ SELECT results_eq(
   'a split returns both halves, the capped part first');
 SELECT is((SELECT count(DISTINCT split_group_id) FROM expenses WHERE description = 'split'), 1::bigint,
   'and they share a split_group_id');
-SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 25.00, Dining 50.00 single, Mine 15.00 split',
+SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 25.00, Dining 40.00, Dining 50.00 single, Mine 15.00 split',
   'nothing else is written');
 
 -- ---------------------------------------------------------------------------
@@ -115,7 +125,7 @@ SELECT results_eq(
   $$SELECT id, amount, split_group_id FROM pg_temp.save('theirs', jsonb_build_array(pg_temp.part('d', 30)), pg_temp.ids('theirs'))$$,
   $$VALUES ('a0000000-0000-0000-0000-000000000003'::uuid, 30.00::numeric, NULL::uuid)$$,
   'no longer split: the first row stays, without a split_group_id');
-SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 30.00 theirs, Dining 50.00 single, Mine 15.00 split',
+SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 30.00 theirs, Dining 40.00, Dining 50.00 single, Mine 15.00 split',
   'and the other half is deleted');
 
 SELECT results_eq(
@@ -150,6 +160,15 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$SELECT save_expense('b0000000-0000-0000-0000-000000000000', '2020-01-20', FALSE, 'EUR', 'EUR', 1, jsonb_build_array(pg_temp.part('b', 1)))$$,
   'Category does not belong to household', 'nor added to');
+
+-- The app may not know that it is synced, or take it for half of a split.
+SELECT throws_ok(
+  $$SELECT pg_temp.save('x', jsonb_build_array(pg_temp.part('d', 1)), ARRAY['a0000000-0000-0000-0000-000000000004']::uuid[])$$,
+  '42501', 'Synced expenses can''t be edited', 'a synced expense can''t be edited');
+SELECT throws_ok(
+  $$SELECT pg_temp.save('x', jsonb_build_array(pg_temp.part('d', 1)),
+      ARRAY[(pg_temp.ids('split'))[1], 'a0000000-0000-0000-0000-000000000004']::uuid[])$$,
+  '42501', 'Synced expenses can''t be edited', 'nor removed as the second half of another');
 
 -- The second half breaks a table rule, after the first was written.
 SELECT throws_ok(

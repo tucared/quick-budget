@@ -50,6 +50,15 @@ function handleSupabaseError(error: unknown): AppError {
       }
     }
 
+    // save_expense refuses to edit a synced expense
+    if (err.message?.includes("Synced expense")) {
+      return {
+        type: "validation",
+        message: "This expense is synced from Tricount. Change it there.",
+        originalError: error,
+      }
+    }
+
     // Row-level security errors
     if (err.code === "42501" || err.message?.includes("permission denied")) {
       return {

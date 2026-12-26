@@ -452,6 +452,13 @@ BEGIN
     RAISE EXCEPTION 'Expense no longer exists' USING ERRCODE = 'no_data_found';
   END IF;
 
+  -- The next sync would not undo an edit (see tricount_entry_map), and the app may
+  -- not know yet that an expense is synced. src/lib/error-handler.ts matches this
+  -- message. A tab from before this release shows its text for the error code.
+  IF EXISTS (SELECT 1 FROM tricount_entry_map WHERE expense_id = ANY(p_expense_ids)) THEN
+    RAISE EXCEPTION 'Synced expenses can''t be edited' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+
   -- Two parts share one, a single part gets none. A split keeps the one it has.
   IF v_parts = 2 THEN
     SELECT split_group_id INTO v_group FROM expenses WHERE id = p_expense_ids[1];
