@@ -38,16 +38,21 @@ export function unallocatedPool(
 }
 
 /**
- * What the budget editor does with the monthly target. Typing 0 over an amount
- * removes the target. A saved target of 0 stays: its whole amount was moved to
- * an allowance, and moving it back only works while the target exists.
+ * Whether the month has a target after saving the budget editor, and the
+ * save_budget arguments that make it so. Typing 0 over an amount removes the
+ * target. A saved target of 0 stays: its whole amount was moved to an
+ * allowance, and moving it back only works while the target exists. It is kept
+ * by sending no amount, which leaves the target untouched: save_budget refuses 0.
  */
-export function editedTarget(
+export function targetAfterSave(
   savedCents: number | null,
   typedCents: number
-): { hasTarget: boolean; clearTarget: boolean } {
-  const hasTarget = typedCents > 0 || savedCents === 0
-  return { hasTarget, clearTarget: savedCents !== null && !hasTarget }
+): { hasTarget: boolean; saveArgs: { p_target_amount?: number; p_clear_target: boolean } } {
+  if (typedCents > 0) {
+    return { hasTarget: true, saveArgs: { p_target_amount: typedCents / 100, p_clear_target: false } }
+  }
+  const hasTarget = savedCents === 0
+  return { hasTarget, saveArgs: { p_clear_target: savedCents !== null && !hasTarget } }
 }
 
 /**

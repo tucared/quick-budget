@@ -29,9 +29,7 @@ interface RebalanceDialogProps {
   householdId: string
   budgetMonth: string
   initialDestId?: string | null
-  hasTarget?: boolean
-  targetAmount?: number
-  unallocated?: number
+  target?: { amount: number; unallocated: number }
 }
 
 type Step = "source" | "amount" | "confirm"
@@ -44,9 +42,7 @@ export function RebalanceDialog({
   householdId,
   budgetMonth,
   initialDestId,
-  hasTarget = false,
-  targetAmount = 0,
-  unallocated = 0,
+  target,
 }: RebalanceDialogProps) {
   const { format: fmt } = useCurrency()
   const [step, setStep] = useState<Step>("source")
@@ -63,7 +59,7 @@ export function RebalanceDialog({
   // When a target exists, the non-category source represents the unallocated
   // pool (bounded by `unallocated`). Otherwise it's "New money" which simply
   // increases the total budget.
-  const showPoolEntry = !hasTarget || unallocated > 0
+  const showPoolEntry = !target || target.unallocated > 0
 
   // When opened with a pre-selected destination, initialize state
   const effectiveDestId = initialDestId ?? null
@@ -109,14 +105,14 @@ export function RebalanceDialog({
       }
       // Allocations may exceed the target, so it can run out before the source does.
       const lowersTarget = !sourceBudget.exclude_from_budget_total && destBudget?.exclude_from_budget_total
-      if (hasTarget && lowersTarget && transferAmount > targetAmount) {
-        setError(`Moving money to an allowance lowers the monthly target, which is only ${fmt(targetAmount)}`)
+      if (target && lowersTarget && transferAmount > target.amount) {
+        setError(`Moving money to an allowance lowers the monthly target, which is only ${fmt(target.amount)}`)
         return
       }
     }
-    if (isPoolSource && hasTarget) {
-      if (transferAmount > unallocated) {
-        setError(`Maximum available: ${fmt(unallocated)}`)
+    if (isPoolSource && target) {
+      if (transferAmount > target.unallocated) {
+        setError(`Maximum available: ${fmt(target.unallocated)}`)
         return
       }
     }
@@ -135,7 +131,7 @@ export function RebalanceDialog({
     const supabase = createClient()
 
     if (isPoolSource) {
-      const { error: rpcError } = hasTarget
+      const { error: rpcError } = target
         ? await supabase.rpc("allocate_from_unallocated", {
             p_household_id: householdId,
             p_budget_month: budgetMonth,
@@ -190,14 +186,14 @@ export function RebalanceDialog({
           </DialogTitle>
           <DialogDescription>
             {step === "source" && (effectiveDestId
-              ? (hasTarget
+              ? (target
                 ? "Pick a source to transfer from, or use the unallocated pool."
                 : "Pick a source to transfer from, or add new money.")
-              : (hasTarget
+              : (target
                 ? "Select a category to take money from, or use the unallocated pool."
                 : "Select a category to take money from, or add new money."))}
             {step === "amount" && (isPoolSource
-              ? (hasTarget ? "How much to take from the unallocated pool?" : "How much new money to add?")
+              ? (target ? "How much to take from the unallocated pool?" : "How much new money to add?")
               : `How much to move from ${sourceBudget?.category_name}?`)}
             {step === "confirm" && "Review the transfer."}
           </DialogDescription>
@@ -234,16 +230,16 @@ export function RebalanceDialog({
                   <Plus className="h-4 w-4 text-muted-foreground" />
                   <div>
                     <span className="text-sm font-medium">
-                      {hasTarget ? "Unallocated pool" : "New money"}
+                      {target ? "Unallocated pool" : "New money"}
                     </span>
                     <span className="block text-xs text-muted-foreground">
-                      {hasTarget ? "Consumes the monthly target reserve" : "Increases total budget"}
+                      {target ? "Consumes the monthly target reserve" : "Increases total budget"}
                     </span>
                   </div>
                 </div>
-                {hasTarget && (
+                {target && (
                   <span className="text-sm text-[hsl(160,40%,35%)] font-medium">
-                    {fmt(unallocated)} left
+                    {fmt(target.unallocated)} left
                   </span>
                 )}
               </button>
@@ -281,9 +277,9 @@ export function RebalanceDialog({
                 Available from {sourceBudget.category_name}: {fmt(Number(sourceBudget.remaining_amount))}
               </div>
             )}
-            {isPoolSource && hasTarget && (
+            {isPoolSource && target && (
               <div className="text-sm text-muted-foreground">
-                Available from unallocated pool: {fmt(unallocated)}
+                Available from unallocated pool: {fmt(target.unallocated)}
               </div>
             )}
             <CentsInput
@@ -336,7 +332,7 @@ export function RebalanceDialog({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">From</span>
                 <span className="font-medium">
-                  {isPoolSource ? (hasTarget ? "Unallocated pool" : "New money") : sourceBudget!.category_name}
+                  {isPoolSource ? (target ? "Unallocated pool" : "New money") : sourceBudget!.category_name}
                 </span>
               </div>
               <div className="flex justify-between">

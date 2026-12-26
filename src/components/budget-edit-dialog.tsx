@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase"
 import { parseLocalDate } from "@/lib/date-utils"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
-import { editedTarget } from "@/lib/budget-utils"
+import { targetAfterSave } from "@/lib/budget-utils"
 import type { Category, BudgetSummary, MonthlyBudgetTarget } from "@/lib/types"
 import {
   Dialog,
@@ -140,7 +140,7 @@ export function BudgetEditDialog({
     )
   }
 
-  const { hasTarget, clearTarget } = editedTarget(savedTargetCents, targetCents)
+  const { hasTarget, saveArgs } = targetAfterSave(savedTargetCents, targetCents)
 
   async function handleSave() {
     setSaving(true)
@@ -158,8 +158,7 @@ export function BudgetEditDialog({
         p_household_id: householdId,
         p_budget_month: budgetMonth,
         p_allocations: allocations,
-        p_target_amount: targetCents > 0 ? targetCents / 100 : undefined,
-        p_clear_target: clearTarget,
+        ...saveArgs,
       })
 
       if (rpcError) {
