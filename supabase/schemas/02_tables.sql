@@ -450,9 +450,9 @@ REVOKE SELECT ON public.tricount_links FROM anon;
 -- changed (via `content_hash`), and removed entries across all months instead
 -- of re-importing duplicates. `expense_id` cascades, so deleting a synced
 -- expense in Quick Budget drops its mapping and the next sync re-creates it.
--- "Read-only" synced expenses is a UI rule, not a DB rule: the sync runs in the
--- caller's session, so RLS cannot tell it from a user write. An out-of-band edit
--- of a mirrored row is NOT auto-reverted, because `content_hash` covers only
+-- Synced expenses are read-only: save_expense refuses them. RLS can't, because the
+-- sync runs in the caller's session, like a user write. An out-of-band edit of a
+-- mirrored row is NOT auto-reverted, because `content_hash` covers only
 -- Tricount-derived fields and the sync never reads the expense row back.
 -- BALANCE (settlement) entries are skipped entirely, so accrued balances can
 -- differ from Tricount's own post-settlement figure.
