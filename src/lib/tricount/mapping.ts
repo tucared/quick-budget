@@ -1,6 +1,6 @@
 // Pure mapping logic between Tricount registry entries and Quick Budget
 // expenses. No I/O — unit-tested in mapping.test.ts, and safe to import from
-// both the server sync engine (sync.ts) and the client mapping editor.
+// both the sync (sync-plan.ts) and the client mapping editor.
 
 import type { TricountRegistryEntry } from "./types"
 

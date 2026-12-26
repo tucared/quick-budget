@@ -5,7 +5,7 @@ export const isSplitGroupItem = isSplitGroup
 
 // Round to 2 decimals (cents). Amounts written to the DECIMAL amount /
 // converted_amount columns must go through this so the client convention
-// matches the server-side sync path (src/lib/tricount/sync.ts).
+// matches the server-side sync path (src/lib/tricount/sync-plan.ts).
 export function round2(value: number): number {
   return +value.toFixed(2)
 }
