@@ -168,7 +168,8 @@ rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ pa
   await page.getByRole("button", { name: "Previous month" }).click()
 
   const groceries = page.getByRole("button", { name: /Groceries/ })
-  const allowance = page.getByRole("button", { name: /User One Allowance/ })
+  // By its text: by name, the copy button on the card matches too.
+  const allowance = page.getByRole("button").filter({ hasText: "User One Allowance" })
   await expect(groceries).toContainText("€100,00")
   await expect(page.getByText("€0,00 of €150,00 spent")).toBeVisible()
 
