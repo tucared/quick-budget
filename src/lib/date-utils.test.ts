@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate } from "@/lib/date-utils"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
+import { isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate, todayIn } from "@/lib/date-utils"
 
 describe("parseLocalDate", () => {
   it("returns a Date with the requested local Y/M/D", () => {
@@ -93,5 +93,29 @@ describe("isValidIsoDate", () => {
     expect(isValidIsoDate("2024-1-1")).toBe(false)
     expect(isValidIsoDate("2024/01/01")).toBe(false)
     expect(isValidIsoDate("")).toBe(false)
+  })
+})
+
+describe("todayIn", () => {
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it("is already the 1st in Paris while UTC is in the month before", () => {
+    vi.setSystemTime("2026-11-30T23:05:00Z")
+    expect(todayIn("Europe/Paris")).toBe("2026-12-01")
+    expect(todayIn("UTC")).toBe("2026-11-30")
+  })
+
+  it("is still the last day in São Paulo while UTC is in the next month", () => {
+    vi.setSystemTime("2026-12-01T00:30:00Z")
+    expect(todayIn("America/Sao_Paulo")).toBe("2026-11-30")
+    expect(todayIn("UTC")).toBe("2026-12-01")
+  })
+
+  it("falls back to this machine's clock without a time zone, or with something else", () => {
+    vi.setSystemTime("2026-06-15T12:00:00Z")
+    for (const value of [undefined, "", "Mars/Olympus", "Europe/Paris\r\nx: y", "<script>"]) {
+      expect(todayIn(value)).toBe("2026-06-15")
+    }
   })
 })

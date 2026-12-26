@@ -1,7 +1,7 @@
 import { Suspense } from "react"
 import { redirect } from "next/navigation"
-import { format, startOfMonth } from "date-fns"
-import { isValidIsoDate } from "@/lib/date-utils"
+import { isValidIsoDate, monthPrefix } from "@/lib/date-utils"
+import { getToday } from "@/lib/server/today"
 import {
   getServerUser,
   getBudgetAndAllowanceSummary,
@@ -25,7 +25,7 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
   if (month && /^\d{4}-\d{2}$/.test(month) && isValidIsoDate(`${month}-01`)) {
     budgetMonth = `${month}-01`
   } else {
-    budgetMonth = format(startOfMonth(new Date()), "yyyy-MM-dd")
+    budgetMonth = `${monthPrefix(await getToday())}-01`
   }
 
   return (

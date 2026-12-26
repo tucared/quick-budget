@@ -3,6 +3,7 @@
 import { useMemo } from "react"
 import { format, getDaysInMonth } from "date-fns"
 import { formatCurrency } from "@/lib/currency"
+import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { parseLocalDate } from "@/lib/date-utils"
 import {
@@ -22,8 +23,8 @@ import type { BudgetSummary, Expense } from "@/lib/types"
 interface BurndownDataPoint {
   date: string // "Jan 1", "Jan 2", etc.
   dateKey: string // "2026-01-01" for sorting
-  planned: number // Linear burndown of the pace baseline to zero
-  actual: number | null // Actual remaining budget (baseline - spent), null for future dates
+  planned: number // Linear burndown of the planned amount to zero
+  actual: number | null // Actual remaining budget (planned - spent), null for future dates
 }
 
 interface WeekendRange {
@@ -35,42 +36,34 @@ interface BudgetBurndownChartClientProps {
   budgets: BudgetSummary[]
   currentMonth: string // "2026-01-01" format
   initialExpenses: Expense[]
-  target?: { amount: number; unallocated: number }
+  /** The monthly target, or without one the sum of the allocations. */
+  planned: number
 }
 
 export function BudgetBurndownChartClient({
   budgets,
   currentMonth,
   initialExpenses,
-  target,
+  planned,
 }: BudgetBurndownChartClientProps) {
   const { baseCurrency } = useCurrency()
+  const today = useToday()
   // expenses come from parent (kept live via parent's subscription)
   const expenses = initialExpenses
 
   const chartData = useMemo(() => {
     if (budgets.length === 0) {
-      return { data: [], weekends: [], paceBaseline: 0 }
+      return { data: [], weekends: [] }
     }
 
     // Get set of category IDs from budgets prop (these are the categories we're tracking)
     const budgetCategoryIds = new Set(budgets.map((b) => b.category_id))
-
-    // Calculate total allocated amount
-    const totalAllocated = budgets.reduce((sum, b) => sum + (b.allocated_amount ?? 0), 0)
-
-    // When a monthly target exists, anchor the burndown to it so the chart
-    // reflects the planned spend for the month — not just what's already
-    // assigned to categories. Falls back to allocated total when no target.
-    const paceBaseline = target?.amount ?? totalAllocated
 
     // Filter expenses to only include expenses from budgeted categories
     const filteredExpenses = expenses.filter((e) => e.category_id && budgetCategoryIds.has(e.category_id))
 
     const currentDate = parseLocalDate(currentMonth)
     const daysInMonth = getDaysInMonth(currentDate)
-    const today = new Date()
-    const todayDateKey = format(today, "yyyy-MM-dd")
 
     // Group expenses by date and calculate cumulative totals
     const expensesByDate = new Map<string, number>()
@@ -116,17 +109,17 @@ export function BudgetBurndownChartClient({
       const dailyExpenses = expensesByDate.get(dateKey) || 0
       cumulativeActual += dailyExpenses
 
-      // Linear burndown of the pace baseline → 0 at month-end.
-      const plannedRemaining = paceBaseline - (paceBaseline / daysInMonth) * day
+      // Linear burndown of the planned amount → 0 at month-end.
+      const plannedRemaining = planned - (planned / daysInMonth) * day
 
-      // Actual remaining (baseline − cumulative spent), only up to today.
-      const actualRemaining = paceBaseline - cumulativeActual
+      // Actual remaining (planned − cumulative spent), only up to today.
+      const actualRemaining = planned - cumulativeActual
 
       data.push({
         date: dateLabel,
         dateKey,
         planned: Math.round(plannedRemaining * 100) / 100,
-        actual: dateKey <= todayDateKey ? Math.round(actualRemaining * 100) / 100 : null,
+        actual: dateKey <= today ? Math.round(actualRemaining * 100) / 100 : null,
       })
     }
 
@@ -138,8 +131,8 @@ export function BudgetBurndownChartClient({
       })
     }
 
-    return { data, weekends, paceBaseline }
-  }, [budgets, expenses, currentMonth, target])
+    return { data, weekends }
+  }, [budgets, expenses, currentMonth, planned, today])
 
   if (budgets.length === 0) {
     return null
@@ -154,8 +147,6 @@ export function BudgetBurndownChartClient({
   const actualLineColor = isOverBudget
     ? "var(--destructive)"
     : "hsl(160 40% 35%)" // muted teal
-
-  const { paceBaseline } = chartData
 
   return (
     <Card>
@@ -193,7 +184,7 @@ export function BudgetBurndownChartClient({
                 axisLine={{ stroke: "var(--border)" }}
                 tickFormatter={(value) => formatCurrency(value, 0, baseCurrency)}
                 width={60}
-                domain={[(min: number) => Math.min(0, min), paceBaseline]}
+                domain={[(min: number) => Math.min(0, min), planned]}
               />
               <Tooltip
                 contentStyle={{

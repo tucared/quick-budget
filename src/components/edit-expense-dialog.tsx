@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { format, startOfMonth, getDaysInMonth } from "date-fns"
+import { format, startOfMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type BudgetSummary, type Category, type Expense } from "@/lib/types"
@@ -263,11 +263,6 @@ function EditExpenseForm({
     ? rebaseBudget(overflowBudget, effectiveOverflowCategoryId)
     : null
 
-  const isCurrentMonth =
-    budgetMonth === format(startOfMonth(new Date()), "yyyy-MM-dd")
-  const dayOfMonth = new Date(expenseDate + "T00:00:00").getDate()
-  const daysInMonth = getDaysInMonth(new Date(expenseDate + "T00:00:00"))
-
   // Render-time reset of the cap toggle when the category changes. The
   // overflow allowance pick is sticky — it's a user preference, not a per-
   // category default.
@@ -451,9 +446,6 @@ function EditExpenseForm({
                   </label>
                 ) : undefined
               }
-              isCurrentMonth={isCurrentMonth}
-              dayOfMonth={dayOfMonth}
-              daysInMonth={daysInMonth}
               additionalAmount={debouncedPrimaryAmount}
               loading={loadingBudget}
               baseCurrency={baseCurrency}
@@ -490,9 +482,6 @@ function EditExpenseForm({
                     </div>
                   ) : undefined
                 }
-                isCurrentMonth={isCurrentMonth}
-                dayOfMonth={dayOfMonth}
-                daysInMonth={daysInMonth}
                 additionalAmount={debouncedOverflowAmount}
                 baseCurrency={baseCurrency}
               />

@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useMemo, useRef, useState, useEffect } from "react"
-import { format, getDaysInMonth } from "date-fns"
+import { format } from "date-fns"
 import type { BudgetSummary, Expense, Category } from "@/lib/types"
 import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
 import {
@@ -102,11 +102,6 @@ export function CategoryExpenseDialog({
 
   if (!budget) return null
 
-  const today = new Date()
-  const isCurrentMonth = budgetMonth.startsWith(format(today, "yyyy-MM"))
-  const dayOfMonth = isCurrentMonth ? today.getDate() : undefined
-  const daysInMonth = isCurrentMonth ? getDaysInMonth(today) : undefined
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[80vh] flex flex-col">
@@ -122,9 +117,6 @@ export function CategoryExpenseDialog({
         <CategoryBudgetCard
           budget={budget}
           showHeader={false}
-          isCurrentMonth={isCurrentMonth}
-          dayOfMonth={dayOfMonth}
-          daysInMonth={daysInMonth}
           baseCurrency={baseCurrency}
         />
 
