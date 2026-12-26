@@ -54,7 +54,7 @@ const test = base.extend({
   description: async ({ page, db }, provide) => {
     const description = `e2e ${randomUUID().slice(0, 8)}`
     await provide(description)
-    await page.close() // so that no save is still on its way
+    await page.close() // before deleting, so that it can't save anything after
     await ok(db.from("expenses").delete().eq("description", description))
   },
 })
@@ -134,7 +134,7 @@ test("Expense above the cap overflows to an allowance", async ({ page, db, descr
 // this prepares a month long ago, and sets the browser's clock to it. Not a
 // future one: the browser would take the session for expired.
 const rebalanceTest = test.extend({
-  month: async ({ db }, provide) => {
+  month: async ({ page, db }, provide) => {
     const month = `${randomInt(1950, 2000)}-${String(randomInt(1, 12)).padStart(2, "0")}`
     const budget_month = `${month}-01`
     const categories = await ok(
@@ -154,6 +154,7 @@ const rebalanceTest = test.extend({
       })
     )
     await provide(month)
+    await page.close()
     await Promise.all(
       ["budget_allocations", "monthly_budget_targets"].map((table) =>
         ok(db.from(table).delete().eq("budget_month", budget_month))
