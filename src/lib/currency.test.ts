@@ -92,8 +92,11 @@ describe("formatCurrency", () => {
     expect(formatCurrency(-50, 2, "USD")).toBe("-$50,00")
   })
 
-  it("handles -0 as positive (no minus sign)", () => {
+  it("has no minus sign for an amount that rounds to zero", () => {
     expect(formatCurrency(-0)).toBe("€0,00")
+    expect(formatCurrency(-0.004)).toBe("€0,00")
+    expect(formatCurrency(-0.4, 0)).toBe("€0")
+    expect(formatCurrency(-0.006)).toBe("-€0,01")
   })
 })
 
