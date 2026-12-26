@@ -494,3 +494,105 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.save_expense(UUID, DATE, BOOLEAN, TEXT, TEXT, DECIMAL, JSONB, UUID[], TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.save_expense(UUID, DATE, BOOLEAN, TEXT, TEXT, DECIMAL, JSONB, UUID[], TEXT) TO authenticated;
+
+-- ============================================================================
+-- SAVE TRICOUNT ENTRY
+-- ============================================================================
+-- Writes what a sync mirrors of one Tricount entry, in one transaction: its
+-- ledger row (tricount_entry_map), and its expense when the household paid.
+--
+-- Two syncs can overlap, and one may have read an older version of the entry.
+-- The lock on the link, taken first, makes them take turns, also for an entry
+-- that has no row to lock yet, and it holds off an unlink. Each statement after
+-- it sees what the one before committed, so this goes by the ledger row as it is
+-- now, not as the sync read it. The last sync wins as a whole: a stale expense
+-- comes with its own stale content_hash, by which the next sync repairs it.
+CREATE OR REPLACE FUNCTION public.save_tricount_entry(
+  p_link_id UUID,
+  p_tricount_entry_id BIGINT,
+  p_content_hash TEXT,
+  p_entry_date DATE,
+  p_currency TEXT,
+  p_paid_amount DECIMAL(12, 2),  -- in p_currency; the converted ones are in p_base_currency
+  p_base_currency TEXT,
+  p_exchange_rate DECIMAL(12, 6),
+  p_paid_converted_amount DECIMAL(12, 2),
+  p_share_converted_amount DECIMAL(12, 2),
+  p_description TEXT DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_link tricount_links;
+  v_expense_id UUID;
+BEGIN
+  SELECT * INTO v_link FROM tricount_links WHERE id = p_link_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tricount link no longer exists' USING ERRCODE = 'no_data_found';
+  END IF;
+
+  SELECT expense_id INTO v_expense_id
+  FROM tricount_entry_map
+  WHERE link_id = p_link_id AND tricount_entry_id = p_tricount_entry_id;
+
+  -- Not for what an outsider paid (0), money received (negative), or an amount
+  -- that rounds to 0 in the base currency, which the table would refuse.
+  IF p_paid_converted_amount > 0 THEN
+    -- The FK alone would accept another household's category id.
+    IF NOT EXISTS (
+      SELECT 1 FROM categories
+      WHERE id = v_link.default_category_id AND household_id = v_link.household_id
+    ) THEN
+      RAISE EXCEPTION 'Category does not belong to household';
+    END IF;
+
+    -- In place: id, created_at and logged_by_user_id stay.
+    UPDATE expenses
+    SET category_id = v_link.default_category_id,
+        amount = p_paid_amount,
+        currency = p_currency,
+        converted_amount = p_paid_converted_amount,
+        converted_currency = p_base_currency,
+        exchange_rate = p_exchange_rate,
+        expense_date = p_entry_date,
+        description = p_description,
+        is_cash = FALSE
+    WHERE id = v_expense_id;
+
+    IF NOT FOUND THEN
+      INSERT INTO expenses (
+        household_id, logged_by_user_id, category_id, amount, currency,
+        converted_amount, converted_currency, exchange_rate, expense_date, description
+      ) VALUES (
+        v_link.household_id, auth.uid(), v_link.default_category_id, p_paid_amount, p_currency,
+        p_paid_converted_amount, p_base_currency, p_exchange_rate, p_entry_date, p_description
+      )
+      RETURNING id INTO v_expense_id;
+    END IF;
+  ELSE
+    -- Takes its ledger row along, which is added again below.
+    DELETE FROM expenses WHERE id = v_expense_id;
+    v_expense_id := NULL;
+  END IF;
+
+  INSERT INTO tricount_entry_map (
+    household_id, link_id, tricount_entry_id, expense_id, content_hash,
+    entry_date, paid_converted_amount, share_converted_amount
+  ) VALUES (
+    v_link.household_id, p_link_id, p_tricount_entry_id, v_expense_id, p_content_hash,
+    p_entry_date, p_paid_converted_amount, p_share_converted_amount
+  )
+  ON CONFLICT (link_id, tricount_entry_id) DO UPDATE
+  SET expense_id = EXCLUDED.expense_id,
+      content_hash = EXCLUDED.content_hash,
+      entry_date = EXCLUDED.entry_date,
+      paid_converted_amount = EXCLUDED.paid_converted_amount,
+      share_converted_amount = EXCLUDED.share_converted_amount;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.save_tricount_entry(UUID, BIGINT, TEXT, DATE, TEXT, DECIMAL, TEXT, DECIMAL, DECIMAL, DECIMAL, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_tricount_entry(UUID, BIGINT, TEXT, DATE, TEXT, DECIMAL, TEXT, DECIMAL, DECIMAL, DECIMAL, TEXT) TO authenticated;

@@ -1,5 +1,4 @@
 import "server-only"
-import { randomUUID } from "node:crypto"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/lib/database.types"
 import { fetchExchangeRate } from "@/lib/exchange-rate-api"
@@ -8,7 +7,7 @@ import { fetchRegistry } from "./client"
 import { UserFacingSyncError } from "./errors"
 import { readLedger } from "./ledger"
 import type { HouseholdUser, MemberMap, ReconcileEntry } from "./mapping"
-import { planEntryWrites, planSync, type EntryWrites } from "./sync-plan"
+import { entryToSave, planSync } from "./sync-plan"
 
 type DB = SupabaseClient<Database>
 type TricountLink = Database["public"]["Tables"]["tricount_links"]["Row"]
@@ -147,23 +146,21 @@ async function warmRates(
  * the tricount_entry_map ledger, and writes the result: new and changed entries
  * first, removals last. Every reconcilable entry gets a ledger row; one a
  * household member paid is also mirrored as an expense in the shared Tricount
- * category. Entries needing a rate that couldn't be confirmed this run are left
- * untouched (`skippedForRate`). A failure stops the sync and leaves what was
- * written: the next one picks up the rest. Runs in the caller's session, so RLS
- * scopes every write to their household.
+ * category. Both are saved in one transaction, by the database function
+ * save_tricount_entry. Entries needing a rate that couldn't be confirmed this
+ * run are left untouched (`skippedForRate`). A failure stops the sync and leaves
+ * what was written: the next one picks up the rest. Runs in the caller's session,
+ * so RLS scopes every write to their household.
  */
 export async function runSync(
   supabase: DB,
-  opts: { userId: string; householdId: string; baseCurrency: string; link: TricountLink }
+  { householdId, baseCurrency, link }: { householdId: string; baseCurrency: string; link: TricountLink }
 ): Promise<SyncResult> {
-  const { householdId, baseCurrency, link } = opts
-
   // expenses.category_id is NOT NULL, but default_category_id is ON DELETE
   // SET NULL — a link whose Tricount category was deleted can't mirror
-  // anything. Fail fast with an actionable message instead of letting every
-  // expense insert hit the constraint.
-  const categoryId = link.default_category_id
-  if (!categoryId) {
+  // anything. Fail fast with an actionable message instead of letting
+  // save_tricount_entry refuse the first expense.
+  if (!link.default_category_id) {
     throw new UserFacingSyncError(
       `"${link.title ?? link.public_identifier_token}" has no Tricount category ` +
         `(it was deleted) — unlink and reconnect the tricount to recreate it.`
@@ -195,12 +192,11 @@ export async function runSync(
 
   let created = 0
   let updated = 0
-  let skipped = plan.unchanged
   let skippedForRate = 0
 
   // One at a time, so a failure stops the sync before the next entry.
   for (const planned of plan.toWrite) {
-    const { tricountEntryId, currency, entryDate } = planned.entry
+    const { currency, entryDate } = planned.entry
     const rate = await getRateToBase(supabase, currency, baseCurrency, entryDate, rateCache)
     if (rate == null) {
       // Writing now would bake the wrong rate in forever, since contentHash
@@ -209,21 +205,20 @@ export async function runSync(
       continue
     }
 
-    const writes = planEntryWrites(planned, rate, { categoryId, baseCurrency })
-    const ledgerError = await writeEntry(supabase, opts, tricountEntryId, writes)
-    if (!ledgerError) {
-      if (planned.ledgerRow) updated++
-      else created++
-    } else if (!planned.ledgerRow && ledgerError.code === "23505") {
-      // unique_violation → a concurrent sync already claimed this new entry.
-      skipped++
-    } else {
-      throw new Error(`Failed to ${writes.ledgerRow.action} sync map: ${ledgerError.message}`)
-    }
+    const { error } = await supabase.rpc("save_tricount_entry", {
+      p_link_id: link.id,
+      ...entryToSave(planned, rate, baseCurrency),
+    })
+    if (error) throw new Error(`Failed to save entry: ${error.message}`)
+    if (planned.isNew) created++
+    else updated++
   }
 
   for (const { table, id } of plan.toRemove) {
-    const { error } = await supabase.from(table).delete().eq("id", id)
+    const removal = supabase.from(table).delete().eq("id", id)
+    // An overlapping sync may have given the row an expense, which would stay
+    // behind: leave both to the next sync.
+    const { error } = await (table === "expenses" ? removal : removal.is("expense_id", null))
     if (error) {
       const what = table === "expenses" ? "expense" : "sync map"
       throw new Error(`Failed to delete ${what}: ${error.message}`)
@@ -246,61 +241,10 @@ export async function runSync(
     created,
     updated,
     deleted: plan.toRemove.length,
-    skipped,
+    skipped: plan.unchanged,
     skippedForRate,
     unmatchedMembers: plan.unmatchedMembers,
   }
-}
-
-/**
- * Write one entry: its expense, then the ledger row that refers to it. Returns
- * the ledger row's error, after taking back an expense added just before: the
- * ledger doesn't know it, so the next sync would add it again. Throws when the
- * expense itself can't be written.
- */
-async function writeEntry(
-  supabase: DB,
-  { userId, householdId, link }: { userId: string; householdId: string; link: TricountLink },
-  tricountEntryId: number,
-  { expense, ledgerRow }: EntryWrites
-) {
-  let expenseId: string | null = null
-  if (expense?.action === "insert") {
-    expenseId = randomUUID()
-    const { error } = await supabase.from("expenses").insert({
-      id: expenseId,
-      household_id: householdId,
-      logged_by_user_id: userId,
-      ...expense.fields,
-    })
-    if (error) throw new Error(`Failed to insert expense: ${error.message}`)
-  } else if (expense?.action === "update") {
-    expenseId = expense.id
-    const { error } = await supabase.from("expenses").update(expense.fields).eq("id", expenseId)
-    if (error) throw new Error(`Failed to update expense: ${error.message}`)
-  } else if (expense?.action === "delete") {
-    const { error } = await supabase.from("expenses").delete().eq("id", expense.id)
-    if (error) throw new Error(`Failed to delete expense: ${error.message}`)
-  }
-
-  const { error } =
-    ledgerRow.action === "insert"
-      ? await supabase.from("tricount_entry_map").insert({
-          household_id: householdId,
-          link_id: link.id,
-          tricount_entry_id: tricountEntryId,
-          expense_id: expenseId,
-          ...ledgerRow.fields,
-        })
-      : await supabase
-          .from("tricount_entry_map")
-          .update({ expense_id: expenseId, ...ledgerRow.fields })
-          .eq("id", ledgerRow.id)
-
-  if (error && expense?.action === "insert" && expenseId) {
-    await supabase.from("expenses").delete().eq("id", expenseId)
-  }
-  return error
 }
 
 // Auto-sync (on app load) skips a link that was reconciled this recently, so a
@@ -321,7 +265,7 @@ export type LinkSyncOutcome = {
 /** Reconcile every *active* tricount linked to a household (paused ones are skipped). */
 export async function runSyncAll(
   supabase: DB,
-  opts: { userId: string; householdId: string; auto?: boolean }
+  opts: { householdId: string; auto?: boolean }
 ): Promise<LinkSyncOutcome[]> {
   // Resolve the household's base currency once — every mirrored expense and
   // ledger amount is denominated in it (EUR for the original household).
@@ -350,7 +294,7 @@ export async function runSyncAll(
       }
     }
     try {
-      const result = await runSync(supabase, { userId: opts.userId, householdId: opts.householdId, baseCurrency, link })
+      const result = await runSync(supabase, { householdId: opts.householdId, baseCurrency, link })
       out.push({ linkId: link.id, title: result.title, result })
     } catch (e) {
       // Raw detail stays server-side; the Sync tab gets a laundered message
