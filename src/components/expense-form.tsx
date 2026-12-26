@@ -5,7 +5,7 @@ import { Check } from "lucide-react"
 import { format, startOfMonth, getDaysInMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
-import { getStorageKeys, type Category, type BudgetSummary } from "@/lib/types"
+import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
 import { fetchConversionRate } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
 import { planExpense } from "@/lib/expense-plan"
@@ -19,6 +19,7 @@ import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 
 interface ExpenseFormProps {
+  onExpenseSaved?: (rows: Expense[]) => void
   initialCategories: Category[]
   initialTopCategoryIds: string[]
   /**
@@ -29,7 +30,7 @@ interface ExpenseFormProps {
   externalRefreshSignal?: number
 }
 
-export function ExpenseForm({ initialCategories, initialTopCategoryIds, externalRefreshSignal }: ExpenseFormProps) {
+export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCategoryIds, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
   const householdId = user?.householdId
   // The household's accounting + secondary currency drive the form's currency
@@ -380,7 +381,7 @@ export function ExpenseForm({ initialCategories, initialTopCategoryIds, external
       // Planned again with the authoritative rate: the preview's may still be
       // loading.
       const { parts } = planExpense(entry, exchangeRate, categories)
-      const { error: saveError } = await supabase.rpc("save_expense", {
+      const { data: saved, error: saveError } = await supabase.rpc("save_expense", {
         p_household_id: user.householdId,
         p_expense_date: data.expense_date,
         p_is_cash: data.is_cash,
@@ -395,6 +396,7 @@ export function ExpenseForm({ initialCategories, initialTopCategoryIds, external
         setLoading(false)
         return
       }
+      onExpenseSaved?.(saved)
 
       // Save defaults to localStorage and track usage (namespaced by household)
       try {
