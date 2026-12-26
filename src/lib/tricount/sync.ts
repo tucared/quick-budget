@@ -14,6 +14,7 @@ import {
   type MemberMap,
   type ReconcileEntry,
 } from "./mapping"
+import type { FetchedRegistry } from "./types"
 
 type DB = SupabaseClient<Database>
 type TricountLink = Database["public"]["Tables"]["tricount_links"]["Row"]
@@ -39,11 +40,54 @@ export interface SyncResult {
 export class UserFacingSyncError extends Error {}
 
 /**
- * Raised by the shape-drift guard in {@link runSync}: the fetched registry
- * parsed to zero reconcilable entries while the ledger still has rows, which
- * would otherwise mass-delete every mirrored expense.
+ * Raised by the shape-drift guard in {@link runSync}: nothing is left to mirror
+ * while the ledger still has rows, and {@link refuseRemovingAll} doesn't trust it.
  */
 export class EmptyRegistryError extends UserFacingSyncError {}
+
+/**
+ * Whether a sync that found nothing to mirror may remove all `syncedCount`
+ * ledger entries: null when it may, else the reason not to, for the user.
+ *
+ * Tricount's response is undocumented, so an empty result more likely means its
+ * shape drifted than that everything is gone. It is trusted only when the saved
+ * mapping itself maps nobody and the registry is still readable. The mapping is
+ * read as saved, not as resolved: a member list that drifted, or a user who left
+ * the household, also resolves to nobody, but nobody chose that.
+ */
+export function refuseRemovingAll(
+  registry: FetchedRegistry,
+  memberMap: MemberMap,
+  timeZone: string,
+  syncedCount: number
+): string | null {
+  const refuse = (finding: string, wayOut: string) =>
+    `"${registry.title}" ${finding} while ${syncedCount} synced ` +
+    `${syncedCount === 1 ? "entry exists" : "entries exist"} — sync aborted to avoid ` +
+    `deleting them. ${wayOut}`
+
+  if (registry.entries.length === 0) {
+    return refuse(
+      "returned no entries",
+      "If this tricount was genuinely emptied, use Unlink & delete."
+    )
+  }
+  // Readable: were every participant mapped, some entry would be mirrored.
+  const everyone = new Set(registry.members.map((m) => m.id))
+  if (!registry.entries.some((e) => mapReconcileEntry(e, everyone, timeZone))) {
+    return refuse(
+      "returned no expense or income that could be read",
+      "If this tricount genuinely has none left, use Unlink & delete."
+    )
+  }
+  if (Object.values(memberMap).some(Boolean)) {
+    return refuse(
+      "returned no entry involving anyone mapped to a household member",
+      "Check the member mapping, or use Unlink & delete if your household has no part in it anymore."
+    )
+  }
+  return null
+}
 
 /**
  * User-facing message for a failed sync. Raw error detail (Postgres text,
@@ -248,18 +292,12 @@ export async function runSync(
     })
   }
 
-  // Shape-drift guard: a registry that parses to zero reconcilable entries
-  // while the ledger still has rows would make the removal loop below delete
-  // every mirrored expense. That pattern almost always means Tricount's
-  // undocumented response shape drifted (or the fetch silently degraded), not
-  // a genuinely emptied tricount — abort this link and let a later good sync
-  // self-heal.
+  // Shape-drift guard: with nothing desired, the removal loop below would delete
+  // every mirrored expense. Unless the mapping asks for that, abort this link and
+  // let a later good sync self-heal.
   if (desired.size === 0 && existing.size > 0) {
-    throw new EmptyRegistryError(
-      `"${registry.title}" returned no entries while ${existing.size} synced ` +
-        `${existing.size === 1 ? "entry exists" : "entries exist"} — sync aborted to avoid ` +
-        `deleting them. If this tricount was genuinely emptied, use Unlink & delete.`
-    )
+    const refusal = refuseRemovingAll(registry, manual, link.timezone, existing.size)
+    if (refusal) throw new EmptyRegistryError(refusal)
   }
 
   const rateCache = new Map<string, number | null>()
