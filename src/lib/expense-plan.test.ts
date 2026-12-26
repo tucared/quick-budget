@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { openExpense, planExpense, type ExpenseEntry } from "./expense-plan"
+import { capAfterPicking, openExpense, planExpense, type ExpenseEntry } from "./expense-plan"
 import type { Expense } from "./types"
 
 const dining = { id: "dining", exclude_from_budget_total: false, cap_amount: 10 }
@@ -110,7 +110,7 @@ describe("planExpense for an opened single expense", () => {
     expect(written(planExpense(opened.entry, 0.2, active, opened))).toEqual([["dining", 20, 4]])
   })
 
-  it("stays as stored when picking its category again ticked Cap and there is nothing to cap", () => {
+  it("stays as stored when Cap is ticked and there is nothing to cap", () => {
     expect(written(planExpense({ ...opened.entry, applyCap: true }, 0.189, active, opened))).toEqual([
       ["dining", 20, 3.77],
     ])
@@ -167,9 +167,15 @@ describe("planExpense for an opened split", () => {
     ])
   })
 
-  it("recalculates into the allowance the person picks instead", () => {
-    expect(written(planExpense({ ...opened.entry, overflowCategoryId: "allowance-2" }, 1, active, opened))).toEqual([
-      ["dining", 10, 10], ["allowance-2", 15, 15],
+  it("only moves the overflow when another allowance is picked, whatever today's cap is", () => {
+    const moved = { ...opened.entry, overflowCategoryId: "allowance-2" }
+    for (const categories of [active, noCap, [groceries, one, two]]) {
+      const plan = planExpense(moved, 1, categories, opened)
+      expect(written(plan)).toEqual([["dining", 8, 8], ["allowance-2", 17, 17]])
+      expect(plan.canSplit).toBe(true)
+    }
+    expect(written(planExpense({ ...moved, amount: 30 }, 1, active, opened))).toEqual([
+      ["dining", 10, 10], ["allowance-2", 20, 20],
     ])
   })
 
@@ -190,5 +196,21 @@ describe("planExpense for a refund", () => {
       expect(written(plan)).toEqual([["dining", expected, expected]])
       expect(plan.canSplit).toBe(false)
     }
+  })
+})
+
+describe("capAfterPicking", () => {
+  const single = openExpense([row("dining", 25)], active)
+  const split = openExpense([row("dining", 10), row("allowance-1", 15)], active)
+
+  it("ticks Cap for another category", () => {
+    expect(capAfterPicking("groceries", single)).toBe(true)
+    expect(capAfterPicking("groceries", split)).toBe(true)
+  })
+
+  it("goes back to what it was on opening with the opened category, so nothing changed", () => {
+    expect(capAfterPicking("dining", split)).toBe(true)
+    const applyCap = capAfterPicking("dining", single)
+    expect(written(planExpense({ ...single.entry, applyCap }, 1, active, single))).toEqual([["dining", 25, 25]])
   })
 })

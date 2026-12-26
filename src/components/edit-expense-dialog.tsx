@@ -7,7 +7,7 @@ import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type BudgetSummary, type Category, type Expense } from "@/lib/types"
 import { fetchConversionRate } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
-import { openExpense, planExpense } from "@/lib/expense-plan"
+import { capAfterPicking, openExpense, planExpense } from "@/lib/expense-plan"
 import { useUser } from "@/lib/contexts/user-context"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -100,7 +100,7 @@ function EditExpenseForm({
   // Default the cap toggle to the row's existing split state. A split being
   // edited stays split; a single row stays single unless the user actively
   // flips the toggle ON when it appears (amount > category's configured cap).
-  // Re-arms to ON whenever the category changes (render-time reset below).
+  // Picking a category sets it again (render-time reset below).
   const [applyCap, setApplyCap] = useState(opened.entry.applyCap)
   const [prevCapCategory, setPrevCapCategory] = useState(opened.entry.categoryId)
   // The allowance the overflow portion lands in. For an existing split, seeded
@@ -273,7 +273,7 @@ function EditExpenseForm({
   // category default.
   if (categoryId !== prevCapCategory) {
     setPrevCapCategory(categoryId)
-    setApplyCap(true)
+    setApplyCap(capAfterPicking(categoryId, opened))
   }
 
   const dateAsObject = expenseDate ? new Date(expenseDate + "T00:00:00") : undefined
