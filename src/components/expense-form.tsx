@@ -6,7 +6,7 @@ import { format, startOfMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
-import { fetchConversionRate } from "@/lib/currency"
+import { fetchConversionRate, noRateMessage } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
 import { planExpense } from "@/lib/expense-plan"
 import { Button } from "@/components/ui/button"
@@ -110,9 +110,9 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
 
   // For the base currency the rate is always 1; for any other currency we wait
   // for the API fetch to populate `previewExchangeRate` (the cross-rate into the
-  // base currency). `null` while loading prevents the toggle from briefly
-  // displaying nonsensical math (e.g., 60 BRL treated as 60 GBP before the rate
-  // resolves).
+  // base currency). `null` means loading or no rate: the preview then shows no
+  // split and no amounts, rather than nonsensical math (e.g., 60 BRL treated as
+  // 60 GBP).
   const isNonBaseCurrency = !!selectedCurrency && selectedCurrency !== baseCurrency
   const effectiveExchangeRate: number | null = isNonBaseCurrency ? previewExchangeRate : 1.0
 
@@ -307,8 +307,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     let cancelled = false
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPreviewExchangeRate(null)
-    fetchConversionRate(selectedCurrency, baseCurrency, expenseDate).then(({ rate }) => {
-      if (!cancelled) setPreviewExchangeRate(rate)
+    fetchConversionRate(selectedCurrency, baseCurrency, expenseDate).then((fetched) => {
+      if (!cancelled) setPreviewExchangeRate(fetched?.rate ?? null)
     })
     return () => { cancelled = true }
   }, [selectedCurrency, baseCurrency, expenseDate])
@@ -371,12 +371,13 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       // Convert into the household's base currency for consistent tracking.
       const cur = data.currency || baseCurrency
 
-      // Fetch the cross-rate (cur → base currency) from the API (with database
-      // caching). `isFallback` means a static hardcoded rate was used on at
-      // least one leg — still log the expense, but surface a notice afterwards
-      // instead of staying silent about it.
-      const { rate: exchangeRate, isFallback: usedFallbackRate } =
-        await fetchConversionRate(cur, baseCurrency, data.expense_date)
+      const fetched = await fetchConversionRate(cur, baseCurrency, data.expense_date)
+      if (!fetched) {
+        setError(noRateMessage(cur, baseCurrency))
+        setLoading(false)
+        return
+      }
+      const { rate: exchangeRate, isFallback: usedFallbackRate } = fetched
 
       // Planned again with the authoritative rate: the preview's may still be
       // loading.

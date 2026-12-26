@@ -101,8 +101,8 @@ test("Expense in the base currency, in the list and in its category", async ({ p
 
 test("Expense in the secondary currency is converted", async ({ page, db, description }) => {
   await page.route("**/api/exchange-rates?*", (route) => {
-    const currency = new URL(route.request().url()).searchParams.get("currency")
-    return route.fulfill({ json: { currency, rate: currency === "EUR" ? 1 : 0.2, source: "cache" } })
+    const base = new URL(route.request().url()).searchParams.get("base")
+    return route.fulfill({ json: { base, rate: 0.2 } })
   })
   await addExpense(page, { digits: "5000", currency: "BRL", category: "Groceries", description })
   const card = expenseCard(page, description)
