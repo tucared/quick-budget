@@ -23,6 +23,24 @@ type LinkResult = { linkId: string; title: string; result?: SyncResult; error?: 
 
 const EXCLUDE = "__exclude__"
 
+/**
+ * Send JSON and return the JSON answer. Throws a message to show as it is: the
+ * server's own when it gave one, else `failure`, marked as a network error when
+ * no answer came at all.
+ */
+async function requestJson(method: string, path: string, body: unknown, failure: string) {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error(`${failure} — network error`)
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data || data.error) throw new Error(data?.error || failure)
+  return data
+}
+
 export function TricountSyncClient({
   initialLinks,
   householdUsers,
@@ -57,99 +75,72 @@ export function TricountSyncClient({
     })
   }
 
-  async function syncRequest(linkId?: string) {
-    const res = await fetch("/api/tricount/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(linkId ? { linkId } : {}),
-    })
-    const data = await res.json()
-    if (!res.ok || data.error) throw new Error(data.error || "Sync failed")
-    recordResults((data.results ?? []) as LinkResult[])
+  async function run(busyKey: string, action: () => Promise<void>) {
+    setBusy(busyKey)
+    setError(null)
+    try {
+      await action()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong")
+    } finally {
+      setBusy(null)
+    }
   }
 
-  async function syncOne(linkId: string) {
-    setBusy(linkId)
-    setError(null)
+  async function syncRequest(linkId?: string) {
+    const data = await requestJson("POST", "/api/tricount/sync", linkId ? { linkId } : {}, "Sync failed")
+    recordResults((data.results ?? []) as LinkResult[])
+    // The sync worked, so failing to reload the links must not read as if it hadn't.
+    await refetchLinks().catch(() => {})
+    router.refresh()
+  }
+
+  /** Sync after a save that worked: if this fails, say that the save didn't. */
+  async function syncAfterSave(linkId: string, saved: string) {
     try {
       await syncRequest(linkId)
-      await refetchLinks()
-      router.refresh()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Sync failed")
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function syncAll() {
-    setBusy("all")
-    setError(null)
-    try {
-      await syncRequest()
-      await refetchLinks()
-      router.refresh()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Sync failed")
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  async function connect() {
-    setBusy("add")
-    setError(null)
-    try {
-      const res = await fetch("/api/tricount/link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+      throw new Error(`${saved}, but not synced: ${e instanceof Error ? e.message : "Sync failed"}`, {
+        cause: e,
       })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error || "Could not connect that link")
-        return
-      }
+    }
+  }
+
+  async function patchLink(
+    id: string,
+    change: { is_active?: boolean; member_map?: MemberMap; timezone?: string },
+    failure: string
+  ) {
+    const data = await requestJson("PATCH", "/api/tricount/link", { id, ...change }, failure)
+    // Show what was saved now: the sync that follows may fail.
+    setLinks((prev) => prev.map((l) => (l.id === id ? (data.link as TricountLink) : l)))
+  }
+
+  function syncOne(linkId: string) {
+    return run(linkId, () => syncRequest(linkId))
+  }
+
+  function syncAll() {
+    return run("all", () => syncRequest())
+  }
+
+  function connect() {
+    return run("add", async () => {
+      const data = await requestJson("POST", "/api/tricount/link", { url }, "Could not connect")
+      const link = data.link as TricountLink
       setUrl("")
-      const newId = (data.link as TricountLink).id
-      await refetchLinks()
+      setLinks((prev) => [...prev, link])
       // Immediately pull the ledger so members + expenses populate.
-      await syncRequest(newId)
-      await refetchLinks()
-      router.refresh()
-    } catch {
-      setError("Could not connect — network error")
-    } finally {
-      setBusy(null)
-    }
+      await syncAfterSave(link.id, "Connected")
+    })
   }
 
-  async function setActive(linkId: string, active: boolean) {
-    setBusy(linkId)
-    setError(null)
-    try {
-      const res = await fetch("/api/tricount/link", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: linkId, is_active: active }),
-      })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error || "Could not update")
-        return
-      }
-      await refetchLinks()
+  function setActive(linkId: string, active: boolean) {
+    return run(linkId, async () => {
+      await patchLink(linkId, { is_active: active }, "Could not update")
       // Resuming pulls anything that changed while paused.
-      if (active) {
-        await syncRequest(linkId)
-        await refetchLinks()
-        router.refresh()
-      }
-    } catch {
-      setError("Could not update — network error")
-    } finally {
-      setBusy(null)
-    }
+      if (active) await syncAfterSave(linkId, "Resumed")
+    })
   }
 
   async function disconnect(linkId: string) {
@@ -176,57 +167,23 @@ export function TricountSyncClient({
     }
   }
 
-  async function saveMapping(linkId: string, memberMap: MemberMap) {
-    setBusy(`map:${linkId}`)
-    setError(null)
-    try {
-      const res = await fetch("/api/tricount/link", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: linkId, member_map: memberMap }),
-      })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error || "Could not save mapping")
-        return
-      }
+  function saveMapping(linkId: string, memberMap: MemberMap) {
+    return run(`map:${linkId}`, async () => {
+      await patchLink(linkId, { member_map: memberMap }, "Could not save mapping")
       setEditing(null)
       // Re-sync so the new mapping reshapes expenses and balances immediately.
-      await syncRequest(linkId)
-      await refetchLinks()
-      router.refresh()
-    } catch {
-      setError("Could not save mapping — network error")
-    } finally {
-      setBusy(null)
-    }
+      await syncAfterSave(linkId, "Mapping saved")
+    })
   }
 
-  async function saveTimezone(linkId: string, timezone: string) {
-    setBusy(`tz:${linkId}`)
-    setError(null)
-    try {
-      const res = await fetch("/api/tricount/link", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: linkId, timezone }),
-      })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error || "Could not save timezone")
-        return
-      }
+  function saveTimezone(linkId: string, timezone: string) {
+    return run(`tz:${linkId}`, async () => {
+      await patchLink(linkId, { timezone }, "Could not save timezone")
       setTzEditing(null)
       // Re-sync so corrected calendar dates land immediately — content_hash
       // includes the date, so shifted entries re-reconcile their expense_date.
-      await syncRequest(linkId)
-      await refetchLinks()
-      router.refresh()
-    } catch {
-      setError("Could not save timezone — network error")
-    } finally {
-      setBusy(null)
-    }
+      await syncAfterSave(linkId, "Timezone saved")
+    })
   }
 
   return (
