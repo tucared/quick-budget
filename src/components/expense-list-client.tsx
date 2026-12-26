@@ -1,11 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { format, isToday, isYesterday } from "date-fns"
+import { format, subDays } from "date-fns"
 import { Search, X } from "lucide-react"
 import type { Expense, ExpenseListItem, ExpenseWithDetails, Category } from "@/lib/types"
 import { isSplitGroup } from "@/lib/types"
 import { groupSplitSiblings, partitionSplitSiblings } from "@/lib/split-utils"
+import { useToday } from "@/lib/contexts/today-context"
 import { parseLocalDate } from "@/lib/date-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
@@ -228,6 +229,9 @@ export function ExpenseListClient({
     [visibleExpenses],
   )
 
+  const today = useToday()
+  const yesterday = format(subDays(parseLocalDate(today), 1), "yyyy-MM-dd")
+
   // Group items by date (using the primary row's date for split groups).
   const groupedItems: { label: string; items: ExpenseListItem[] }[] = []
   const seenDates = new Map<string, number>()
@@ -236,11 +240,10 @@ export function ExpenseListClient({
     const sampleExpense = isSplitGroup(item) ? item.siblings[0] : item
     const dateKey = sampleExpense.expense_date
     if (!seenDates.has(dateKey)) {
-      const parsed = parseLocalDate(dateKey)
       let label: string
-      if (isToday(parsed)) label = "Today"
-      else if (isYesterday(parsed)) label = "Yesterday"
-      else label = format(parsed, "EEE, MMM d")
+      if (dateKey === today) label = "Today"
+      else if (dateKey === yesterday) label = "Yesterday"
+      else label = format(parseLocalDate(dateKey), "EEE, MMM d")
       seenDates.set(dateKey, groupedItems.length)
       groupedItems.push({ label, items: [] })
     }
