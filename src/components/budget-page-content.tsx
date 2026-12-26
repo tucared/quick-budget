@@ -167,9 +167,9 @@ export function BudgetPageContent({
   const isEmpty = budgets.length === 0 && !target
 
   // Unallocated pool: target − sum of regular (non-allowance) allocations.
-  const targetAmount = target ? Number(target.target_amount) : 0
-  const unallocated = target ? unallocatedPool(targetAmount, budgets) : 0
-  const hasTarget = target !== null
+  const targetSummary = target
+    ? { amount: Number(target.target_amount), unallocated: unallocatedPool(Number(target.target_amount), budgets) }
+    : undefined
 
   return (
     <>
@@ -208,7 +208,7 @@ export function BudgetPageContent({
           {/* Total Budget Summary */}
           <BudgetSummaryCard
             budgets={budgets}
-            target={hasTarget ? { amount: targetAmount, unallocated } : undefined}
+            target={targetSummary}
             dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
             daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}
             baseCurrency={baseCurrency}
@@ -219,7 +219,7 @@ export function BudgetPageContent({
             budgets={budgets}
             currentMonth={budgetMonth}
             initialExpenses={expenses}
-            target={hasTarget ? { amount: targetAmount, unallocated } : undefined}
+            target={targetSummary}
           />
 
           {/* Category Budgets */}
@@ -288,9 +288,7 @@ export function BudgetPageContent({
         householdId={householdId}
         budgetMonth={budgetMonth}
         initialDestId={rebalanceDestId}
-        hasTarget={hasTarget}
-        targetAmount={targetAmount}
-        unallocated={unallocated}
+        target={targetSummary}
       />
 
       {/* Category Expense Detail Dialog */}
