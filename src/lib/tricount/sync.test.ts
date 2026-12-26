@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest"
-import { expenseFields, publicSyncErrorMessage, EmptyRegistryError } from "./sync"
-import type { ReconcileEntry } from "./mapping"
+import {
+  expenseFields,
+  publicSyncErrorMessage,
+  refuseRemovingAll,
+  EmptyRegistryError,
+} from "./sync"
+import type { MemberMap, ReconcileEntry } from "./mapping"
+import type { FetchedRegistry, TricountMembership } from "./types"
 
 function paid(overrides: Partial<ReconcileEntry> = {}): ReconcileEntry {
   return {
@@ -99,6 +105,101 @@ describe("expenseFields mirrors cash, not the household share", () => {
 
   it("mirrors nothing when the household received money", () => {
     expect(expenseFields(paid({ paidCents: -50000, shareCents: -33333 }), 1, "cat-1", "EUR")).toBeNull()
+  })
+})
+
+describe("refuseRemovingAll", () => {
+  type Entry = FetchedRegistry["entries"][number]
+
+  const membership = (id: number): TricountMembership => ({
+    RegistryMembershipNonUser: {
+      id,
+      uuid: "x",
+      alias: { pointer: { type: "UUID", value: "x", name: "n" } },
+    },
+  })
+  const alloc = (id: number, value: string) => ({
+    amount: { currency: "EUR", value },
+    membership: membership(id),
+  })
+
+  // Participant 1 paid 20, shared with participant 2.
+  const entry = (overrides: Partial<Entry> = {}): Entry => ({
+    id: 999,
+    uuid: "e",
+    status: "ACTIVE",
+    amount: { currency: "EUR", value: "-20.00" },
+    description: "Test Expense",
+    type: "MANUAL",
+    type_transaction: "NORMAL",
+    membership_owned: membership(1),
+    allocations: [alloc(1, "-10.00"), alloc(2, "-10.00")],
+    date: "2026-06-07 13:33:31.295000",
+    ...overrides,
+  })
+
+  const refusal = (memberMap: MemberMap, registry: Partial<FetchedRegistry> = {}, count = 5) =>
+    refuseRemovingAll(
+      {
+        title: "Trip",
+        currency: "EUR",
+        members: [
+          { id: 1, name: "Ana" },
+          { id: 2, name: "Friend" },
+        ],
+        entries: [entry()],
+        ...registry,
+      },
+      memberMap,
+      "Europe/Paris",
+      count
+    )
+
+  const NOBODY: MemberMap = { "1": null, "2": null }
+  const ANA: MemberMap = { "1": "u1", "2": null }
+
+  it.each<[string, MemberMap]>([
+    ["everyone excluded", NOBODY],
+    ["everyone unset", {}],
+    ["some excluded, the others unset", { "1": null }],
+  ])("allows it when the saved mapping maps nobody: %s", (_, memberMap) => {
+    expect(refusal(memberMap)).toBeNull()
+  })
+
+  it("refuses when no entries came back, whoever is mapped", () => {
+    expect(refusal(NOBODY, { entries: [] })).toContain("returned no entries")
+    expect(refusal(ANA, { entries: [] })).toContain("returned no entries")
+  })
+
+  it.each<[string, Partial<FetchedRegistry>]>([
+    ["unknown entry type", { entries: [entry({ type_transaction: "EXPENSE" })] }],
+    ["unknown entry status", { entries: [entry({ status: "OPEN" })] }],
+    ["unreadable date", { entries: [entry({ date: "07/06/2026" })] }],
+    ["no payer and no allocations", { entries: [entry({ membership_owned: undefined, allocations: [] })] }],
+    ["empty member list", { members: [] }],
+    ["member list with other ids", { members: [{ id: 71, name: "Ana" }] }],
+  ])("refuses when nothing could be read, whoever is mapped: %s", (_, registry) => {
+    expect(refusal(NOBODY, registry)).toContain("could be read")
+    expect(refusal(ANA, registry)).toContain("could be read")
+  })
+
+  it("refuses when someone is mapped but no entry involves them", () => {
+    const entries = [entry({ membership_owned: membership(2), allocations: [alloc(2, "-20.00")] })]
+    expect(refusal(ANA, { entries })).toContain("mapped to a household member")
+  })
+
+  it("refuses when the mapped id is gone from a registry that still reads fine", () => {
+    expect(refusal({ "71": "u1", "72": null })).toContain("mapped to a household member")
+  })
+
+  it("refuses when the mapping points at a user who left the household", () => {
+    // resolveMembers calls this participant excluded, but nobody chose that.
+    expect(refusal({ "1": "left-the-household", "2": null })).toContain("mapped to a household member")
+  })
+
+  it("names the tricount and counts the entries at stake", () => {
+    expect(refusal(ANA, { entries: [] }, 1)).toContain('"Trip" returned no entries while 1 synced entry exists')
+    expect(refusal(ANA, { entries: [] }, 5)).toContain("while 5 synced entries exist")
   })
 })
 
