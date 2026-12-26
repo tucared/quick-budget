@@ -11,7 +11,6 @@ import { getErrorMessage } from "@/lib/error-handler"
 import { deriveCapState, round2 } from "@/lib/split-utils"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { Skeleton } from "@/components/ui/skeleton"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { CategoryTileSelector, buildCategoryOptions } from "@/components/category-tile-selector"
 import { AmountInputWithCurrency, type AmountInputHandle } from "@/components/amount-input-with-currency"
@@ -21,8 +20,8 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 
 interface ExpenseFormProps {
   onExpenseSaved?: (expense: Expense | Expense[]) => void
-  initialCategories?: Category[]
-  initialTopCategoryIds?: string[]
+  initialCategories: Category[]
+  initialTopCategoryIds: string[]
   /**
    * Monotonic counter bumped by the parent on external expense changes
    * (partner inserts, deletes, etc.). Triggers a refresh of the inline
@@ -36,25 +35,22 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   const householdId = user?.householdId
   // The household's accounting + secondary currency drive the form's currency
   // toggle, conversion target, and all displayed amounts. Default to EUR/BRL
-  // until the user (server-hydrated in the common case) resolves.
+  // without a user.
   const baseCurrency = user?.baseCurrency ?? "EUR"
   const secondaryCurrency = user?.secondaryCurrency ?? "BRL"
   const storageKeys = useMemo(
     () => (householdId ? getStorageKeys(householdId) : null),
     [householdId]
   )
-  const [categories, setCategories] = useState<Category[]>(initialCategories ?? [])
+  const [categories] = useState<Category[]>(initialCategories)
   const [loading, setLoading] = useState(false)
-  const [loadState, setLoadState] = useState<
-    { status: 'idle' } | { status: 'loading' } | { status: 'error'; error: string }
-  >(initialCategories === undefined ? { status: 'loading' } : { status: 'idle' })
   const [error, setError] = useState("")
   // Non-blocking notice shown after a save that had to use a static fallback
   // exchange rate (rate API down). The expense is still logged; the stored
   // rate is approximate, so the user shouldn't find out by accident later.
   const [rateWarning, setRateWarning] = useState("")
   const [showSuccess, setShowSuccess] = useState(false)
-  const [topCategoryIds, setTopCategoryIds] = useState<string[]>(initialTopCategoryIds ?? [])
+  const [topCategoryIds] = useState<string[]>(initialTopCategoryIds)
   const [categoryBudget, setCategoryBudget] = useState<BudgetSummary | null>(null)
   const [overflowCategoryBudget, setOverflowCategoryBudget] = useState<BudgetSummary | null>(null)
   const [loadingBudget, setLoadingBudget] = useState(false)
@@ -215,73 +211,33 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       storageKeys ? getUsageMap(storageKeys.CATEGORY_USAGE) : {}
     )
 
-  // Load form data on mount. When initialCategories + initialTopCategoryIds are
-  // provided by the server, skip the Supabase fetches entirely — only apply
-  // localStorage defaults (synchronous, no network).
+  // Restore the last category and currency (namespaced by household). After
+  // mount and not during render: the server can't read localStorage, so the
+  // first client render would not match its HTML.
   useEffect(() => {
-    const loadData = async () => {
-      if (!user?.householdId) {
-        setLoadState({ status: 'idle' })
-        return
+    if (!user?.householdId) return
+
+    try {
+      const keys = getStorageKeys(user.householdId)
+      const lastCategory = localStorage.getItem(keys.LAST_CATEGORY)
+      const lastCurrency = localStorage.getItem(keys.LAST_CURRENCY)
+
+      if (lastCategory) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- only after mount, see above
+        setCategoryId(lastCategory)
       }
 
-      const householdId = user.householdId
-
-      try {
-        if (initialCategories === undefined) {
-          // Fallback: fetch categories client-side (standalone usage without server props)
-          const supabase = createClient()
-
-          const { data: categoriesData, error: categoriesError } = await supabase
-            .from("categories")
-            .select("*")
-            .eq("household_id", householdId)
-            .eq("is_active", true)
-            .order("name")
-
-          if (categoriesError) {
-            setLoadState({ status: 'error', error: getErrorMessage(categoriesError) })
-            return
-          }
-
-          if (categoriesData) {
-            setCategories(categoriesData)
-            // Fallback ordering when no server-provided top category IDs are
-            // available — just take the first 7. Callers that care about
-            // recency-ranked ordering should pass initialTopCategoryIds.
-            setTopCategoryIds(categoriesData.slice(0, 7).map((c) => c.id))
-          }
-        }
-
-        // Load smart defaults from localStorage (namespaced by household)
-        try {
-          const keys = getStorageKeys(householdId)
-          const lastCategory = localStorage.getItem(keys.LAST_CATEGORY)
-          const lastCurrency = localStorage.getItem(keys.LAST_CURRENCY)
-
-          if (lastCategory) {
-            setCategoryId(lastCategory)
-          }
-
-          // Only restore a stored currency if it's still one of this
-          // household's two options — a household that changed its currencies
-          // (or a shared browser) could otherwise restore a now-invalid code.
-          if (lastCurrency === baseCurrency || lastCurrency === secondaryCurrency) {
-            setCurrency(lastCurrency)
-          } else {
-            setCurrency(baseCurrency)
-          }
-        } catch (_err) {
-          // localStorage might be disabled (incognito mode, etc.)
-        }
-
-        setLoadState({ status: 'idle' })
-      } catch (err) {
-        setLoadState({ status: 'error', error: getErrorMessage(err) })
+      // Only restore a stored currency if it's still one of this
+      // household's two options — a household that changed its currencies
+      // (or a shared browser) could otherwise restore a now-invalid code.
+      if (lastCurrency === baseCurrency || lastCurrency === secondaryCurrency) {
+        setCurrency(lastCurrency)
+      } else {
+        setCurrency(baseCurrency)
       }
+    } catch (_err) {
+      // localStorage might be disabled (incognito mode, etc.)
     }
-
-    loadData()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
@@ -572,42 +528,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       setError(getErrorMessage(err))
       setLoading(false)
     }
-  }
-
-  if (loadState.status === 'loading') {
-    return (
-      <div className="space-y-4">
-        {/* Amount + currency toggle Skeleton */}
-        <Skeleton className="h-16 w-full" />
-
-        {/* Category tile grid Skeleton */}
-        <div className="grid grid-cols-4 gap-1.5">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-full rounded-lg" />
-          ))}
-        </div>
-
-        {/* Date + Cash row Skeleton */}
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-10 flex-1" />
-          <Skeleton className="h-5 w-16" />
-        </div>
-
-        {/* Description Skeleton */}
-        <Skeleton className="h-20 w-full" />
-
-        {/* Submit Button Skeleton */}
-        <Skeleton className="h-11 w-full" />
-      </div>
-    )
-  }
-
-  if (loadState.status === 'error') {
-    return (
-      <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-        {loadState.error}
-      </div>
-    )
   }
 
   return (

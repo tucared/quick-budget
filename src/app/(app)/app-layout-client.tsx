@@ -4,10 +4,9 @@ import { useEffect, useRef } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase"
-import { clearStorageKeys } from "@/lib/types"
+import { clearStorageKeys, type UserData } from "@/lib/types"
 import { Receipt, Wallet, RefreshCw, LogOut } from "lucide-react"
 import { UserProvider } from "@/lib/contexts/user-context"
-import type { UserData } from "@/lib/hooks/use-user"
 import { useKeyboardVisible } from "@/lib/hooks/use-keyboard-visible"
 
 const tabs = [

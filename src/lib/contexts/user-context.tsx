@@ -1,24 +1,25 @@
 "use client"
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react"
-import { useUser as useUserHook, type UserData } from "@/lib/hooks/use-user"
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
 import { formatCurrency } from "@/lib/currency"
+import type { UserData } from "@/lib/types"
 
 interface UserContextValue {
   user: UserData | null
-  loading: boolean
-  error: string | null
 }
 
 const UserContext = createContext<UserContextValue | undefined>(undefined)
 
 interface UserProviderProps {
   children: ReactNode
-  initialUser?: UserData | null
+  initialUser: UserData | null
 }
 
 export function UserProvider({ children, initialUser }: UserProviderProps) {
-  const value = useUserHook(initialUser)
+  // Keeps the first user: `router.refresh()` passes a new object for the same
+  // person, and effects that depend on `user` would run again: the expense form
+  // would drop the category and currency just picked for the stored ones.
+  const [value] = useState<UserContextValue>({ user: initialUser })
 
   return (
     <UserContext.Provider value={value}>
@@ -44,7 +45,7 @@ export function useUser() {
  * currency. `format` denominates an amount in the household's base currency
  * (what every `converted_amount`, allocation, and cap is stored in); pass an
  * explicit currency to `formatCurrency` directly when rendering an original
- * foreign amount instead. Defaults to EUR/BRL until the user resolves.
+ * foreign amount instead. Defaults to EUR/BRL without a user.
  */
 export function useCurrency() {
   const { user } = useUser()

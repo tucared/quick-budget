@@ -21,7 +21,7 @@ export function useExpenseSubscription(
   callback: ExpenseChangeCallback,
   enabled = true
 ) {
-  const { user, loading } = useUser()
+  const { user } = useUser()
   const callbackRef = useRef(callback)
 
   useEffect(() => {
@@ -29,7 +29,7 @@ export function useExpenseSubscription(
   }, [callback])
 
   useEffect(() => {
-    if (!enabled || loading || !user?.householdId) return
+    if (!enabled || !user?.householdId) return
 
     const supabase = createClient()
     const channel = supabase
@@ -58,5 +58,5 @@ export function useExpenseSubscription(
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [enabled, loading, user?.householdId])
+  }, [enabled, user?.householdId])
 }
