@@ -39,6 +39,14 @@ export interface OpenedExpense {
   entry: ExpenseEntry
 }
 
+/**
+ * What the Cap checkbox becomes when the person picks a category while editing:
+ * ticked, or what it was on opening when they come back to the opened one.
+ */
+export function capAfterPicking(categoryId: string, opened: OpenedExpense): boolean {
+  return categoryId === opened.entry.categoryId ? opened.entry.applyCap : true
+}
+
 type PlanCategory = Pick<Category, "id" | "exclude_from_budget_total" | "cap_amount">
 
 export function openExpense(siblings: Expense[], categories: PlanCategory[]): OpenedExpense {
@@ -64,10 +72,10 @@ export function openExpense(siblings: Expense[], categories: PlanCategory[]): Op
  * Turns an entry into the one or two expenses to write. The preview and the
  * save both use it, so they can't differ.
  *
- * An opened expense keeps its amounts and categories exactly as stored while
- * its amount, currency, category, cap, allowance and exchange rate are what
- * they were, even if the category's cap changed since. After that, today's cap
- * decides. `categories` holds the active ones only.
+ * An opened expense keeps its amounts exactly as stored while its amount,
+ * currency, category and exchange rate are what they were, even if the
+ * category's cap changed since: another allowance only moves the overflow.
+ * After that, today's cap decides. `categories` holds the active ones only.
  */
 export function planExpense(
   entry: ExpenseEntry,
@@ -94,8 +102,8 @@ export function planExpense(
   const stored = opened && isUntouched(entry, exchangeRate, opened) ? opened.rows.map(toPart) : null
 
   let split: ExpensePart[] | null = null
-  if (stored?.length === 2 && overflowCategoryId === opened?.entry.overflowCategoryId) {
-    split = stored
+  if (stored?.length === 2 && overflowCategoryId) {
+    split = [stored[0], { ...stored[1], category_id: overflowCategoryId }]
   } else if (overflowCategoryId) {
     const category = categories.find((c) => c.id === entry.categoryId)
     const cap = deriveCapState(category, amount, exchangeRate)
