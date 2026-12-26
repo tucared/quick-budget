@@ -7,7 +7,8 @@
 
 /**
  * Parse a "yyyy-MM-dd" string into a Date at LOCAL midnight on that calendar
- * date — safe to pass to date-fns format/getDaysInMonth/isToday/etc.
+ * date — safe to pass to date-fns format/getDaysInMonth/etc. For "is it
+ * today", compare with useToday instead: isToday uses the server's clock in the HTML.
  */
 export function parseLocalDate(dateStr: string): Date {
   const [year, month, day] = dateStr.split("-").map(Number)

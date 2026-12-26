@@ -110,7 +110,7 @@ function CategoryBudgetCardImpl({
 
   const currentPercent = percentage ?? 0
   const additionalPercent = (after.percentage ?? 0) - currentPercent
-  const statusColor = PACE_STYLES[after.status]
+  const style = PACE_STYLES[after.status]
   const willOverspend = after.status === "over"
 
   const isClickable = !!onClick
@@ -121,7 +121,7 @@ function CategoryBudgetCardImpl({
   // without the full card's percentage / spent-allocated rows.
   if (compact) {
     return (
-      <div className={`px-2.5 py-1.5 rounded-md border ${statusColor.bg} ${statusColor.border}`}>
+      <div className={`px-2.5 py-1.5 rounded-md border ${style.bg} ${style.border}`}>
         <div className="flex items-center justify-between gap-2 mb-1">
           <span className="flex items-center gap-1 min-w-0 text-xs font-medium">
             {budget.category_icon && <span className="shrink-0 leading-none">{budget.category_icon}</span>}
@@ -134,19 +134,19 @@ function CategoryBudgetCardImpl({
           </span>
           <div className="flex items-center gap-2 shrink-0">
             {trailing}
-            <span className={`text-xs font-semibold ${willOverspend ? "text-destructive" : statusColor.text}`}>
+            <span className={`text-xs font-semibold ${willOverspend ? "text-destructive" : style.text}`}>
               {formatCurrency(after.remaining, 2, baseCurrency)} left{willOverspend && " ⚠️"}
             </span>
           </div>
         </div>
         <div className="h-1 bg-border rounded-full overflow-hidden flex">
           <div
-            className={`h-full transition-all duration-300 ${statusColor.indicator}`}
+            className={`h-full transition-all duration-300 ${style.indicator}`}
             style={{ width: `${Math.min(currentPercent, 100)}%` }}
           />
           {additionalAmount > 0 && (
             <div
-              className={`h-full transition-all duration-300 ${statusColor.indicator} opacity-50`}
+              className={`h-full transition-all duration-300 ${style.indicator} opacity-50`}
               style={{ width: `${Math.min(additionalPercent, 100 - Math.min(currentPercent, 100))}%` }}
             />
           )}
@@ -157,7 +157,7 @@ function CategoryBudgetCardImpl({
 
   return (
     <div
-      className={`px-2.5 py-2 rounded-md border ${statusColor.bg} ${statusColor.border} ${
+      className={`px-2.5 py-2 rounded-md border ${style.bg} ${style.border} ${
         isClickable ? "cursor-pointer hover:brightness-95 transition-[filter]" : ""
       }`}
       onClick={onClick ? () => onClick(budget) : undefined}
@@ -191,18 +191,18 @@ function CategoryBudgetCardImpl({
       <div className="flex items-center gap-2 mb-1.5">
         <div className="flex-1 h-1.5 bg-border rounded-full overflow-hidden flex">
           <div
-            className={`h-full transition-all duration-300 ${statusColor.indicator}`}
+            className={`h-full transition-all duration-300 ${style.indicator}`}
             style={{ width: `${Math.min(currentPercent, 100)}%` }}
           />
           {additionalAmount > 0 && (
             <div
-              className={`h-full transition-all duration-300 ${statusColor.indicator} opacity-50`}
+              className={`h-full transition-all duration-300 ${style.indicator} opacity-50`}
               style={{ width: `${Math.min(additionalPercent, 100 - Math.min(currentPercent, 100))}%` }}
             />
           )}
         </div>
         {after.percentage !== null && (
-          <span className={`text-xs font-semibold ${statusColor.text} shrink-0`}>
+          <span className={`text-xs font-semibold ${style.text} shrink-0`}>
             {formatNumber(after.percentage, 0)}%
           </span>
         )}
@@ -223,10 +223,10 @@ function CategoryBudgetCardImpl({
 
       {/* Expense preview (only when additionalAmount > 0) */}
       {additionalAmount > 0 && (
-        <div className={`mt-1.5 pt-1.5 border-t ${statusColor.border}`}>
+        <div className={`mt-1.5 pt-1.5 border-t ${style.border}`}>
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">After this expense:</span>
-            <span className={`font-bold ${willOverspend ? 'text-destructive' : statusColor.text}`}>
+            <span className={`font-bold ${willOverspend ? 'text-destructive' : style.text}`}>
               {formatCurrency(after.remaining, 2, baseCurrency)} left
               {willOverspend && " ⚠️"}
             </span>
