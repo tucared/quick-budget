@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { format } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { parseLocalDate } from "@/lib/date-utils"
@@ -26,14 +26,13 @@ interface BudgetEditDialogProps {
   categories: Category[]
   householdId: string
   budgetMonth: string // yyyy-MM-dd
-  initialAllocations?: BudgetSummary[]
-  initialTarget?: MonthlyBudgetTarget | null
+  initialAllocations: BudgetSummary[]
+  initialTarget: MonthlyBudgetTarget | null
 }
 
 interface CategoryAmountEntry {
   categoryId: string
   cents: number // 0 = no allocation
-  existingAllocationId?: string
 }
 
 export function BudgetEditDialog({
@@ -52,86 +51,30 @@ export function BudgetEditDialog({
   const [savedTargetCents, setSavedTargetCents] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
-  const [loading, setLoading] = useState(false)
 
   const activeCategories = useMemo(() => categories.filter((c) => c.is_active), [categories])
   const regularCategories = useMemo(() => activeCategories.filter((c) => !c.exclude_from_budget_total), [activeCategories])
   const allowanceCategories = useMemo(() => activeCategories.filter((c) => c.exclude_from_budget_total), [activeCategories])
 
-  const loadData = useCallback(async () => {
+  // Fill the fields each time the dialog opens. Not when the amounts change
+  // while it is open: a realtime reload would overwrite what is being typed.
+  useEffect(() => {
     if (!open) return
-    setLoading(true)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the fields are a draft of the amounts at opening, not derived from them
     setError("")
 
-    // Use parent-provided data if available, otherwise fetch from Supabase
-    if (initialAllocations && initialTarget !== undefined) {
-      const savedCents = initialTarget ? Math.round(Number(initialTarget.target_amount) * 100) : null
-      setTargetCents(savedCents ?? 0)
-      setSavedTargetCents(savedCents)
-
-      const newEntries = activeCategories.map((cat) => {
-        const existing = initialAllocations.find((a) => a.category_id === cat.id)
-        return {
-          categoryId: cat.id,
-          cents: existing ? Math.round(Number(existing.allocated_amount) * 100) : 0,
-          existingAllocationId: existing?.id ?? undefined,
-        }
-      })
-      setEntries(newEntries)
-      setLoading(false)
-      return
-    }
-
-    const supabase = createClient()
-
-    const [allocationsRes, targetRes] = await Promise.all([
-      supabase
-        .from("budget_allocations")
-        .select("*")
-        .eq("household_id", householdId)
-        .eq("budget_month", budgetMonth),
-      supabase
-        .from("monthly_budget_targets")
-        .select("*")
-        .eq("household_id", householdId)
-        .eq("budget_month", budgetMonth)
-        .maybeSingle(),
-    ])
-
-    if (allocationsRes.error) {
-      setError(getErrorMessage(allocationsRes.error))
-      setLoading(false)
-      return
-    }
-
-    if (targetRes.error) {
-      setError(getErrorMessage(targetRes.error))
-      setLoading(false)
-      return
-    }
-
-    const allocations = allocationsRes.data || []
-    const target = targetRes.data as MonthlyBudgetTarget | null
-
-    const savedCents = target ? Math.round(Number(target.target_amount) * 100) : null
+    const savedCents = initialTarget ? Math.round(Number(initialTarget.target_amount) * 100) : null
     setTargetCents(savedCents ?? 0)
     setSavedTargetCents(savedCents)
 
     const newEntries = activeCategories.map((cat) => {
-      const existing = allocations.find((a) => a.category_id === cat.id)
+      const existing = initialAllocations.find((a) => a.category_id === cat.id)
       return {
         categoryId: cat.id,
         cents: existing ? Math.round(Number(existing.allocated_amount) * 100) : 0,
-        existingAllocationId: existing?.id,
       }
     })
     setEntries(newEntries)
-    setLoading(false)
-  }, [open, householdId, budgetMonth, activeCategories, initialAllocations, initialTarget])
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loadData is async; setState only runs after awaits, not synchronously
-    loadData()
   }, [open, householdId, budgetMonth]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function updateCents(categoryId: string, cents: number) {
@@ -220,59 +163,53 @@ export function BudgetEditDialog({
           </div>
         )}
 
-        {loading ? (
-          <div className="py-8 text-center text-muted-foreground">Loading...</div>
-        ) : (
-          <>
-            {regularCategories.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between pb-2 border-b">
-                  <span className="text-sm font-semibold">Target</span>
-                  <CentsInput
-                    value={targetCents}
-                    onChange={setTargetCents}
-                    className="w-24 sm:w-32 shrink-0 h-8"
-                  />
-                </div>
+        {regularCategories.length > 0 && (
+          <div>
+            <div className="flex items-center justify-between pb-2 border-b">
+              <span className="text-sm font-semibold">Target</span>
+              <CentsInput
+                value={targetCents}
+                onChange={setTargetCents}
+                className="w-24 sm:w-32 shrink-0 h-8"
+              />
+            </div>
 
-                <h4 className="text-sm font-semibold text-muted-foreground mt-3 mb-1">
-                  Categories
-                </h4>
-                <div className="divide-y">{regularCategories.map(renderCategoryRow)}</div>
+            <h4 className="text-sm font-semibold text-muted-foreground mt-3 mb-1">
+              Categories
+            </h4>
+            <div className="divide-y">{regularCategories.map(renderCategoryRow)}</div>
 
-                <div className="mt-2 space-y-1 border-t pt-2 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Allocated</span>
-                    <span className="font-medium">{fmt(regularAllocated)}</span>
+            <div className="mt-2 space-y-1 border-t pt-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Allocated</span>
+                <span className="font-medium">{fmt(regularAllocated)}</span>
+              </div>
+              {hasTarget && (
+                overBy > 0 ? (
+                  <div className="flex justify-between text-destructive font-medium">
+                    <span>Over by</span>
+                    <span>{fmt(overBy)}</span>
                   </div>
-                  {hasTarget && (
-                    overBy > 0 ? (
-                      <div className="flex justify-between text-destructive font-medium">
-                        <span>Over by</span>
-                        <span>{fmt(overBy)}</span>
-                      </div>
-                    ) : (
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Unallocated</span>
-                        <span className={unallocated > 0 ? "text-[hsl(160,40%,35%)] font-medium" : "text-muted-foreground"}>
-                          {fmt(unallocated)}
-                        </span>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-            )}
+                ) : (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Unallocated</span>
+                    <span className={unallocated > 0 ? "text-[hsl(160,40%,35%)] font-medium" : "text-muted-foreground"}>
+                      {fmt(unallocated)}
+                    </span>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        )}
 
-            {allowanceCategories.length > 0 && (
-              <div>
-                <h4 className="text-sm font-semibold text-muted-foreground mb-2">
-                  Allowances
-                </h4>
-                <div className="divide-y">{allowanceCategories.map(renderCategoryRow)}</div>
-              </div>
-            )}
-          </>
+        {allowanceCategories.length > 0 && (
+          <div>
+            <h4 className="text-sm font-semibold text-muted-foreground mb-2">
+              Allowances
+            </h4>
+            <div className="divide-y">{allowanceCategories.map(renderCategoryRow)}</div>
+          </div>
         )}
 
         <DialogFooter className="flex-row justify-end sm:justify-end">
@@ -284,7 +221,7 @@ export function BudgetEditDialog({
             >
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={saving || loading}>
+            <Button onClick={handleSave} disabled={saving}>
               {saving ? "Saving..." : "Save"}
             </Button>
           </div>
