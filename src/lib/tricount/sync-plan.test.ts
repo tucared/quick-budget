@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { planEntryWrites, planSync, type LedgerRow, type PlannedEntry, type SyncPlan } from "./sync-plan"
+import { entryToSave, planSync, type LedgerRow, type SyncPlan } from "./sync-plan"
 import type { MemberMap, ReconcileEntry } from "./mapping"
 import type { FetchedRegistry, TricountMembership } from "./types"
 
@@ -73,11 +73,10 @@ describe("planSync", () => {
   it("writes new and changed entries, in Tricount's order, and leaves unchanged ones", () => {
     const entries = [entry({ id: 3 }), entry({ id: 1 }), entry({ id: 2 })]
     const unchanged = row(1, { content_hash: plan(entries).toWrite[1].hash })
-    const changed = row(2)
 
-    const result = plan(entries, [unchanged, changed])
+    const result = plan(entries, [unchanged, row(2)])
     expect(written(result)).toEqual([3, 2])
-    expect(result.toWrite.map((w) => w.ledgerRow)).toEqual([null, changed])
+    expect(result.toWrite.map((w) => w.isNew)).toEqual([true, false])
     expect(result.unchanged).toBe(1)
     expect(result.toRemove).toEqual([])
   })
@@ -205,138 +204,66 @@ describe("planSync with nothing left to mirror", () => {
   })
 })
 
-describe("planEntryWrites", () => {
-  const planned = (entry: Partial<ReconcileEntry> = {}, ledgerRow: LedgerRow | null = null): PlannedEntry => ({
-    entry: {
-      tricountEntryId: 1,
-      shareCents: 617,
-      paidCents: 1234,
-      currency: "EUR",
-      entryDate: "2026-06-07",
-      description: "Test Expense",
-      ...entry,
-    },
-    hash: "hash",
-    ledgerRow,
-  })
-  const writes = (p: PlannedEntry, rate = 1, baseCurrency = "EUR") =>
-    planEntryWrites(p, rate, { categoryId: "cat-1", baseCurrency })
-  // The columns of the expense a new entry gets, or null without one.
-  const expense = (entry: Partial<ReconcileEntry>, rate = 1, baseCurrency = "EUR") => {
-    const write = writes(planned(entry), rate, baseCurrency).expense
-    return write && "fields" in write ? write.fields : write
-  }
+describe("entryToSave", () => {
+  const save = (entry: Partial<ReconcileEntry> = {}, rate = 1, baseCurrency = "EUR") =>
+    entryToSave(
+      {
+        entry: {
+          tricountEntryId: 1,
+          shareCents: 617,
+          paidCents: 1234,
+          currency: "EUR",
+          entryDate: "2026-06-07",
+          description: "Test Expense",
+          ...entry,
+        },
+        hash: "hash",
+        isNew: true,
+      },
+      rate,
+      baseCurrency
+    )
 
-  const PAID = {}
-  const OUTSIDER_PAID = { paidCents: 0 }
-  // 0.02 BRL × 0.164 = 0.00328: whether an expense is needed also depends on the rate.
-  const ROUNDS_TO_ZERO = { paidCents: 2, currency: "BRL" }
-  const withExpense = row(1)
-  const without = row(1, { expense_id: null })
-  const INSERT = { action: "insert" }
-  const UPDATE_ROW = { action: "update", id: "row-1" }
-  const DELETE_EXPENSE = { action: "delete", id: "expense-1" }
-
-  it.each<[string, Partial<ReconcileEntry>, LedgerRow | null, object | null, object]>([
-    ["new, needs an expense", PAID, null, INSERT, INSERT],
-    ["new, needs none", OUTSIDER_PAID, null, null, INSERT],
-    ["new, rounds to 0", ROUNDS_TO_ZERO, null, null, INSERT],
-    ["had an expense, still needs it", PAID, withExpense, { action: "update", id: "expense-1" }, UPDATE_ROW],
-    ["had none, needs one", PAID, without, INSERT, UPDATE_ROW],
-    ["had none, needs none", OUTSIDER_PAID, without, null, UPDATE_ROW],
-    // Deleting the expense cascades the ledger row away.
-    ["had an expense, needs none", OUTSIDER_PAID, withExpense, DELETE_EXPENSE, INSERT],
-    ["had an expense, now rounds to 0", ROUNDS_TO_ZERO, withExpense, DELETE_EXPENSE, INSERT],
-  ])("%s", (_, entry, ledgerRow, expenseWrite, rowWrite) => {
-    const result = writes(planned(entry, ledgerRow), 0.164)
-    if (expenseWrite) expect(result.expense).toMatchObject(expenseWrite)
-    else expect(result.expense).toBeNull()
-    expect(result.ledgerRow).toMatchObject(rowWrite)
-  })
-
-  it("keeps the signed paid and share amounts in the base currency on the ledger row", () => {
-    expect(writes(planned({ paidCents: 1000, shareCents: 333, currency: "BRL" }), 0.164).ledgerRow.fields).toEqual({
-      entry_date: "2026-06-07",
-      paid_converted_amount: 1.64,
-      share_converted_amount: 0.55,
-      content_hash: "hash",
-    })
-    // Income is negative, and an outsider's payment counts for the share only.
-    expect(writes(planned({ paidCents: -50000, shareCents: -33333 })).ledgerRow.fields).toMatchObject({
-      paid_converted_amount: -500,
-      share_converted_amount: -333.33,
-    })
-    expect(writes(planned(OUTSIDER_PAID)).ledgerRow.fields).toMatchObject({
-      paid_converted_amount: 0,
-      share_converted_amount: 6.17,
+  it("keeps an entry in the base currency as it is, at rate 1", () => {
+    expect(save()).toEqual({
+      p_tricount_entry_id: 1,
+      p_content_hash: "hash",
+      p_entry_date: "2026-06-07",
+      p_description: "Test Expense",
+      p_currency: "EUR",
+      p_paid_amount: 12.34,
+      p_base_currency: "EUR",
+      p_exchange_rate: 1,
+      p_paid_converted_amount: 12.34,
+      p_share_converted_amount: 6.17,
     })
   })
 
-  it("builds the expense columns at rate 1 (EUR base)", () => {
-    expect(expense(PAID)).toEqual({
-      amount: 12.34,
-      currency: "EUR",
-      converted_amount: 12.34,
-      converted_currency: "EUR",
-      exchange_rate: 1,
-      expense_date: "2026-06-07",
-      description: "Test Expense",
-      category_id: "cat-1",
-      is_cash: false,
+  it("converts what was paid and the share to the base currency, whichever it is", () => {
+    expect(save({ paidCents: 1000, shareCents: 333, currency: "BRL" }, 0.164, "GBP")).toMatchObject({
+      p_currency: "BRL",
+      p_paid_amount: 10,
+      p_base_currency: "GBP",
+      p_exchange_rate: 0.164,
+      p_paid_converted_amount: 1.64,
+      p_share_converted_amount: 0.55,
     })
   })
 
-  it("converts a foreign-currency amount at the resolved rate", () => {
-    expect(expense({ paidCents: 1000, currency: "BRL" }, 0.164)).toMatchObject({
-      amount: 10,
-      currency: "BRL",
-      converted_amount: 1.64,
-      converted_currency: "EUR",
-      exchange_rate: 0.164,
-      category_id: "cat-1",
-    })
+  // Above 0, the database adds an expense.
+  it.each<[string, Partial<ReconcileEntry>, number, number]>([
+    ["the full amount paid, not the share", { paidCents: 10000, shareCents: 5000 }, 1, 100],
+    ["0 when an outsider paid", { paidCents: 0, shareCents: 5000 }, 1, 0],
+    ["a negative amount for money received", { paidCents: -50000, shareCents: -33333 }, 1, -500],
+    ["0 for 0.02 BRL, which rounds to that", { paidCents: 2, currency: "BRL" }, 0.164, 0],
+    ["0 for 0.03 BRL, which rounds to that", { paidCents: 3, currency: "BRL" }, 0.164, 0],
+    ["a cent for 0.04 BRL, which rounds to that", { paidCents: 4, currency: "BRL" }, 0.164, 0.01],
+    ["a cent for a cent", { paidCents: 1 }, 1, 0.01],
+  ])("counts as paid %s", (_, entry, rate, paid) => {
+    expect(save(entry, rate).p_paid_converted_amount).toBe(paid)
   })
 
-  it("denominates converted_amount in a non-EUR base currency (GBP base)", () => {
-    // 100 BRL at a BRL→GBP cross-rate of 0.15 converts to 15 GBP and
-    // tags the row's converted_currency as GBP.
-    expect(expense({ paidCents: 10000, currency: "BRL" }, 0.15, "GBP")).toMatchObject({
-      amount: 100,
-      currency: "BRL",
-      converted_amount: 15,
-      converted_currency: "GBP",
-      exchange_rate: 0.15,
-    })
-  })
-
-  it("stores a base-currency entry at rate 1 with the base as converted_currency", () => {
-    expect(expense({ paidCents: 5000, currency: "GBP" }, 1, "GBP")).toMatchObject({
-      amount: 50,
-      currency: "GBP",
-      converted_amount: 50,
-      converted_currency: "GBP",
-      exchange_rate: 1,
-    })
-  })
-
-  it("has no expense when the converted amount rounds to 0, which the DB CHECK would reject", () => {
-    expect(expense({ paidCents: 2, currency: "BRL" }, 0.164)).toBeNull()
-    // 0.03 BRL × 0.164 = 0.00492 → still 0.00.
-    expect(expense({ paidCents: 3, currency: "BRL" }, 0.164)).toBeNull()
-  })
-
-  it("keeps the smallest amount that rounds to a whole cent", () => {
-    // 0.04 BRL × 0.164 = 0.00656 → rounds to 0.01.
-    expect(expense({ paidCents: 4, currency: "BRL" }, 0.164)).toMatchObject({ amount: 0.04, converted_amount: 0.01 })
-    // 1 cent of EUR at rate 1 stays a valid expense.
-    expect(expense({ paidCents: 1 })).toMatchObject({ amount: 0.01, converted_amount: 0.01 })
-  })
-
-  it("mirrors what the household paid, not its share", () => {
-    // Paid 100 for a dinner, own share 50.
-    expect(expense({ paidCents: 10000, shareCents: 5000 })).toMatchObject({ amount: 100 })
-    expect(expense({ paidCents: 0, shareCents: 5000 })).toBeNull()
-    // Received money.
-    expect(expense({ paidCents: -50000, shareCents: -33333 })).toBeNull()
+  it("keeps the share of money received negative", () => {
+    expect(save({ paidCents: -50000, shareCents: -33333 }).p_share_converted_amount).toBe(-333.33)
   })
 })

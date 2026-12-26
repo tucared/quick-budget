@@ -1,6 +1,6 @@
 // What a sync has to change, decided without I/O: planSync compares Tricount
-// with the ledger, planEntryWrites turns one planned entry and its rate into the
-// rows to write. sync.ts looks up the rates and does the writes, in order.
+// with the ledger, entryToSave turns one planned entry and its rate into the
+// values to store. sync.ts looks up the rates and does the writes, in order.
 
 import type { Database } from "@/lib/database.types"
 import { round2 } from "@/lib/split-utils"
@@ -14,18 +14,17 @@ import {
 } from "./mapping"
 import type { FetchedRegistry } from "./types"
 
-/** What the sync reads of a tricount_entry_map row. */
+/** What {@link planSync} needs of a ledger row. */
 export type LedgerRow = Pick<
   Database["public"]["Tables"]["tricount_entry_map"]["Row"],
   "id" | "tricount_entry_id" | "expense_id" | "content_hash"
 >
 
-/** A new or changed entry. What to write for it depends on its rate: {@link planEntryWrites}. */
+/** A new or changed entry. What to store for it depends on its rate: {@link entryToSave}. */
 export interface PlannedEntry {
   entry: ReconcileEntry
   hash: string
-  /** Null for a new entry. */
-  ledgerRow: LedgerRow | null
+  isNew: boolean
 }
 
 export interface SyncPlan {
@@ -79,7 +78,7 @@ export function planSync({
   const ledgerByEntry = new Map(ledger.map((row) => [row.tricount_entry_id, row]))
   const toWrite: PlannedEntry[] = []
   for (const [entryId, entry] of entries) {
-    const ledgerRow = ledgerByEntry.get(entryId) ?? null
+    const ledgerRow = ledgerByEntry.get(entryId)
     const hash = contentHash({
       shareCents: entry.shareCents,
       paidCents: entry.paidCents,
@@ -87,7 +86,7 @@ export function planSync({
       expenseDate: entry.entryDate,
       description: entry.description,
     })
-    if (ledgerRow?.content_hash !== hash) toWrite.push({ entry, hash, ledgerRow })
+    if (ledgerRow?.content_hash !== hash) toWrite.push({ entry, hash, isNew: !ledgerRow })
   }
 
   return {
@@ -135,83 +134,25 @@ function refuseRemovingAll(
   )
 }
 
-type ExpenseFields = NonNullable<ReturnType<typeof expenseFields>>
-type LedgerFields = ReturnType<typeof ledgerFields>
-
 /**
- * The expense comes first: the ledger row refers to it. The writer sets the row's
- * `expense_id`, to the inserted or updated expense's id, else null.
- */
-export interface EntryWrites {
-  expense:
-    | { action: "insert"; fields: ExpenseFields }
-    | { action: "update"; id: string; fields: ExpenseFields }
-    | { action: "delete"; id: string }
-    | null
-  ledgerRow:
-    | { action: "insert"; fields: LedgerFields }
-    | { action: "update"; id: string; fields: LedgerFields }
-}
-
-/** What to write for a planned entry, at the rate from its currency to the base currency. */
-export function planEntryWrites(
-  { entry, hash, ledgerRow }: PlannedEntry,
-  rate: number,
-  { categoryId, baseCurrency }: { categoryId: string; baseCurrency: string }
-): EntryWrites {
-  const fields = expenseFields(entry, rate, categoryId, baseCurrency)
-  const expenseId = ledgerRow?.expense_id
-
-  let expense: EntryWrites["expense"] = null
-  if (fields) {
-    expense = expenseId ? { action: "update", id: expenseId, fields } : { action: "insert", fields }
-  } else if (expenseId) {
-    expense = { action: "delete", id: expenseId }
-  }
-
-  const ledger = ledgerFields(entry, rate, hash)
-  return {
-    expense,
-    // Deleting the expense cascades its ledger row away, so that one is inserted again.
-    ledgerRow:
-      ledgerRow && expense?.action !== "delete"
-        ? { action: "update", id: ledgerRow.id, fields: ledger }
-        : { action: "insert", fields: ledger },
-  }
-}
-
-/**
- * The expense's column values. The amount is the full amount the household paid.
+ * The arguments of save_tricount_entry for a planned entry, except the link, at
+ * the rate from its currency to the base currency.
  *
- * Null when there is nothing to mirror: an outsider paid, the household received
- * the money (the app records spending only), or the converted amount rounds to 0
- * (e.g. 0.02 BRL), which the DB CHECK `converted_amount <> 0` would reject,
- * wedging every later sync on the same entry. Such an entry keeps only its
- * ledger row.
+ * The amounts are signed. The database adds an expense when the household paid,
+ * so when `p_paid_converted_amount` is above 0: an outsider's payment is 0,
+ * money received is negative, and a tiny amount can round to 0 (0.02 BRL).
  */
-function expenseFields(entry: ReconcileEntry, rate: number, categoryId: string, baseCurrency: string) {
-  const amount = round2(entry.paidCents / 100)
-  const convertedAmount = round2(amount * rate)
-  if (convertedAmount <= 0) return null
+export function entryToSave({ entry, hash }: PlannedEntry, rate: number, baseCurrency: string) {
   return {
-    amount,
-    currency: entry.currency,
-    converted_amount: convertedAmount,
-    converted_currency: baseCurrency,
-    exchange_rate: rate,
-    expense_date: entry.entryDate,
-    description: entry.description,
-    category_id: categoryId,
-    is_cash: false,
-  }
-}
-
-/** The ledger row's column values, with the signed amounts of the owe/owed balance. */
-function ledgerFields(entry: ReconcileEntry, rate: number, hash: string) {
-  return {
-    entry_date: entry.entryDate,
-    paid_converted_amount: round2((entry.paidCents / 100) * rate),
-    share_converted_amount: round2((entry.shareCents / 100) * rate),
-    content_hash: hash,
+    p_tricount_entry_id: entry.tricountEntryId,
+    p_content_hash: hash,
+    p_entry_date: entry.entryDate,
+    p_description: entry.description ?? undefined,
+    p_currency: entry.currency,
+    p_paid_amount: entry.paidCents / 100,
+    p_base_currency: baseCurrency,
+    p_exchange_rate: rate,
+    p_paid_converted_amount: round2((entry.paidCents / 100) * rate),
+    p_share_converted_amount: round2((entry.shareCents / 100) * rate),
   }
 }

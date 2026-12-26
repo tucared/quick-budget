@@ -459,7 +459,11 @@ REVOKE SELECT ON public.tricount_links FROM anon;
 -- and per link without re-fetching the registry. The mirrored expense is the
 -- amount the household paid (`paid_converted_amount`). The app records spending
 -- only, so a row whose entry an outsider paid, or where the household received
--- income, carries `expense_id = NULL`.
+-- income, carries `expense_id = NULL`: there is an expense when
+-- `paid_converted_amount > 0`. A row and its expense describe the same version of
+-- the entry, the one `content_hash` stands for, or the sync would never repair
+-- the difference. So write them only through save_tricount_entry, and delete a
+-- row without its expense only while it has none.
 -- Both amounts are *signed*, in the household's base currency: expense
 -- spend/cash-out is positive, income consumption/cash-in is negative.
 --   * `paid_converted_amount`  — household cash flow for the entry (the full
