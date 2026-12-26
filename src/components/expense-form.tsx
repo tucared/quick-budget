@@ -42,7 +42,10 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     () => (householdId ? getStorageKeys(householdId) : null),
     [householdId]
   )
+  // Kept from the first render: a refresh must not reorder the tiles, or remove
+  // the picked one, while the form is being filled in.
   const [categories] = useState<Category[]>(initialCategories)
+  const [topCategoryIds] = useState<string[]>(initialTopCategoryIds)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   // Non-blocking notice shown after a save that had to use a static fallback
@@ -50,7 +53,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // rate is approximate, so the user shouldn't find out by accident later.
   const [rateWarning, setRateWarning] = useState("")
   const [showSuccess, setShowSuccess] = useState(false)
-  const [topCategoryIds] = useState<string[]>(initialTopCategoryIds)
   const [categoryBudget, setCategoryBudget] = useState<BudgetSummary | null>(null)
   const [overflowCategoryBudget, setOverflowCategoryBudget] = useState<BudgetSummary | null>(null)
   const [loadingBudget, setLoadingBudget] = useState(false)
@@ -150,8 +152,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   )
   const isSplit = capDerivation.exceedsCap && applyCap && allowanceCategories.length > 0
   // Effective overflow target: the user's stored pick if it still matches an
-  // active allowance, else the first allowance. Recomputes if allowances
-  // change (e.g., one is deactivated).
+  // active allowance (it may have been deactivated since), else the first one.
   const effectiveOverflowCategoryId = useMemo(() => {
     const stored = selectedOverflowId
       ? allowanceCategories.find((c) => c.id === selectedOverflowId)?.id
