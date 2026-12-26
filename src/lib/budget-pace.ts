@@ -1,13 +1,12 @@
 import { getDaysInMonth } from "date-fns"
-import { parseLocalDate } from "@/lib/date-utils"
+import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
 
 /** One category's allocation and spent, or those of the household's whole month. */
 export interface PaceInput {
-  /** The allocation, or for the whole month the target. */
+  /** The allocation. For the whole month the target, or without one the sum of the allocations. */
   planned: number
+  /** Includes the expense being entered, if there is one. */
   spent: number
-  /** An expense not stored yet, negative for a refund. */
-  adding?: number
   /** The first of the budget month, "yyyy-MM-dd". */
   budgetMonth: string
   /** The day it is for the person, "yyyy-MM-dd": see useToday. */
@@ -16,8 +15,8 @@ export interface PaceInput {
 
 type PaceStatus = "unplanned" | "over" | "fully_used" | "critical" | "ahead" | "warning" | "on_track"
 
-export interface BudgetPace {
-  /** Exact cents, negative when overspent. */
+interface BudgetPace {
+  /** In the currency, exact to the cent. Negative when overspent. */
   remaining: number
   /** Null without a plan: there is nothing to take a percentage of. */
   percentage: number | null
@@ -31,10 +30,10 @@ export interface BudgetPace {
  * agree. Only the current month has a pace, and it is always today's: an expense
  * entered for another day changes what is spent, not how far the month is.
  */
-export function budgetPace({ planned, spent, adding = 0, budgetMonth, today }: PaceInput): BudgetPace {
+export function budgetPace({ planned, spent, budgetMonth, today }: PaceInput): BudgetPace {
   // In cents: 0.3 - 0.1 - 0.2 is just below zero in floats, and would be overspent.
   const plannedCents = Math.round(planned * 100)
-  const spentCents = Math.round((spent + adding) * 100)
+  const spentCents = Math.round(spent * 100)
   const remainingCents = plannedCents - spentCents
   const percentage = plannedCents > 0 ? (spentCents / plannedCents) * 100 : null
 
@@ -54,7 +53,7 @@ function statusOf(remainingCents: number, percentage: number | null, ideal: numb
 
 /** What an even spread would have used by the end of today. Null in another month. */
 function idealPercentage(budgetMonth: string, today: string): number | null {
-  if (today.slice(0, 7) !== budgetMonth.slice(0, 7)) return null
+  if (monthPrefix(today) !== monthPrefix(budgetMonth)) return null
   return (Number(today.slice(8)) / getDaysInMonth(parseLocalDate(budgetMonth))) * 100
 }
 

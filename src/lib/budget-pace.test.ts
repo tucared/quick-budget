@@ -37,9 +37,10 @@ describe("budgetPace: today's pace", () => {
   })
 
   it("compares with the days of the budget month", () => {
-    const half = { spent: 50, planned: 100, today: "2026-02-14" }
-    expect(budgetPace({ ...half, budgetMonth: "2026-02-01" }).label).toBe("On track")
-    expect(budgetPace({ ...half, spent: 56, budgetMonth: "2026-02-01" }).label).toBe("Above pace")
+    // Ahead above 55% with 28 days. With 30 it would be 51.3%.
+    const february = { budgetMonth: "2026-02-01", today: "2026-02-14" }
+    expect(pace(54, february).label).toBe("On track")
+    expect(pace(56, february).label).toBe("Above pace")
   })
 
   it("has no pace in a past or future month, nor in the same month of another year", () => {
@@ -56,22 +57,11 @@ describe("budgetPace: exact cents", () => {
     const result = budgetPace({ planned: 0.3, spent: 0.1 + 0.2, budgetMonth: "2026-06-01", today: "2026-06-10" })
     expect(result.remaining).toBe(0)
     expect(result.label).toBe("Fully used")
-    expect(pace(0.1 + 0.2, { planned: 0.8, adding: 0.5 }).remaining).toBe(0)
+    expect(pace(0.7 + 0.1, { planned: 0.8 }).remaining).toBe(0)
   })
 
   it("shows one cent over as overspent", () => {
     expect(pace(0.31, { planned: 0.3 })).toMatchObject({ remaining: -0.01, status: "over" })
-  })
-})
-
-describe("budgetPace: an expense being added", () => {
-  it("counts as spent", () => {
-    expect(pace(40, { adding: 60.5 })).toEqual(pace(100.5))
-    expect(pace(40, { adding: 60.5 }).remaining).toBe(-0.5)
-  })
-
-  it("gives back what a refund returns", () => {
-    expect(pace(110, { adding: -30 })).toMatchObject({ remaining: 20, percentage: 80, label: "Almost there" })
   })
 })
 
@@ -86,10 +76,9 @@ describe("budgetPace: nothing planned", () => {
 
   it("is overspent by any spending, still without a percentage", () => {
     expect(pace(5, { planned: 0 })).toEqual({ remaining: -5, percentage: null, status: "over", label: "Overspent" })
-    expect(pace(0, { planned: 0, adding: 5 }).status).toBe("over")
   })
 
   it("is neutral when refunds exceed the spending", () => {
-    expect(pace(0, { planned: 0, adding: -5 })).toMatchObject({ remaining: 5, status: "unplanned" })
+    expect(pace(-5, { planned: 0 })).toMatchObject({ remaining: 5, status: "unplanned" })
   })
 })

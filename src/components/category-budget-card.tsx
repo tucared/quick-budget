@@ -106,7 +106,7 @@ function CategoryBudgetCardImpl({
   const spent = Number(budget.spent_amount)
   const stored = { planned: allocated, spent, budgetMonth: budget.budget_month!, today }
   const { remaining, percentage } = budgetPace(stored)
-  const after = budgetPace({ ...stored, adding: additionalAmount })
+  const after = budgetPace({ ...stored, spent: spent + additionalAmount })
 
   const currentPercent = percentage ?? 0
   const additionalPercent = (after.percentage ?? 0) - currentPercent
