@@ -43,8 +43,8 @@ interface MonthState {
   allowances: BudgetSummary[]
   target: MonthlyBudgetTarget | null
   expenses: Expense[]
-  /** The amounts are ones Next kept, and miss every change since. */
-  kept: boolean
+  /** Newer amounts are due: Next kept these, or a reload was asked for. */
+  stale: boolean
   /** The reload asked for last: only its answer counts. */
   newestReload: symbol | null
   error: string
@@ -88,6 +88,7 @@ export function BudgetPageContent({
   syncedExpenseTitles,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
+  const kept = shownBefore.has(initialBudgets)
   const fromServer = {
     budgetMonth,
     initialBudgets,
@@ -95,7 +96,7 @@ export function BudgetPageContent({
     allowances: initialAllowances,
     target: initialTarget,
     expenses: initialExpenses,
-    kept: shownBefore.has(initialBudgets),
+    stale: kept,
   }
   const [state, setState] = useState<MonthState>({ ...fromServer, ...UNTOUCHED })
 
@@ -104,9 +105,12 @@ export function BudgetPageContent({
   // screen, and after the budget editor's own, which would copy the old month's
   // amounts and save them under the new one.
   if (state.budgetMonth !== budgetMonth) setState({ ...fromServer, ...UNTOUCHED })
-  else if (state.initialBudgets !== initialBudgets) setState({ ...state, ...fromServer })
+  else if (state.initialBudgets !== initialBudgets) {
+    // Still stale after a refresh during a reload: that one can be the newer.
+    setState({ ...state, ...fromServer, stale: state.stale || kept })
+  }
 
-  const { budgets, allowances, target, expenses, kept, error, editor } = state
+  const { budgets, allowances, target, expenses, stale, error, editor } = state
 
   const update = useCallback((change: Partial<MonthState>) => {
     setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
@@ -125,7 +129,7 @@ export function BudgetPageContent({
   // One reload for everything, so that the newest answer is always complete.
   function reload() {
     const id = Symbol()
-    update({ newestReload: id, error: "" })
+    update({ newestReload: id, stale: true, error: "" })
     const supabase = createClient()
     Promise.all([
       fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
@@ -133,7 +137,7 @@ export function BudgetPageContent({
       fetchMonthlyExpenses(supabase, householdId, budgetMonth),
     ]).then(([summary, newTarget, newExpenses]) => {
       const answer: Partial<MonthState> = summary.data && newExpenses.data && !newTarget.error
-        ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, kept: false }
+        ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, stale: false }
         : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error) }
       setState((now) => {
         if (now.newestReload !== id) return now
@@ -152,11 +156,11 @@ export function BudgetPageContent({
     if (kept) reload()
   }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The editor copies the amounts and its Save writes them all, so it waits until the
-  // kept ones are replaced. If the reload failed, opening the editor asks again.
+  // The editor copies the amounts and its Save writes them all, so it waits for the
+  // newer ones. If their reload failed, opening the editor asks again.
   function openEditor() {
-    update({ editor: kept ? "waiting" : "open" })
-    if (kept && error) reload()
+    update({ editor: stale ? "waiting" : "open" })
+    if (stale && error) reload()
   }
 
   const handleCategoryClick = useCallback((budget: BudgetSummary) => {
