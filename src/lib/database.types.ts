@@ -253,6 +253,30 @@ isOneToOne: false
 "save_budget":
 { Args: { "p_allocations": Json,"p_budget_month": string,"p_clear_target"?: boolean,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
                            },
+"save_expense":
+{ Args: { "p_converted_currency": string,"p_currency": string,"p_description"?: string,"p_exchange_rate": number,"p_expense_date": string,"p_expense_ids"?: (string)[],"p_household_id": string,"p_is_cash": boolean,"p_parts": Json }; Returns: {
+              "amount": number,
+"category_id": string,
+"converted_amount": number,
+"converted_currency": string,
+"created_at": string,
+"currency": string,
+"description": string | null,
+"exchange_rate": number,
+"expense_date": string,
+"household_id": string,
+"id": string,
+"is_cash": boolean,
+"logged_by_user_id": string | null,
+"split_group_id": string | null,
+"updated_at": string
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "expenses"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "top_up_budget":
 { Args: { "p_amount": number,"p_budget_month": string,"p_category_id": string,"p_household_id": string }; Returns: undefined
                            }
