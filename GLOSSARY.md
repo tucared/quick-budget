@@ -49,7 +49,7 @@ A category whose month-to-date spending exceeds its allocation.
 _Avoid_: Over budget, exceeded
 
 **Pace**:
-How spending so far compares with an even spread of the plan (an allocation, or the monthly target) over the month, up to today. Only the current month has one.
+How spending so far compares with an even spread of the plan (an allocation, the monthly target, or without a target the sum of the allocations) over the month, up to today. Only the current month has one.
 _Avoid_: Burn rate, trend
 
 ### Expenses

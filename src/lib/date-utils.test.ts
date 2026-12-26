@@ -113,7 +113,7 @@ describe("todayIn", () => {
   })
 
   it("falls back to this machine's clock without a time zone, or with something else", () => {
-    vi.setSystemTime("2026-06-15T12:00:00Z")
+    vi.setSystemTime(new Date(2026, 5, 15, 12)) // noon by this machine's clock
     for (const value of [undefined, "", "Mars/Olympus", "Europe/Paris\r\nx: y", "<script>"]) {
       expect(todayIn(value)).toBe("2026-06-15")
     }

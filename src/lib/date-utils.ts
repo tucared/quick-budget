@@ -45,7 +45,6 @@ export function isValidIsoDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
 }
 
-
 /** Holds the device's IANA time zone, for the server. Set by TodayProvider. */
 export const TIME_ZONE_COOKIE = "time-zone"
 

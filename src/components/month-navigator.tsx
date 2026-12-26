@@ -19,8 +19,8 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
 
   function navigate(date: Date) {
     const params = new URLSearchParams(searchParams.toString())
-    // Always explicit: without it the server picks the month, and on a first visit
-    // it doesn't know the device's time zone yet.
+    // Always explicit: without it the server picks the month, and it doesn't always
+    // know the device's time zone.
     params.set("month", format(date, "yyyy-MM"))
     router.push(`/budget?${params}`)
   }

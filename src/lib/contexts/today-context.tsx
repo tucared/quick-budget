@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { format } from "date-fns"
 import { TIME_ZONE_COOKIE } from "@/lib/date-utils"
 
-const TodayContext = createContext("")
+const TodayContext = createContext<string | undefined>(undefined)
 
 const deviceToday = () => format(new Date(), "yyyy-MM-dd")
 const subscribe = () => () => {}
@@ -17,8 +17,9 @@ function saveTimeZone() {
 
 /**
  * Tells the server the device's time zone, so that both agree on what day it is.
- * On a first visit, or the first one after travelling, the server could not know:
- * if it took another day, it renders the page once more.
+ * With no cookie yet or an old one the server can take another day, and the page may
+ * briefly show the wrong month until it is rendered again: on a first visit, after
+ * travelling, or after a week away on Safari, which keeps cookies set here no longer.
  */
 export function TodayProvider({ serverToday, children }: { serverToday: string; children: ReactNode }) {
   const router = useRouter()
@@ -41,5 +42,8 @@ export function TodayProvider({ serverToday, children }: { serverToday: string; 
  */
 export function useToday(): string {
   const serverToday = useContext(TodayContext)
+  if (serverToday === undefined) {
+    throw new Error("useToday must be used within a TodayProvider")
+  }
   return useSyncExternalStore(subscribe, deviceToday, () => serverToday)
 }
