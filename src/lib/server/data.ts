@@ -1,6 +1,6 @@
 import { cache } from "react"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { format, startOfMonth, subDays } from "date-fns"
+import { format, subDays } from "date-fns"
 import { partitionBudgetSummary } from "@/lib/budget-utils"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import type {
@@ -77,15 +77,14 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
  * budget editor with zeros, and saving those deletes the month's allocations.
  */
 export async function getBudgetAndAllowanceSummary(
-  budgetMonth?: string
+  budgetMonth: string
 ): Promise<{ budgets: BudgetSummary[]; allowances: BudgetSummary[] }> {
   const supabase = await getSupabase()
-  const month = budgetMonth || format(startOfMonth(new Date()), 'yyyy-MM-dd')
 
   const { data, error } = await supabase
     .from("budget_summary")
     .select("*")
-    .eq("budget_month", month)
+    .eq("budget_month", budgetMonth)
     .order("category_name", { ascending: true })
 
   if (error) {
@@ -101,15 +100,14 @@ export async function getBudgetAndAllowanceSummary(
  * RLS filters by the caller's household — no explicit household_id needed.
  */
 export async function getMonthlyBudgetTarget(
-  budgetMonth?: string
+  budgetMonth: string
 ): Promise<MonthlyBudgetTarget | null> {
   const supabase = await getSupabase()
-  const month = budgetMonth || format(startOfMonth(new Date()), 'yyyy-MM-dd')
 
   const { data, error } = await supabase
     .from("monthly_budget_targets")
     .select("*")
-    .eq("budget_month", month)
+    .eq("budget_month", budgetMonth)
     .maybeSingle()
 
   if (error) {
