@@ -287,6 +287,8 @@ REVOKE SELECT ON public.expenses FROM anon;
 -- ============================================================================
 -- EXCHANGE_RATES
 -- ============================================================================
+-- A cache of the ECB's rates, with one row per currency and working day. A
+-- weekend uses Friday's, and gets no row (src/lib/server/exchange-rates.ts).
 CREATE TABLE exchange_rates (
   currency TEXT NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
   rate_date DATE NOT NULL,
@@ -296,8 +298,9 @@ CREATE TABLE exchange_rates (
   PRIMARY KEY (currency, rate_date),
   -- This table is global (not household-scoped) and INSERT is open to any
   -- authenticated user, so bound the poisoning surface: no pre-seeding rates
-  -- for arbitrary future dates. +1 day of slack because a client just past
-  -- midnight in a UTC+ timezone legitimately asks for its local "today".
+  -- for arbitrary future dates. The +1 day is left from when the app stored
+  -- a rate under the member's own date, which can be ahead of UTC. It now stores
+  -- none after today in UTC: the slack is harmless, and not worth a migration.
   CONSTRAINT exchange_rates_date_not_future CHECK (rate_date <= CURRENT_DATE + 1)
 );
 
@@ -307,8 +310,9 @@ CREATE TABLE exchange_rates (
 CREATE TRIGGER update_exchange_rates_updated_at BEFORE UPDATE ON exchange_rates
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- INSERT: the app caches each rate it fetches in the member's own session. RLS
--- blocks UPDATE and DELETE, so a stored rate never changes.
+-- INSERT: the app stores the rates it fetches in the member's own session. RLS
+-- blocks UPDATE and DELETE, so a stored rate never changes: the app stores one
+-- only once it is final.
 GRANT SELECT, INSERT ON public.exchange_rates TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.exchange_rates TO service_role;
 REVOKE SELECT ON public.exchange_rates FROM anon;
