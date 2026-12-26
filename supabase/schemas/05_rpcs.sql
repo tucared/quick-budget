@@ -452,7 +452,7 @@ BEGIN
     RAISE EXCEPTION 'Expense no longer exists' USING ERRCODE = 'no_data_found';
   END IF;
 
-  -- Set exactly when there are two parts. A split keeps the one it has.
+  -- Two parts share one, a single part gets none. A split keeps the one it has.
   IF v_parts = 2 THEN
     SELECT split_group_id INTO v_group FROM expenses WHERE id = p_expense_ids[1];
     v_group := COALESCE(v_group, gen_random_uuid());

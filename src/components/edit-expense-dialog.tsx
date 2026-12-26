@@ -344,11 +344,12 @@ function EditExpenseForm({
         p_description: data.description || undefined,
       })
       if (saveError) throw saveError
-      onSaved?.(saved as Expense[])
+      onSaved?.(saved)
       if (wasSplit && parts.length === 1) onDeleted?.([opened.rows[1].id])
 
-      // Remember the chosen allowance for the next split entry.
-      if (parts.length === 2) {
+      // Remember the chosen allowance for the next split entry, unless this split
+      // stays in a deactivated one: that would replace a preference that works.
+      if (allowanceCategories.some((c) => c.id === parts[1]?.category_id)) {
         try {
           localStorage.setItem(
             getStorageKeys(primaryRow.household_id).LAST_OVERFLOW,
@@ -465,7 +466,7 @@ function EditExpenseForm({
                 categoryName={effectiveOverflowCategoryObj?.name}
                 categoryIcon={effectiveOverflowCategoryObj?.icon}
                 trailing={
-                  allowanceCategories.length > 1 ? (
+                  allowanceCategories.some((a) => a.id !== effectiveOverflowCategoryId) ? (
                     <div className="flex gap-1">
                       {allowanceCategories.map((a) => {
                         const active = a.id === effectiveOverflowCategoryId

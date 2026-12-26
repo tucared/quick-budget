@@ -1,4 +1,4 @@
--- An expense is saved whole or not at all, and its halves always agree.
+-- An expense is saved whole or not at all, with the same details on both halves.
 --
 -- Runs save_expense as a signed-in member. Everything is rolled back.
 BEGIN;
@@ -14,7 +14,7 @@ INSERT INTO public.households (id, name) VALUES
   ('b0000000-0000-0000-0000-000000000000', 'B');
 INSERT INTO auth.users (id, email) VALUES
   ('a0000000-0000-0000-0000-000000000001', 'member-a@test.invalid'),
-  ('a0000000-0000-0000-0000-000000000002', 'partner-a@test.invalid');
+  ('a0000000-0000-0000-0000-000000000002', 'other-member-a@test.invalid');
 UPDATE public.users SET household_id = 'a0000000-0000-0000-0000-000000000000'
   WHERE id IN ('a0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000002');
 
@@ -27,7 +27,7 @@ INSERT INTO expenses (id, household_id, category_id, amount, converted_amount, e
   ('b0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000000',
    'b0000000-0000-0000-0000-00000000000d', 10, 10, '2020-01-15');
 
--- The partner logged this one, a while ago.
+-- The other member logged this one, a while ago.
 INSERT INTO expenses (id, household_id, logged_by_user_id, category_id, amount, converted_amount, expense_date, created_at) VALUES
   ('a0000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000000',
    'a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-00000000000d', 25, 25, '2020-01-15', '2020-01-15 10:00Z');
@@ -88,23 +88,23 @@ SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 25.00, Dining 50.
   'nothing else is written');
 
 -- ---------------------------------------------------------------------------
--- Editing: single → split → split → single, on the partner's row
+-- Editing: single → split → split → single, on the other member's row
 -- ---------------------------------------------------------------------------
 CREATE TEMP TABLE halves AS
-SELECT * FROM pg_temp.save('partner', jsonb_build_array(pg_temp.part('d', 10), pg_temp.part('m', 15)),
+SELECT * FROM pg_temp.save('theirs', jsonb_build_array(pg_temp.part('d', 10), pg_temp.part('m', 15)),
   ARRAY['a0000000-0000-0000-0000-000000000003']::uuid[]);
 SELECT results_eq(
   $$SELECT id = 'a0000000-0000-0000-0000-000000000003', logged_by_user_id, created_at = '2020-01-15 10:00Z', amount
     FROM halves ORDER BY amount$$,
   $$VALUES (TRUE, 'a0000000-0000-0000-0000-000000000002'::uuid, TRUE, 10.00::numeric),
            (FALSE, 'a0000000-0000-0000-0000-000000000001', FALSE, 15.00)$$,
-  'splitting keeps the partner''s row theirs, and the new half is the caller''s');
+  'splitting keeps the other member''s row theirs, and the new half is the caller''s');
 SELECT is((SELECT count(split_group_id) FROM halves), 2::bigint, 'both halves have a split_group_id');
 
-SELECT pg_temp.save('partner', jsonb_build_array(pg_temp.part('d', 12), pg_temp.part('o', 18)), pg_temp.ids('partner'));
+SELECT pg_temp.save('theirs', jsonb_build_array(pg_temp.part('d', 12), pg_temp.part('o', 18)), pg_temp.ids('theirs'));
 SELECT results_eq(
   $$SELECT e.id, e.split_group_id, e.logged_by_user_id, e.created_at, e.amount, e.category_id
-    FROM expenses e WHERE description = 'partner' ORDER BY amount$$,
+    FROM expenses e WHERE description = 'theirs' ORDER BY amount$$,
   $$SELECT h.id, h.split_group_id, h.logged_by_user_id, h.created_at, v.amount, v.category_id
     FROM halves h JOIN (VALUES (10, 12.00, 'a0000000-0000-0000-0000-00000000000d'::uuid),
                                (15, 18.00, 'a0000000-0000-0000-0000-00000000000f')) v(was, amount, category_id) ON v.was = h.amount
@@ -112,14 +112,14 @@ SELECT results_eq(
   'editing a split updates both rows in place, also into a deactivated allowance');
 
 SELECT results_eq(
-  $$SELECT id, amount, split_group_id FROM pg_temp.save('partner', jsonb_build_array(pg_temp.part('d', 30)), pg_temp.ids('partner'))$$,
+  $$SELECT id, amount, split_group_id FROM pg_temp.save('theirs', jsonb_build_array(pg_temp.part('d', 30)), pg_temp.ids('theirs'))$$,
   $$VALUES ('a0000000-0000-0000-0000-000000000003'::uuid, 30.00::numeric, NULL::uuid)$$,
   'no longer split: the first row stays, without a split_group_id');
-SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 30.00 partner, Dining 50.00 single, Mine 15.00 split',
+SELECT is(pg_temp.expenses_of_a(), 'Dining 10.00 split, Dining 30.00 theirs, Dining 50.00 single, Mine 15.00 split',
   'and the other half is deleted');
 
 SELECT results_eq(
-  $$SELECT amount, converted_amount, description FROM pg_temp.save(NULL, jsonb_build_array(pg_temp.part('d', -30)), pg_temp.ids('partner'))$$,
+  $$SELECT amount, converted_amount, description FROM pg_temp.save(NULL, jsonb_build_array(pg_temp.part('d', -30)), pg_temp.ids('theirs'))$$,
   $$VALUES (-30.00::numeric, -30.00::numeric, NULL)$$,
   'a refund stays negative, and a note can be removed');
 

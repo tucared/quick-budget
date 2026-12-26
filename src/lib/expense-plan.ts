@@ -70,12 +70,12 @@ export function openExpense(siblings: Expense[], categories: PlanCategory[]): Op
 
 /**
  * Turns an entry into the one or two expenses to write. The preview and the
- * save both use it, so they can't differ.
+ * save both use it, so both follow the same rules.
  *
  * An opened expense keeps its amounts exactly as stored while its amount,
- * currency, category and exchange rate are what they were, even if the
+ * currency, category, exchange rate and Cap box are what they were, even if the
  * category's cap changed since: another allowance only moves the overflow.
- * After that, today's cap decides. `categories` holds the active ones only.
+ * Otherwise today's cap decides. `categories` holds the active ones only.
  */
 export function planExpense(
   entry: ExpenseEntry,

@@ -149,6 +149,14 @@ describe("planExpense for an opened split", () => {
     }
   })
 
+  it("recognizes the total when adding the halves is a fraction of a cent off", () => {
+    // 10.1 + 20.2 is 30.299999999999997 in JavaScript.
+    const cents = openExpense([row("dining", 10.1), row("allowance-1", 20.2)], active)
+    expect(written(planExpense({ ...cents.entry, amount: 30.3 }, 1, active, cents))).toEqual([
+      ["dining", 10.1, 10.1], ["allowance-1", 20.2, 20.2],
+    ])
+  })
+
   it("keeps offering Cap after it was unticked, so the stored split can come back", () => {
     const plan = planExpense({ ...opened.entry, applyCap: false }, 1, noCap, opened)
     expect(written(plan)).toEqual([["dining", 25, 25]])
