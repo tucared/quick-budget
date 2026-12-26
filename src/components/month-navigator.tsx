@@ -1,7 +1,8 @@
 "use client"
 
+import { useSyncExternalStore } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { format, addMonths, subMonths, startOfMonth } from "date-fns"
+import { format, addMonths, subMonths } from "date-fns"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { parseLocalDate } from "@/lib/date-utils"
@@ -10,12 +11,19 @@ interface MonthNavigatorProps {
   budgetMonth: string // yyyy-MM-dd format (first of month)
 }
 
+const subscribe = () => () => {}
+
 export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const current = parseLocalDate(budgetMonth)
-  const now = startOfMonth(new Date())
-  const isCurrentMonth = format(current, "yyyy-MM") === format(now, "yyyy-MM")
+  // Unknown until hydrated: the server's clock (UTC) can be in another month, and
+  // React keeps a `disabled` the server got wrong.
+  const thisMonth = useSyncExternalStore(
+    subscribe,
+    () => format(new Date(), "yyyy-MM"),
+    () => null
+  )
 
   function navigate(date: Date) {
     const params = new URLSearchParams(searchParams.toString())
@@ -42,7 +50,7 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
         variant="ghost"
         size="icon"
         onClick={() => navigate(addMonths(current, 1))}
-        disabled={isCurrentMonth}
+        disabled={thisMonth === null || format(current, "yyyy-MM") === thisMonth}
         aria-label="Next month"
       >
         <ChevronRight className="h-5 w-5" />
