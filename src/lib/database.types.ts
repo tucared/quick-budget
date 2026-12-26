@@ -277,6 +277,9 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"save_tricount_entry":
+{ Args: { "p_base_currency": string,"p_content_hash": string,"p_currency": string,"p_description"?: string,"p_entry_date": string,"p_exchange_rate": number,"p_link_id": string,"p_paid_amount": number,"p_paid_converted_amount": number,"p_share_converted_amount": number,"p_tricount_entry_id": number }; Returns: undefined
+                           },
 "top_up_budget":
 { Args: { "p_amount": number,"p_budget_month": string,"p_category_id": string,"p_household_id": string }; Returns: undefined
                            }
