@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { createClient } from "@/lib/supabase"
+import { listenToPrivateTopic } from "@/lib/client/realtime"
 import { useUser } from "@/lib/contexts/user-context"
 
 export type ExpenseChangeEvent = {
@@ -31,32 +31,18 @@ export function useExpenseSubscription(
   useEffect(() => {
     if (!enabled || !user?.householdId) return
 
-    const supabase = createClient()
-    const channel = supabase
-      .channel(`expenses_household_${user.householdId}`, {
-        config: { private: true },
+    return listenToPrivateTopic(`expenses_household_${user.householdId}`, (payload) => {
+      const p = payload as {
+        operation?: string
+        record?: unknown
+        old_record?: unknown
+      }
+      if (p.operation !== "INSERT" && p.operation !== "UPDATE" && p.operation !== "DELETE") return
+      callbackRef.current({
+        type: p.operation,
+        new: p.record,
+        old: p.old_record,
       })
-      .on(
-        "broadcast",
-        { event: "*" },
-        (msg) => {
-          const p = msg.payload as {
-            operation?: string
-            record?: unknown
-            old_record?: unknown
-          }
-          if (p.operation !== "INSERT" && p.operation !== "UPDATE" && p.operation !== "DELETE") return
-          callbackRef.current({
-            type: p.operation,
-            new: p.record,
-            old: p.old_record,
-          })
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
+    })
   }, [enabled, user?.householdId])
 }
