@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase"
 import { format, subDays } from "date-fns"
 import { partitionBudgetSummary } from "@/lib/budget-utils"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
+import { readLedger } from "@/lib/tricount/ledger"
 import type {
   BudgetSummary,
   Category,
@@ -206,14 +207,14 @@ export async function getHouseholdUsers(): Promise<
 /**
  * Server-side map of synced expense id → the tricount title it was imported
  * from, so the expense list can tag each mirrored row with its tricount name
- * and render it read-only. Covers all of the household's links (one fetch).
+ * and render it read-only. Covers all of the household's links.
  * RLS filters by the caller's household — no explicit household_id needed.
  */
 export async function getSyncedExpenseTitles(): Promise<Record<string, string>> {
   const supabase = await getSupabase()
 
   const [{ data: maps, error: mapErr }, { data: links, error: linkErr }] = await Promise.all([
-    supabase.from("tricount_entry_map").select("expense_id, link_id"),
+    readLedger(supabase),
     supabase.from("tricount_links").select("id, title"),
   ])
 
@@ -249,9 +250,7 @@ export interface TricountLinkBalance {
 export async function getTricountLinkBalances(): Promise<Record<string, TricountLinkBalance>> {
   const supabase = await getSupabase()
 
-  const { data, error } = await supabase
-    .from("tricount_entry_map")
-    .select("link_id, paid_converted_amount, share_converted_amount")
+  const { data, error } = await readLedger(supabase)
 
   if (error) {
     console.error("Failed to fetch tricount link balances:", error)

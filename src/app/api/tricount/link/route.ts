@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { getServerUser } from "@/lib/server/data"
 import { parseTricountToken } from "@/lib/tricount/client"
+import { readLedger } from "@/lib/tricount/ledger"
 
 // Manage the household's Tricount links (a household may connect several).
 // GET    — list connected links
@@ -11,6 +12,9 @@ import { parseTricountToken } from "@/lib/tricount/client"
 //          orphan-leaving "keep" variant; pause to freeze a finished tricount)
 
 const TRICOUNT_CATEGORY_NAME = "Tricount"
+
+// The ids to delete go in the URL, whose length is limited.
+const DELETE_CHUNK = 100
 
 /** True when the runtime recognizes `tz` as an IANA timezone. */
 function isValidTimeZone(tz: string): boolean {
@@ -184,20 +188,17 @@ export async function DELETE(request: NextRequest) {
 
   // Always remove the mirrored expenses this link produced (no "keep" variant
   // — that left orphans). Deleting the expenses cascades their map rows away.
-  // Entries the household didn't pay carry a null expense_id (nothing to mirror);
-  // exclude them at the query so only real expense ids come back.
-  const { data: maps, error: mapErr } = await supabase
-    .from("tricount_entry_map")
-    .select("expense_id")
-    .eq("link_id", id)
-    .not("expense_id", "is", null)
+  const { data: ledger, error: mapErr } = await readLedger(supabase, id)
   if (mapErr) {
     return NextResponse.json({ error: "Failed to read sync map" }, { status: 500 })
   }
-  // Non-null by the query filter above.
-  const expenseIds = (maps ?? []).map((m) => m.expense_id as string)
-  if (expenseIds.length > 0) {
-    const { error: delErr } = await supabase.from("expenses").delete().in("id", expenseIds)
+  // Entries the household didn't pay carry a null expense_id (nothing to mirror).
+  const expenseIds = ledger.flatMap((row) => row.expense_id ?? [])
+  for (let i = 0; i < expenseIds.length; i += DELETE_CHUNK) {
+    const { error: delErr } = await supabase
+      .from("expenses")
+      .delete()
+      .in("id", expenseIds.slice(i, i + DELETE_CHUNK))
     if (delErr) {
       return NextResponse.json({ error: "Failed to delete mirrored expenses" }, { status: 500 })
     }
