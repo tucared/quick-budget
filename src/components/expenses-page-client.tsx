@@ -39,9 +39,8 @@ export function ExpensesPageClient({
   // Shows what this page saved itself, new or edited, without waiting for
   // Realtime: it may not be connected yet, and its UPDATE is unreliable here.
   // Accepts a single expense or an array (split-edit returns both siblings).
-  // Brand-new rows (split conversion can insert a new sibling row) are
-  // unshifted onto the list rather than dropped.
-  const handleExpenseUpdated = useCallback((updated: Expense | Expense[]) => {
+  // New rows, from the form or from an edit that adds a split, go on top.
+  const handleExpenseSaved = useCallback((updated: Expense | Expense[]) => {
     const rows = Array.isArray(updated) ? updated : [updated]
     setExpenses((prev) => {
       const byId = new Map(prev.map((e) => [e.id, e] as const))
@@ -63,11 +62,11 @@ export function ExpensesPageClient({
     setExpenses((prev) => prev.filter((exp) => !toRemove.has(exp.id)))
   }, [])
 
-  // Handle realtime events for all inserts (own + partner) and deletes/updates
+  // Handle realtime events: the partner's changes, and an echo of our own
   const handleRealtimeEvent = useCallback((event: ExpenseChangeEvent) => {
     if (event.type === "INSERT") {
       const newExpense = event.new as ExpenseWithDetails
-      // Dedup by ID — guards against replay on reconnect
+      // Dedup by ID: handleExpenseSaved already added our own, and a reconnect can replay
       setExpenses((prev) => prev.some((exp) => exp.id === newExpense.id) ? prev : [newExpense, ...prev])
     } else if (event.type === "UPDATE") {
       const updated = event.new as ExpenseWithDetails
@@ -127,7 +126,7 @@ export function ExpensesPageClient({
       {/* Expense Form */}
       <div className="mb-6">
         <ExpenseForm
-          onExpenseSaved={handleExpenseUpdated}
+          onExpenseSaved={handleExpenseSaved}
           initialCategories={initialCategories}
           initialTopCategoryIds={initialTopCategoryIds}
           externalRefreshSignal={externalRefreshSignal}
@@ -141,7 +140,7 @@ export function ExpensesPageClient({
         hasMore={hasMore}
         syncedExpenseTitles={syncedExpenseTitles}
         onLoadMore={handleLoadMore}
-        onExpenseUpdated={handleExpenseUpdated}
+        onExpenseUpdated={handleExpenseSaved}
         onExpenseDeleted={handleExpenseDeleted}
       />
     </>
