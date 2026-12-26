@@ -1,122 +1,81 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
+import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
+import { nextExpenseRows, startExpenseRows } from "@/lib/expense-rows"
 import { createClient } from "@/lib/supabase"
-import { sortExpensesNewestFirst } from "@/lib/split-utils"
-
-const PAGE_SIZE = 30
 
 interface ExpensesPageClientProps {
   initialExpenses: ExpenseWithDetails[]
   initialCategories: Category[]
   initialTopCategoryIds: string[]
-  /** expense id → tricount title for rows mirrored by sync (read-only, tagged). */
-  syncedExpenseTitles?: Record<string, string>
 }
 
 export function ExpensesPageClient({
   initialExpenses,
   initialCategories,
   initialTopCategoryIds,
-  syncedExpenseTitles,
 }: ExpensesPageClientProps) {
-  const [expenses, setExpenses] = useState<ExpenseWithDetails[]>(initialExpenses)
-  const [hasMore, setHasMore] = useState(initialExpenses.length === PAGE_SIZE)
+  const [{ rows, cursor }, dispatch] = useReducer(nextExpenseRows, initialExpenses, startExpenseRows)
   // Bumped on every external realtime event so the inline ExpenseForm can
   // refresh its budget preview without opening its own subscription.
   const [externalRefreshSignal, setExternalRefreshSignal] = useState(0)
-  const loadingRef = useRef(false)
-  const sortedExpenses = useMemo(() => sortExpensesNewestFirst(expenses), [expenses])
-  // Last row fetched from the server, where the next page starts. Not the last
-  // row on screen: an expense just logged or moved to an old date lands there,
-  // and paging from it would skip everything in between.
-  const cursorRef = useRef(initialExpenses[initialExpenses.length - 1])
+
+  // A refresh, such as after the sync on opening the app, brings the first page
+  // again. Taken as news, so that the pages loaded since stay.
+  const [fromServer, setFromServer] = useState(initialExpenses)
+  if (fromServer !== initialExpenses) {
+    setFromServer(initialExpenses)
+    dispatch({ type: "changed", rows: initialExpenses })
+  }
+
+  // The cursor whose next page was asked for, so that it is asked for once.
+  const loadingAfter = useRef<ExpenseWithDetails | null>(null)
+
+  const handleLoadMore = useCallback(async () => {
+    if (!cursor || loadingAfter.current === cursor) return
+    loadingAfter.current = cursor
+    const { data, error } = await fetchExpensePage(createClient(), cursor)
+    if (data) dispatch({ type: "page", after: cursor, rows: data })
+    else {
+      loadingAfter.current = null
+      console.error("Failed to load more expenses:", error)
+    }
+  }, [cursor])
 
   // Shows what this page saved itself, new or edited, without waiting for
-  // Realtime, which may not be connected yet.
-  const handleExpenseSaved = useCallback((rows: Expense[]) => {
-    setExpenses((prev) => {
-      const byId = new Map(prev.map((e) => [e.id, e] as const))
-      const fresh: ExpenseWithDetails[] = []
-      for (const row of rows) {
-        if (byId.has(row.id)) {
-          byId.set(row.id, row as ExpenseWithDetails)
-        } else {
-          fresh.push(row as ExpenseWithDetails)
-        }
-      }
-      const merged = prev.map((e) => byId.get(e.id) ?? e)
-      return fresh.length > 0 ? [...fresh, ...merged] : merged
-    })
+  // Realtime, which may not be connected yet. save_expense refuses synced expenses.
+  const handleExpenseSaved = useCallback((saved: Expense[]) => {
+    dispatch({ type: "changed", rows: saved.map((row) => ({ ...row, syncedFrom: null })) })
   }, [])
 
   const handleExpenseDeleted = useCallback((ids: string[]) => {
-    const toRemove = new Set(ids)
-    setExpenses((prev) => prev.filter((exp) => !toRemove.has(exp.id)))
+    dispatch({ type: "deleted", ids })
   }, [])
 
   // Handle realtime events: other members' changes, and an echo of our own
   const handleRealtimeEvent = useCallback((event: ExpenseChangeEvent) => {
-    if (event.type === "INSERT") {
-      const newExpense = event.new as ExpenseWithDetails
-      // Dedup by ID: handleExpenseSaved already added our own, and a reconnect can replay
-      setExpenses((prev) => prev.some((exp) => exp.id === newExpense.id) ? prev : [newExpense, ...prev])
-    } else if (event.type === "UPDATE") {
-      const updated = event.new as ExpenseWithDetails
-      setExpenses((prev) =>
-        prev.map((exp) => (exp.id === updated.id ? updated : exp))
-      )
-    } else if (event.type === "DELETE") {
-      const deleted = event.old as ExpenseWithDetails
-      setExpenses((prev) => prev.filter((exp) => exp.id !== deleted.id))
-    }
+    if (event.type === "DELETE") dispatch({ type: "deleted", ids: [(event.old as Expense).id] })
+    else dispatch({ type: "changed", rows: [event.new as Expense] })
     setExternalRefreshSignal((n) => n + 1)
   }, [])
 
   useExpenseSubscription(handleRealtimeEvent)
 
-  // Cursor-based load-more. Includes rows created in the same instant as the
-  // cursor (the two halves of a split are); the ones already loaded drop out.
-  // Cursor (vs .range()) keeps results stable when realtime inserts arrive mid-scroll.
-  const handleLoadMore = useCallback(async () => {
-    if (loadingRef.current || !hasMore) return
-    loadingRef.current = true
-    try {
-      const last = cursorRef.current
-      if (!last) return
-
-      const supabase = createClient()
-      const { data, error } = await supabase
-        .from("expenses")
-        .select("*")
-        .or(
-          `expense_date.lt.${last.expense_date},and(expense_date.eq.${last.expense_date},created_at.lte.${last.created_at})`
-        )
-        .order("expense_date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .limit(PAGE_SIZE)
-
-      if (error) {
-        console.error("Failed to load more expenses:", error)
-        return
-      }
-
-      const batch = (data ?? []) as ExpenseWithDetails[]
-      cursorRef.current = batch[batch.length - 1] ?? last
-      setExpenses((prev) => {
-        const seen = new Set(prev.map((e) => e.id))
-        const fresh = batch.filter((e) => !seen.has(e.id))
-        return [...prev, ...fresh]
-      })
-      setHasMore(batch.length === PAGE_SIZE)
-    } finally {
-      loadingRef.current = false
-    }
-  }, [hasMore])
+  // A broadcast doesn't say whether the expense is synced, nor does the server when
+  // it couldn't read the ledger. Ask for those rows.
+  const unsureIds = rows.filter((row) => row.syncedFrom === undefined).map((row) => row.id).join()
+  useEffect(() => {
+    if (!unsureIds) return
+    fetchExpensesById(createClient(), unsureIds.split(",")).then(({ data, error }) => {
+      if (data) dispatch({ type: "changed", rows: data })
+      else console.error("Failed to check for synced expenses:", error)
+    })
+  }, [unsureIds])
 
   return (
     <>
@@ -132,10 +91,9 @@ export function ExpensesPageClient({
 
       {/* Recent Expenses List */}
       <ExpenseListClient
-        expenses={sortedExpenses}
+        expenses={rows}
         categories={initialCategories}
-        hasMore={hasMore}
-        syncedExpenseTitles={syncedExpenseTitles}
+        hasMore={cursor !== null}
         onLoadMore={handleLoadMore}
         onExpenseUpdated={handleExpenseSaved}
         onExpenseDeleted={handleExpenseDeleted}

@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState, useEffect } from "react"
 import { format } from "date-fns"
-import type { BudgetSummary, Expense, Category } from "@/lib/types"
+import type { BudgetSummary, Expense, ExpenseWithDetails, Category } from "@/lib/types"
 import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
 import {
   Dialog,
@@ -22,10 +22,8 @@ interface CategoryExpenseDialogProps {
   onOpenChange: (open: boolean) => void
   budget: BudgetSummary | null
   budgetMonth: string
-  allExpenses: Expense[]
+  allExpenses: ExpenseWithDetails[]
   categories: Category[]
-  /** expense id → tricount title for rows mirrored by sync (read-only, tagged). */
-  syncedExpenseTitles?: Record<string, string>
 }
 
 export function CategoryExpenseDialog({
@@ -35,7 +33,6 @@ export function CategoryExpenseDialog({
   budgetMonth,
   allExpenses,
   categories,
-  syncedExpenseTitles,
 }: CategoryExpenseDialogProps) {
   const { baseCurrency } = useCurrency()
   const [editingExpenses, setEditingExpenses] = useState<Expense[] | null>(null)
@@ -83,8 +80,6 @@ export function CategoryExpenseDialog({
     categories.forEach((cat) => map.set(cat.id, cat))
     return map
   }, [categories])
-
-  const syncedTitles = syncedExpenseTitles ?? {}
 
   const expenses = useMemo(() => {
     if (!budget) return []
@@ -146,7 +141,7 @@ export function CategoryExpenseDialog({
                   isDeleting={deletingIds.has(expense.id)}
                   showDate
                   showSplitBadge
-                  importedFrom={syncedTitles[expense.id] ?? null}
+                  importedFrom={expense.syncedFrom}
                   onCardClick={handleCardClick}
                   onEdit={handleEdit}
                   onDelete={(_id, e) => handleDelete(expense, e)}
