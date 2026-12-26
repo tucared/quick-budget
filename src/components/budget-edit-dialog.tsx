@@ -56,8 +56,9 @@ export function BudgetEditDialog({
   const regularCategories = useMemo(() => activeCategories.filter((c) => !c.exclude_from_budget_total), [activeCategories])
   const allowanceCategories = useMemo(() => activeCategories.filter((c) => c.exclude_from_budget_total), [activeCategories])
 
-  // Fill the fields each time the dialog opens. Not when the amounts change
-  // while it is open: a realtime reload would overwrite what is being typed.
+  // Fill the fields each time the dialog opens, or shows another month. Not when
+  // the amounts change while it is open: a realtime reload would overwrite what
+  // is being typed.
   useEffect(() => {
     if (!open) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the fields are a draft of the amounts at opening, not derived from them
