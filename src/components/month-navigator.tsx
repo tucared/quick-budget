@@ -19,15 +19,10 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
 
   function navigate(date: Date) {
     const params = new URLSearchParams(searchParams.toString())
-    const monthStr = format(date, "yyyy-MM")
-    // If navigating to current month, remove param for cleaner URL
-    if (format(date, "yyyy-MM") === format(now, "yyyy-MM")) {
-      params.delete("month")
-    } else {
-      params.set("month", monthStr)
-    }
-    const query = params.toString()
-    router.push(`/budget${query ? `?${query}` : ""}`)
+    // Always explicit: without it the server picks the month by its own clock (UTC),
+    // which around midnight can be the month before or after the browser's.
+    params.set("month", format(date, "yyyy-MM"))
+    router.push(`/budget?${params}`)
   }
 
   return (
