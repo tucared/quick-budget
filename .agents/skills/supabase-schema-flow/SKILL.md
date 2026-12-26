@@ -77,7 +77,7 @@ Real body changes (new columns exposed, join restructured, etc.) are hand-author
 `npm run test:db` builds a database from the migrations and seeds, then runs `supabase/tests/` (pgTAP). It reads `supabase/migrations/`, not `supabase/schemas/`: a schema edit is tested only once its migration exists.
 
 - **New table**: give households A and B a row in `01_household_isolation`, or add the table to `shared_tables` if every signed-in user may read it.
-- **New or changed budget function**: add its case to `02_budget_math`.
+- **New or changed function**: add its case to `02_budget_math` (budgets) or `03_save_expense`.
 - **Red**: fix the migration. If the expected behaviour itself changed, edit the test and name that change in the PR.
 - **Red because a Supabase object is missing**: the database is PGlite, with Supabase's own objects stubbed. Add it to `scripts/test-database/supabase-stub.sql`.
 

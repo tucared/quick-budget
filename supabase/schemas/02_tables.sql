@@ -252,12 +252,10 @@ CREATE TABLE expenses (
   exchange_rate DECIMAL(12, 6) NOT NULL DEFAULT 1.0 CHECK (exchange_rate > 0),
   expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
   description TEXT,
-  -- App-managed correlation id for the cap-with-overflow split flow:
-  -- a single user-facing purchase is stored as two sibling rows sharing this id,
-  -- one in the capped primary category and one in the overflow category. NULL
-  -- means a normal single-row expense. Not an FK — the value is minted
-  -- client-side with crypto.randomUUID() and pair invariants are enforced by
-  -- the app (see src/lib/split-utils.ts).
+  -- Links the two rows of a split expense (cap and overflow). NULL means a
+  -- normal single-row expense. save_expense sets it, and writes both rows or
+  -- neither; the table itself doesn't enforce the pair. Not an FK: there is no
+  -- parent row.
   split_group_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

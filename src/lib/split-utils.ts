@@ -25,8 +25,7 @@ export function round2(value: number): number {
 //   - primaryOriginal + overflowOriginal === amountOriginal (input sum preserved)
 //   - exchange_rate is unchanged; both siblings use the same rate
 //
-// Pure / no side effects — safe to call in render. Used by the expense form,
-// edit dialog, and the matching tests.
+// Pure / no side effects. planExpense (expense-plan.ts) decides when it applies.
 export interface CapDerivation {
   exceedsCap: boolean
   capBase: number
@@ -149,8 +148,9 @@ export function groupSplitSiblings(expenses: ExpenseWithDetails[]): ExpenseListI
 // Classify the two siblings of a split into a "primary" (capped category) and
 // "overflow" (allowance) row. Used by the list display and edit dialog so the
 // shared category and the personal-allowance overflow are always rendered in
-// a predictable order. Falls back to the larger amount when both siblings
-// share the same exclude_from_budget_total flag.
+// a predictable order. The flags cover active categories only, so one known half
+// also tells what the other is. Falls back to the larger amount when both are
+// unknown or share the same exclude_from_budget_total flag.
 //
 // Structurally typed so callers can pass either `Expense` or
 // `ExpenseWithDetails` — only `category_id` and `converted_amount` are read.
@@ -161,8 +161,10 @@ export function partitionSplitSiblings<T extends PartitionableRow>(
   categoryExcludeFlags: Map<string, boolean>,
 ): { primary: T; overflow: T } {
   const [a, b] = group.siblings
-  const aExcludes = a.category_id ? categoryExcludeFlags.get(a.category_id) === true : false
-  const bExcludes = b.category_id ? categoryExcludeFlags.get(b.category_id) === true : false
+  const aKnown = categoryExcludeFlags.get(a.category_id)
+  const bKnown = categoryExcludeFlags.get(b.category_id)
+  const aExcludes = aKnown ?? bKnown === false
+  const bExcludes = bKnown ?? aKnown === false
 
   if (aExcludes !== bExcludes) {
     return aExcludes ? { primary: b, overflow: a } : { primary: a, overflow: b }

@@ -77,8 +77,9 @@ function handleSupabaseError(error: unknown): AppError {
       }
     }
 
-    // PostgREST single() errors — both 0 rows and multiple rows use PGRST116
-    if (err.code === "PGRST116" || err.message?.includes("0 rows") || err.message?.includes("more than one row")) {
+    // PostgREST single() errors — both 0 rows and multiple rows use PGRST116.
+    // P0002: a row that save_expense should update is gone.
+    if (err.code === "PGRST116" || err.code === "P0002" || err.message?.includes("0 rows") || err.message?.includes("more than one row")) {
       const isMultiple = err.message?.includes("more than one row")
       return {
         type: "database",
