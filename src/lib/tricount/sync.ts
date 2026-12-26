@@ -227,7 +227,7 @@ export async function runSync(
 
   // Refresh cached title + member list (for the mapping editor) and timestamp.
   // member_map is left untouched so manual overrides persist.
-  await supabase
+  const { error: linkError } = await supabase
     .from("tricount_links")
     .update({
       title: registry.title,
@@ -235,6 +235,7 @@ export async function runSync(
       last_synced_at: new Date().toISOString(),
     })
     .eq("id", link.id)
+  if (linkError) throw new Error(`Failed to update tricount link: ${linkError.message}`)
 
   return {
     title: registry.title,
