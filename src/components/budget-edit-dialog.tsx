@@ -145,8 +145,9 @@ export function BudgetEditDialog({
     )
   }
 
+  // Stays open while saving: reopened before the answer, it would hold the old amounts.
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(value) => { if (!saving) onOpenChange(value) }}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>

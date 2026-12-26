@@ -41,7 +41,7 @@ export function CategoryExpenseDialog({
   const [editingExpenses, setEditingExpenses] = useState<Expense[] | null>(null)
 
   // Track IDs deleted in this session so they stay hidden until the parent's
-  // reloadExpenses() finishes. The hook hides a row while its delete runs, and
+  // reload finishes. The hook hides a row while its delete runs, and
   // shows it again if that fails. Safe to keep across category/open changes
   // since deleted IDs won't appear in allExpenses once the parent reloads.
   const [deletedIds, setDeletedIds] = useState<Set<string>>(new Set())
