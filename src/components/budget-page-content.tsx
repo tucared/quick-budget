@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { Fragment, useState, useCallback, useLayoutEffect, useRef } from "react"
 import { createClient } from "@/lib/supabase"
 import { startOfMonth, getDaysInMonth, format } from "date-fns"
 import { Pencil } from "lucide-react"
@@ -63,6 +63,27 @@ export function BudgetPageContent({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [categoryExpenseDialogOpen, setCategoryExpenseDialogOpen] = useState(false)
 
+  // The server sent amounts again, for another month or after a refresh (its arrays
+  // are new each time): take them all at once. While rendering, not in effects:
+  // those run after the new month is on screen, and after the budget editor's own,
+  // which would copy the old month's amounts and save them under the new one.
+  const [serverData, setServerData] = useState({ budgetMonth, initialBudgets })
+  if (serverData.budgetMonth !== budgetMonth || serverData.initialBudgets !== initialBudgets) {
+    setServerData({ budgetMonth, initialBudgets })
+    setBudgets(initialBudgets)
+    setAllowances(initialAllowances)
+    setTarget(initialTarget)
+    setExpenses(initialExpenses)
+    if (serverData.budgetMonth !== budgetMonth) {
+      // What was typed or picked in a dialog was for the other month.
+      setError("")
+      setEditOpen(false)
+      setRebalanceOpen(false)
+      setRebalanceDestId(null)
+      setCategoryExpenseDialogOpen(false)
+    }
+  }
+
   const isCurrentMonth =
     format(startOfMonth(new Date()), "yyyy-MM-dd") === budgetMonth
 
@@ -73,22 +94,11 @@ export function BudgetPageContent({
     ? ([...categoryRows, ...allowances].find((b) => b.category_id === selectedCategoryId) ?? null)
     : null
 
-  // Sync SSR-provided props into local state when the parent passes new data (e.g. month navigation).
-  // These synchronous setState calls are intentional: local state is also updated via real-time
-  // subscriptions, so we can't eliminate it in favour of using props directly.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setBudgets(initialBudgets) }, [initialBudgets])
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setAllowances(initialAllowances) }, [initialAllowances])
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setTarget(initialTarget) }, [initialTarget])
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { setExpenses(initialExpenses) }, [initialExpenses])
-
   // Stale-reload guard: an in-flight reload started before month navigation
-  // must not overwrite the new month's data when it resolves late.
+  // must not overwrite the new month's data when it resolves late. A layout
+  // effect: others run some time after the new month is on screen.
   const currentMonthRef = useRef(budgetMonth)
-  useEffect(() => { currentMonthRef.current = budgetMonth }, [budgetMonth])
+  useLayoutEffect(() => { currentMonthRef.current = budgetMonth }, [budgetMonth])
 
   function reloadData() {
     const month = budgetMonth
@@ -267,40 +277,43 @@ export function BudgetPageContent({
         </div>
       )}
 
-      {/* Edit Budget Dialog */}
-      <BudgetEditDialog
-        open={editOpen}
-        onOpenChange={setEditOpen}
-        onSuccess={reloadData}
-        categories={categories}
-        householdId={householdId}
-        budgetMonth={budgetMonth}
-        initialAllocations={[...budgets, ...allowances]}
-        initialTarget={target}
-      />
+      {/* The key drops what the dialogs hold (step, picked category, expense being edited) with the month. */}
+      <Fragment key={budgetMonth}>
+        {/* Edit Budget Dialog */}
+        <BudgetEditDialog
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          onSuccess={reloadData}
+          categories={categories}
+          householdId={householdId}
+          budgetMonth={budgetMonth}
+          initialAllocations={[...budgets, ...allowances]}
+          initialTarget={target}
+        />
 
-      {/* Rebalance Dialog */}
-      <RebalanceDialog
-        open={rebalanceOpen}
-        onOpenChange={(v) => { setRebalanceOpen(v); if (!v) setRebalanceDestId(null) }}
-        onSuccess={reloadData}
-        budgets={[...categoryRows, ...allowances]}
-        householdId={householdId}
-        budgetMonth={budgetMonth}
-        initialDestId={rebalanceDestId}
-        target={targetSummary}
-      />
+        {/* Rebalance Dialog */}
+        <RebalanceDialog
+          open={rebalanceOpen}
+          onOpenChange={(v) => { setRebalanceOpen(v); if (!v) setRebalanceDestId(null) }}
+          onSuccess={reloadData}
+          budgets={[...categoryRows, ...allowances]}
+          householdId={householdId}
+          budgetMonth={budgetMonth}
+          initialDestId={rebalanceDestId}
+          target={targetSummary}
+        />
 
-      {/* Category Expense Detail Dialog */}
-      <CategoryExpenseDialog
-        open={categoryExpenseDialogOpen}
-        onOpenChange={setCategoryExpenseDialogOpen}
-        budget={selectedBudget}
-        budgetMonth={budgetMonth}
-        allExpenses={expenses}
-        categories={categories}
-        syncedExpenseTitles={syncedExpenseTitles}
-      />
+        {/* Category Expense Detail Dialog */}
+        <CategoryExpenseDialog
+          open={categoryExpenseDialogOpen}
+          onOpenChange={setCategoryExpenseDialogOpen}
+          budget={selectedBudget}
+          budgetMonth={budgetMonth}
+          allExpenses={expenses}
+          categories={categories}
+          syncedExpenseTitles={syncedExpenseTitles}
+        />
+      </Fragment>
     </>
   )
 }
