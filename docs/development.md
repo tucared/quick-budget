@@ -16,6 +16,7 @@ npm run lint             # Oxlint
 npm run typecheck        # TypeScript
 npm test                 # Unit tests
 npm run test:db          # Tests the migrations and seeds, no Docker needed
+npm run test:e2e         # Clicks through the standard flows in a browser
 npm run types:generate   # TypeScript types from the local database. CI does it on PRs
 supabase db reset        # Rebuilds the local database from migrations and seeds
 supabase stop

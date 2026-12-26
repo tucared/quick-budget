@@ -20,6 +20,8 @@
 
 ## Testing in the browser
 
+- **Before a PR that changes how the app behaves, run `npm run test:e2e` once.** It clicks through the standard flows, listed in `scripts/e2e/flows.spec.mjs`, and cleans up after itself. Don't repeat those flows by hand: use `agent-browser` only for what your change affects and the suite doesn't cover
+- Change a test in it only when your PR changes that flow on purpose, and say so in the PR. Ask before you add a flow. Report a failure you didn't cause: don't skip the test, or retry until it passes
 - Use the `dogfood` skill for exploratory UI testing: one viewport in general, both for larger changes
 - Run the browser as `npx agent-browser`, everywhere, also where a skill says to avoid `npx`: it is a devDependency, not on the PATH
 - Set the viewport after `open`: `npx agent-browser set viewport 402 714` (Safari on iOS) or `427 804` (Firefox on Android)

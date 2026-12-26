@@ -109,12 +109,13 @@ There is no update bot and no fixed rhythm. Update when **Check: Dependencies** 
 | `age` | `AGE_VERSION` in `prod-backup.yml` | Its latest release |
 | Node.js | `.nvmrc`, `engines`, `@types/node`, `node` images in `infra/rpi/`, Vercel | One major version everywhere |
 | Raspberry Pi: base images, `gh` | `infra/rpi/Containerfile.*` | [`rpi-sandbox`](../.agents/skills/rpi-sandbox/SKILL.md#bumping-pins) |
+| Playwright | `scripts/e2e/package.json` | Its latest release, then `npm install --prefix scripts/e2e --package-lock-only` |
 | PGlite | `scripts/test-database/package.json` | Only with [Postgres](#upgrade-postgres) |
 
 Then:
 
-1. Run `npm audit`, lint, typecheck, Vitest, `npm run test:db` and `npm run build`.
-2. Try the app in a browser: the checks don't cover the screens, and a merge deploys to production.
+1. Run `npm audit`, lint, typecheck, Vitest, `npm run test:db`, `npm run test:e2e` and `npm run build`.
+2. Look at the screens in a browser: `test:e2e` checks that the standard flows work, not how they look, and a merge deploys to production.
 3. Open one PR for the app and one for `infra/rpi/`. Agents on the Raspberry Pi can't change workflows: they give the owner those edits.
 4. After the merge, run `Prod: Backup` if `age` changed, and `Dev: Reset` and `Prod: Migrate` if the Supabase CLI or its action changed.
 
