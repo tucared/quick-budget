@@ -114,6 +114,12 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   BRL: 'R$',
 }
 
+/** Like toFixed, but an amount that rounds to zero has no minus sign. */
+function toFixedAmount(value: number, decimals: number): string {
+  const text = value.toFixed(decimals)
+  return Number(text) === 0 ? text.replace('-', '') : text
+}
+
 /**
  * Format a number with European style (space as thousands separator, comma as decimal)
  * @param value - The number to format
@@ -121,7 +127,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
  * @returns Formatted number string (e.g., "120 000,99")
  */
 export function formatNumber(value: number, decimals: number = 2): string {
-  const parts = value.toFixed(decimals).split('.')
+  const parts = toFixedAmount(value, decimals).split('.')
   const integerPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
   const decimalPart = parts[1]
   return decimals > 0 ? `${integerPart},${decimalPart}` : integerPart
@@ -132,8 +138,7 @@ export function formatNumber(value: number, decimals: number = 2): string {
  * currency symbol or thousands separator (e.g., "1234.50").
  */
 export function toPlainAmount(value: number): string {
-  const text = value.toFixed(2)
-  return text === '-0.00' ? '0.00' : text
+  return toFixedAmount(value, 2)
 }
 
 /**
@@ -149,7 +154,6 @@ export function formatCurrency(
   currency: string = 'EUR'
 ): string {
   const symbol = CURRENCY_SYMBOLS[currency] || currency
-  const negative = value < 0
-  const absFormatted = formatNumber(Math.abs(value), decimals)
-  return negative ? `-${symbol}${absFormatted}` : `${symbol}${absFormatted}`
+  const formatted = formatNumber(value, decimals)
+  return formatted.startsWith('-') ? `-${symbol}${formatted.slice(1)}` : `${symbol}${formatted}`
 }
