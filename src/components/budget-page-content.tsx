@@ -24,15 +24,12 @@ import { CategoryExpenseDialog } from "@/components/category-expense-dialog"
 import { Button } from "@/components/ui/button"
 import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
+import { useKeptPage } from "@/lib/hooks/use-kept-page"
 import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { monthPrefix } from "@/lib/date-utils"
 import { getErrorMessage } from "@/lib/error-handler"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
-
-// Server amounts that were on screen before. On Back and Forward, Next shows the
-// page it kept, with these same arrays, and asks the server nothing.
-const shownBefore = new WeakSet<BudgetSummary[]>()
 
 // All the page holds about one month, in one object: an update that comes late can
 // check there whether it still applies.
@@ -86,7 +83,7 @@ export function BudgetPageContent({
   budgetMonth,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
-  const kept = shownBefore.has(initialBudgets)
+  const kept = useKeptPage(initialBudgets)
   const fromServer = {
     budgetMonth,
     initialBudgets,
@@ -148,7 +145,6 @@ export function BudgetPageContent({
   useBudgetAllocationSubscription(reload, true)
 
   useEffect(() => {
-    shownBefore.add(initialBudgets)
     // eslint-disable-next-line react-hooks/set-state-in-effect -- it only marks the reload as asked for, the amounts come later
     if (kept) reload()
   }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps

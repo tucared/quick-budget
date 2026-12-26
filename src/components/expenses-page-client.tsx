@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
+import { useKeptPage } from "@/lib/hooks/use-kept-page"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
+import { getErrorMessage } from "@/lib/error-handler"
 import { nextExpenseRows, startExpenseRows } from "@/lib/expense-rows"
 import { createClient } from "@/lib/supabase"
 
@@ -25,19 +27,44 @@ export function ExpensesPageClient({
   // refresh its budget preview without opening its own subscription.
   const [externalRefreshSignal, setExternalRefreshSignal] = useState(0)
 
+  // Set while the list may be old because its reload failed.
+  const [reloadError, setReloadError] = useState("")
+
   // A refresh, such as after the sync on opening the app, brings the first page
-  // again. Taken as news, so that the pages loaded since stay.
+  // again. Taken as news, so that the pages loaded since stay, unless they are old.
   const [fromServer, setFromServer] = useState(initialExpenses)
   if (fromServer !== initialExpenses) {
     setFromServer(initialExpenses)
-    dispatch({ type: "changed", rows: initialExpenses })
+    dispatch({ type: reloadError ? "reloaded" : "changed", rows: initialExpenses })
+    setReloadError("")
   }
 
   // The cursor whose next page was asked for, so that it is asked for once.
   const loadingAfter = useRef<ExpenseWithDetails | null>(null)
 
+  const reload = useCallback(async () => {
+    // No next page of the old list meanwhile: the reload would take it away again.
+    loadingAfter.current = cursor
+    const { data, error } = await fetchExpensePage(createClient(), null)
+    if (data) {
+      dispatch({ type: "reloaded", rows: data })
+      setReloadError("")
+    } else {
+      loadingAfter.current = null
+      setReloadError(`This list may be out of date. ${getErrorMessage(error)}`)
+    }
+  }, [cursor])
+
+  const kept = useKeptPage(initialExpenses)
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it sets state only once the answer is in
+    if (kept) reload()
+  }, [initialExpenses]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleLoadMore = useCallback(async () => {
     if (!cursor || loadingAfter.current === cursor) return
+    // First what is missing at the top.
+    if (reloadError) return reload()
     loadingAfter.current = cursor
     const { data, error } = await fetchExpensePage(createClient(), cursor)
     if (data) dispatch({ type: "page", after: cursor, rows: data })
@@ -45,7 +72,7 @@ export function ExpensesPageClient({
       loadingAfter.current = null
       console.error("Failed to load more expenses:", error)
     }
-  }, [cursor])
+  }, [cursor, reloadError, reload])
 
   // Shows what this page saved itself, new or edited, without waiting for
   // Realtime, which may not be connected yet. save_expense refuses synced expenses.
@@ -88,6 +115,12 @@ export function ExpensesPageClient({
           externalRefreshSignal={externalRefreshSignal}
         />
       </div>
+
+      {reloadError && (
+        <div className="mb-3 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+          {reloadError}
+        </div>
+      )}
 
       {/* Recent Expenses List */}
       <ExpenseListClient
