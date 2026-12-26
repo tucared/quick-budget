@@ -29,7 +29,7 @@ export interface PlannedEntry {
 }
 
 export interface SyncPlan {
-  /** In Tricount's order. One without a confirmed rate is left as it is: it is never in `toRemove`. */
+  /** In Tricount's order. The caller skips one without a confirmed rate: the next sync plans it again. */
   toWrite: PlannedEntry[]
   /** The row to delete for each entry that is gone. Deleting an expense cascades its ledger row. */
   toRemove: { table: "expenses" | "tricount_entry_map"; id: string }[]
@@ -44,8 +44,9 @@ export interface SyncPlan {
  * became a settlement, dropped to a zero household stake, or its participant
  * was un-mapped.
  *
- * With nothing left to mirror, that would remove every synced expense: unless
- * the mapping asks for it, the answer is a refusal, as shown to the person.
+ * With nothing left to mirror, that would remove every synced expense. It is
+ * allowed only when the saved mapping maps nobody and Tricount's entries are still
+ * readable; otherwise the answer is a refusal, as shown to the person.
  */
 export function planSync({
   registry,
@@ -137,7 +138,10 @@ function refuseRemovingAll(
 type ExpenseFields = NonNullable<ReturnType<typeof expenseFields>>
 type LedgerFields = ReturnType<typeof ledgerFields>
 
-/** The expense comes first: the ledger row refers to it. */
+/**
+ * The expense comes first: the ledger row refers to it. The writer sets the row's
+ * `expense_id`, to the inserted or updated expense's id, else null.
+ */
 export interface EntryWrites {
   expense:
     | { action: "insert"; fields: ExpenseFields }
