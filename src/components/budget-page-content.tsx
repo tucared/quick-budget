@@ -3,7 +3,7 @@
 import { Fragment, useState, useCallback, useEffect } from "react"
 import { createClient } from "@/lib/supabase"
 import { Pencil } from "lucide-react"
-import type { BudgetSummary, Expense, Category, MonthlyBudgetTarget } from "@/lib/types"
+import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
 import {
   fetchBudgetAndAllowanceSummary,
   fetchMonthlyBudgetTarget,
@@ -43,7 +43,7 @@ interface MonthState {
   budgets: BudgetSummary[]
   allowances: BudgetSummary[]
   target: MonthlyBudgetTarget | null
-  expenses: Expense[]
+  expenses: ExpenseWithDetails[]
   /** Newer amounts are due: Next kept these, or a reload was asked for. */
   stale: boolean
   /** The reload asked for last: only its answer counts. */
@@ -70,12 +70,10 @@ interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
   initialAllowances: BudgetSummary[]
   initialTarget: MonthlyBudgetTarget | null
-  initialExpenses: Expense[]
+  initialExpenses: ExpenseWithDetails[]
   categories: Category[]
   householdId: string
   budgetMonth: string
-  /** expense id → tricount title for rows mirrored by sync (read-only in the drill-down). */
-  syncedExpenseTitles?: Record<string, string>
 }
 
 export function BudgetPageContent({
@@ -86,7 +84,6 @@ export function BudgetPageContent({
   categories,
   householdId,
   budgetMonth,
-  syncedExpenseTitles,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
   const kept = shownBefore.has(initialBudgets)
@@ -310,7 +307,6 @@ export function BudgetPageContent({
           budgetMonth={budgetMonth}
           allExpenses={expenses}
           categories={categories}
-          syncedExpenseTitles={syncedExpenseTitles}
         />
       </Fragment>
     </>

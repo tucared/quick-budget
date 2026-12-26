@@ -1,0 +1,75 @@
+import type { ExpenseWithDetails } from "./types"
+
+/** How many expenses the server gives at a time, the first page included. */
+export const PAGE_SIZE = 30
+
+/**
+ * The expense rows of /expenses. They come from pages, own saves and broadcasts,
+ * in any order: an answer can be older than what a broadcast already said.
+ *
+ * So nothing is merged on arrival. Everything heard is kept, and `rows` is worked
+ * out from it: of each expense the version with the newest `updated_at`, unless it
+ * was deleted.
+ */
+export interface ExpenseRows {
+  /**
+   * What the list shows, newest first: everything down to the cursor, and nothing
+   * older. An expense known to be older appears once its page is loaded: any
+   * earlier, there would be a gap above it. Read-only are the rows with a
+   * `syncedFrom`; where it is undefined, the ledger must still be asked.
+   */
+  rows: ExpenseWithDetails[]
+  /** Where the next page starts: the last row the server gave. Null when there is none. */
+  cursor: ExpenseWithDetails | null
+  /** All that `rows` is worked out from. For this module only. */
+  sources: { pages: ExpenseWithDetails[]; heard: ExpenseWithDetails[]; deletedIds: string[] }
+}
+
+export type ExpenseRowsEvent =
+  /** The first page again, for a list that may be old: replaces the pages, not what was heard. */
+  | { type: "reloaded"; rows: ExpenseWithDetails[] }
+  /** The page after a cursor. Ignored if the list was reloaded since it was asked for. */
+  | { type: "page"; after: ExpenseWithDetails; rows: ExpenseWithDetails[] }
+  /** New or edited, here or by the other member. */
+  | { type: "changed"; rows: ExpenseWithDetails[] }
+  /** For good: an id is never used again. */
+  | { type: "deleted"; ids: string[] }
+
+export function startExpenseRows(firstPage: ExpenseWithDetails[]): ExpenseRows {
+  return withRows({ pages: firstPage, heard: [], deletedIds: [] }, cursorAfter(firstPage))
+}
+
+export function nextExpenseRows(state: ExpenseRows, event: ExpenseRowsEvent): ExpenseRows {
+  const { sources, cursor } = state
+  switch (event.type) {
+    case "reloaded":
+      return withRows({ ...sources, pages: event.rows }, cursorAfter(event.rows))
+    case "page":
+      if (event.after !== cursor) return state
+      return withRows({ ...sources, pages: [...sources.pages, ...event.rows] }, cursorAfter(event.rows))
+    case "changed":
+      return withRows({ ...sources, heard: [...sources.heard, ...event.rows] }, cursor)
+    case "deleted":
+      return withRows({ ...sources, deletedIds: [...sources.deletedIds, ...event.ids] }, cursor)
+  }
+}
+
+const cursorAfter = (page: ExpenseWithDetails[]) => (page.length === PAGE_SIZE ? page[PAGE_SIZE - 1] : null)
+
+// The order the server pages in.
+const newestFirst = (a: ExpenseWithDetails, b: ExpenseWithDetails) =>
+  b.expense_date.localeCompare(a.expense_date) || Date.parse(b.created_at) - Date.parse(a.created_at)
+
+function withRows(sources: ExpenseRows["sources"], cursor: ExpenseRows["cursor"]): ExpenseRows {
+  const byId = new Map<string, ExpenseWithDetails>()
+  for (const row of [...sources.pages, ...sources.heard]) {
+    const known = byId.get(row.id)
+    const newest = known && Date.parse(known.updated_at) > Date.parse(row.updated_at) ? known : row
+    // It never changes, but not every version says it.
+    const syncedFrom = row.syncedFrom === undefined ? known?.syncedFrom : row.syncedFrom
+    byId.set(row.id, newest.syncedFrom === syncedFrom ? newest : { ...newest, syncedFrom })
+  }
+  for (const id of sources.deletedIds) byId.delete(id)
+  const rows = [...byId.values()].filter((row) => !cursor || newestFirst(row, cursor) <= 0).sort(newestFirst)
+  return { rows, cursor, sources }
+}

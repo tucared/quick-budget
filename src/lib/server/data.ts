@@ -124,9 +124,9 @@ export async function getMonthlyBudgetTarget(
  *
  * Mode 'recent' returns the top N expenses ordered by date desc (for
  * /expenses); 'monthly' returns all expenses within the given month
- * ordered by date asc (for /budget).
+ * ordered by date asc (for /budget). Synced expenses get their `syncedFrom`.
  */
-type ExpensesAndCategoriesRecent = { mode: "recent"; limit?: number }
+type ExpensesAndCategoriesRecent = { mode: "recent"; limit: number }
 type ExpensesAndCategoriesMonthly = { mode: "monthly"; month: string }
 type ExpensesAndCategoriesArgs =
   | ExpensesAndCategoriesRecent
@@ -139,7 +139,7 @@ export async function getExpensesAndCategories(
 
   const params =
     args.mode === "recent"
-      ? { p_mode: "recent", p_limit: args.limit ?? 30, p_month: null }
+      ? { p_mode: "recent", p_limit: args.limit, p_month: null }
       : { p_mode: "monthly", p_limit: 30, p_month: args.month }
 
   const { data, error } = await supabase.rpc(
@@ -157,8 +157,15 @@ export async function getExpensesAndCategories(
     categories?: Category[]
   }
 
+  // After the expenses, not together with them: a sync in between would add an
+  // expense that this doesn't know, and that would pass for a manual one.
+  const syncedTitles = await getSyncedExpenseTitles()
+
   return {
-    expenses: (payload.expenses ?? []) as ExpenseWithDetails[],
+    expenses: (payload.expenses ?? []).map((expense) => ({
+      ...expense,
+      syncedFrom: syncedTitles ? (syncedTitles[expense.id] ?? null) : undefined,
+    })),
     categories: payload.categories ?? [],
   }
 }
@@ -207,10 +214,11 @@ export async function getHouseholdUsers(): Promise<
 /**
  * Server-side map of synced expense id → the tricount title it was imported
  * from, so the expense list can tag each mirrored row with its tricount name
- * and render it read-only. Covers all of the household's links.
+ * and render it read-only. Covers all of the household's links. Null if it can't
+ * be read: then nothing is known, not even that an expense is manual.
  * RLS filters by the caller's household — no explicit household_id needed.
  */
-export async function getSyncedExpenseTitles(): Promise<Record<string, string>> {
+async function getSyncedExpenseTitles(): Promise<Record<string, string> | null> {
   const supabase = await getSupabase()
 
   const [{ data: maps, error: mapErr }, { data: links, error: linkErr }] = await Promise.all([
@@ -220,7 +228,7 @@ export async function getSyncedExpenseTitles(): Promise<Record<string, string>> 
 
   if (mapErr || linkErr) {
     console.error("Failed to fetch synced expense titles:", mapErr ?? linkErr)
-    return {}
+    return null
   }
 
   const titleByLink = new Map<string, string>()

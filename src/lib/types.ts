@@ -31,6 +31,11 @@ export interface UserData {
 // Extended types with relations for displaying data
 export interface ExpenseWithDetails extends Expense {
   category?: Category
+  /**
+   * The title of the Tricount a synced expense comes from: such a row is read-only.
+   * Null for a manual expense. Undefined when the source doesn't say, as a broadcast.
+   */
+  syncedFrom?: string | null
 }
 
 // Two sibling expense rows linked by a shared split_group_id (see GLOSSARY.md: split expense).

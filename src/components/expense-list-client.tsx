@@ -12,6 +12,7 @@ import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
 import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { Input } from "@/components/ui/input"
+import { EXPENSE_COLUMNS, withSyncedFrom } from "@/lib/client/data"
 import { createClient } from "@/lib/supabase"
 import { getErrorMessage } from "@/lib/error-handler"
 
@@ -19,8 +20,6 @@ interface ExpenseListClientProps {
   expenses: ExpenseWithDetails[]
   categories: Category[]
   hasMore: boolean
-  /** expense id → tricount title for rows mirrored by sync (read-only, tagged). */
-  syncedExpenseTitles?: Record<string, string>
   onLoadMore: () => Promise<void>
   onExpenseUpdated?: (updated: Expense[]) => void
   onExpenseDeleted?: (ids: string[]) => void
@@ -38,7 +37,6 @@ export function ExpenseListClient({
   expenses,
   categories: categoryList,
   hasMore,
-  syncedExpenseTitles,
   onLoadMore,
   onExpenseUpdated,
   onExpenseDeleted,
@@ -48,8 +46,6 @@ export function ExpenseListClient({
     categoryList.forEach((cat) => map.set(cat.id, cat))
     return map
   }, [categoryList])
-
-  const syncedTitles = syncedExpenseTitles ?? {}
 
   // Flag map keyed by category id, used to identify the allowance sibling.
   const categoryExcludeFlags = useMemo(() => {
@@ -133,7 +129,7 @@ export function ExpenseListClient({
     const supabase = createClient()
     supabase
       .from("expenses")
-      .select("*")
+      .select(EXPENSE_COLUMNS)
       .or(filters.join(","))
       .order("expense_date", { ascending: false })
       .order("created_at", { ascending: false })
@@ -144,7 +140,7 @@ export function ExpenseListClient({
           console.error("Failed to search expenses:", error)
           setSearchData({ query: searchQuery, results: [] })
         } else {
-          setSearchData({ query: searchQuery, results: (data ?? []) as ExpenseWithDetails[] })
+          setSearchData({ query: searchQuery, results: withSyncedFrom(data) })
         }
       })
 
@@ -189,7 +185,8 @@ export function ExpenseListClient({
   }, [setActionError])
 
   // Infinite scroll: trigger onLoadMore when sentinel enters viewport.
-  // Disabled while searching — search owns its own result set.
+  // Disabled while searching — search owns its own result set. Observed again when
+  // the list changes: only that tells a sentinel that stayed in view to ask for more.
   useEffect(() => {
     if (isSearchMode) return
     if (!hasMore) return
@@ -206,7 +203,7 @@ export function ExpenseListClient({
     )
     observer.observe(node)
     return () => observer.disconnect()
-  }, [hasMore, isSearchMode, expenses.length])
+  }, [hasMore, isSearchMode, expenses])
 
   // Clean up deleting animation state when expense is removed from list (via realtime DELETE)
   useEffect(() => {
@@ -354,7 +351,7 @@ export function ExpenseListClient({
                   category={item.category_id ? categories.get(item.category_id) : null}
                   isShowingDelete={showingDeleteId === item.id}
                   isDeleting={deletingIds.has(item.id)}
-                  importedFrom={syncedTitles[item.id] ?? null}
+                  importedFrom={item.syncedFrom}
                   onCardClick={handleCardClick}
                   onEdit={handleEdit}
                   onDelete={(_id, e) => handleDelete(item, e)}
