@@ -282,6 +282,9 @@ isOneToOne: false
                            },
 "top_up_budget":
 { Args: { "p_amount": number,"p_budget_month": string,"p_category_id": string,"p_household_id": string }; Returns: undefined
+                           },
+"unlink_tricount":
+{ Args: { "p_link_id": string }; Returns: undefined
                            }
           }
           Enums: {
