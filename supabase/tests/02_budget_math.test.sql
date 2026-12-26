@@ -134,6 +134,30 @@ SELECT pg_temp.rebalance('g', 'd', 20);
 SELECT is(pg_temp.target(), 350.00, 'between shared categories the target stays');
 SELECT is((SELECT target_amount FROM monthly_budget_targets WHERE budget_month = '2020-02-01'), 999.00,
   'another month''s target stays');
+
+-- The whole target can go to an allowance and come back
+SELECT pg_temp.save('{"g": 100, "d": 0, "a": 50}', 100);
+SELECT pg_temp.rebalance('g', 'a', 100);
+SELECT is(pg_temp.january(), 'Allowance 150.00', 'the whole target can move to an allowance');
+SELECT is(pg_temp.target(), 0.00, 'and leaves a target of 0');
+SELECT pg_temp.save('{"a": 150}');
+SELECT is(pg_temp.target(), 0.00, 'which stays when a save does not mention it');
+SELECT throws_ok($$SELECT pg_temp.allocate('g', 0.01)$$, 'Amount exceeds unallocated pool (available: 0.00)');
+SELECT pg_temp.rebalance('a', 'g', 100);
+SELECT is(pg_temp.january(), 'Allowance 50.00, Groceries 100.00', 'moving it back restores the allocations');
+SELECT is(pg_temp.target(), 100.00, 'and the target');
+
+SELECT pg_temp.save('{"g": 0, "d": 0, "a": 50}', 100);
+SELECT pg_temp.allocate('a', 100);
+SELECT is(pg_temp.january(), 'Allowance 150.00', 'a pool that is the whole target can go to an allowance');
+SELECT is(pg_temp.target(), 0.00, 'and that leaves a target of 0 too');
+
+-- Allocations may exceed the target, but the target can't go below 0
+SELECT pg_temp.save('{"g": 100, "d": 0, "a": 50}', 50);
+SELECT throws_ok($$SELECT pg_temp.rebalance('g', 'a', 100)$$, '23514', NULL,
+  'more than the target can''t move to an allowance');
+SELECT is(pg_temp.january(), 'Allowance 50.00, Groceries 100.00', 'the refusal changes no allocation');
+SELECT is(pg_temp.target(), 50.00, 'and not the target');
 SELECT pg_temp.save('{"g": 300, "d": 200, "a": 62.34}', 500);
 
 -- ---------------------------------------------------------------------------

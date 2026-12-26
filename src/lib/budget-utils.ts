@@ -1,5 +1,5 @@
 import { getDaysInMonth } from "date-fns"
-import type { BudgetSummary, Expense } from "@/lib/types"
+import type { BudgetSummary, Category, Expense } from "@/lib/types"
 import { parseLocalDate } from "@/lib/date-utils"
 
 /**
@@ -35,6 +35,44 @@ export function unallocatedPool(
     Math.round(targetAmount * 100)
   )
   return cents / 100
+}
+
+/**
+ * What the budget editor does with the monthly target. Typing 0 over an amount
+ * removes the target. A saved target of 0 stays: its whole amount was moved to
+ * an allowance, and moving it back only works while the target exists.
+ */
+export function editedTarget(
+  savedCents: number | null,
+  typedCents: number
+): { hasTarget: boolean; clearTarget: boolean } {
+  const hasTarget = typedCents > 0 || savedCents === 0
+  return { hasTarget, clearTarget: savedCents !== null && !hasTarget }
+}
+
+/**
+ * Rows for the shared categories in a month where none has one: `budget_summary`
+ * skips a category without allocation and expenses. Without these, money moved
+ * to an allowance would have no shared category to go back to.
+ */
+export function emptySharedRows(categories: Category[], budgetMonth: string): BudgetSummary[] {
+  return categories
+    .filter((c) => c.is_active && !c.exclude_from_budget_total)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((c) => ({
+      id: null,
+      household_id: c.household_id,
+      budget_month: budgetMonth,
+      category_id: c.id,
+      category_name: c.name,
+      category_icon: c.icon,
+      exclude_from_budget_total: false,
+      allocated_amount: 0,
+      currency: "EUR", // as budget_summary does without an allocation
+      spent_amount: 0,
+      remaining_amount: 0,
+      percent_spent: 0,
+    }))
 }
 
 type BudgetStatus = "over" | "fully_used" | "critical" | "ahead" | "warning" | "on_track"

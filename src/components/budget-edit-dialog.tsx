@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase"
 import { parseLocalDate } from "@/lib/date-utils"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
+import { editedTarget } from "@/lib/budget-utils"
 import type { Category, BudgetSummary, MonthlyBudgetTarget } from "@/lib/types"
 import {
   Dialog,
@@ -48,7 +49,7 @@ export function BudgetEditDialog({
   const { format: fmt } = useCurrency()
   const [entries, setEntries] = useState<CategoryAmountEntry[]>([])
   const [targetCents, setTargetCents] = useState(0)
-  const [initialTargetExists, setInitialTargetExists] = useState(false)
+  const [savedTargetCents, setSavedTargetCents] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
@@ -64,8 +65,9 @@ export function BudgetEditDialog({
 
     // Use parent-provided data if available, otherwise fetch from Supabase
     if (initialAllocations && initialTarget !== undefined) {
-      setTargetCents(initialTarget ? Math.round(Number(initialTarget.target_amount) * 100) : 0)
-      setInitialTargetExists(initialTarget !== null)
+      const savedCents = initialTarget ? Math.round(Number(initialTarget.target_amount) * 100) : null
+      setTargetCents(savedCents ?? 0)
+      setSavedTargetCents(savedCents)
 
       const newEntries = activeCategories.map((cat) => {
         const existing = initialAllocations.find((a) => a.category_id === cat.id)
@@ -111,8 +113,9 @@ export function BudgetEditDialog({
     const allocations = allocationsRes.data || []
     const target = targetRes.data as MonthlyBudgetTarget | null
 
-    setTargetCents(target ? Math.round(Number(target.target_amount) * 100) : 0)
-    setInitialTargetExists(target !== null)
+    const savedCents = target ? Math.round(Number(target.target_amount) * 100) : null
+    setTargetCents(savedCents ?? 0)
+    setSavedTargetCents(savedCents)
 
     const newEntries = activeCategories.map((cat) => {
       const existing = allocations.find((a) => a.category_id === cat.id)
@@ -137,6 +140,8 @@ export function BudgetEditDialog({
     )
   }
 
+  const { hasTarget, clearTarget } = editedTarget(savedTargetCents, targetCents)
+
   async function handleSave() {
     setSaving(true)
     setError("")
@@ -148,15 +153,12 @@ export function BudgetEditDialog({
       amount: e.cents / 100,
     }))
 
-    const hasTarget = targetCents > 0
-    const clearTarget = initialTargetExists && !hasTarget
-
     try {
       const { error: rpcError } = await supabase.rpc("save_budget", {
         p_household_id: householdId,
         p_budget_month: budgetMonth,
         p_allocations: allocations,
-        p_target_amount: hasTarget ? targetCents / 100 : undefined,
+        p_target_amount: targetCents > 0 ? targetCents / 100 : undefined,
         p_clear_target: clearTarget,
       })
 
@@ -182,7 +184,6 @@ export function BudgetEditDialog({
   const target = targetCents / 100
   const unallocated = target - regularAllocated
   const overBy = regularAllocated - target
-  const hasTarget = targetCents > 0
 
   function renderCategoryRow(cat: Category) {
     const entry = entries.find((e) => e.categoryId === cat.id)

@@ -30,6 +30,7 @@ interface RebalanceDialogProps {
   budgetMonth: string
   initialDestId?: string | null
   hasTarget?: boolean
+  targetAmount?: number
   unallocated?: number
 }
 
@@ -44,6 +45,7 @@ export function RebalanceDialog({
   budgetMonth,
   initialDestId,
   hasTarget = false,
+  targetAmount = 0,
   unallocated = 0,
 }: RebalanceDialogProps) {
   const { format: fmt } = useCurrency()
@@ -103,6 +105,12 @@ export function RebalanceDialog({
       const maxAmount = Number(sourceBudget.remaining_amount)
       if (transferAmount > maxAmount) {
         setError(`Maximum available: ${fmt(maxAmount)}`)
+        return
+      }
+      // Allocations may exceed the target, so it can run out before the source does.
+      const lowersTarget = !sourceBudget.exclude_from_budget_total && destBudget?.exclude_from_budget_total
+      if (hasTarget && lowersTarget && transferAmount > targetAmount) {
+        setError(`Moving money to an allowance lowers the monthly target, which is only ${fmt(targetAmount)}`)
         return
       }
     }

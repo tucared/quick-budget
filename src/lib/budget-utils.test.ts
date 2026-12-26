@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest"
 import {
   computeDailySpending,
+  editedTarget,
+  emptySharedRows,
   getBudgetProgressBarColor,
   getBudgetStatusColor,
   getBudgetStatusLabel,
@@ -8,7 +10,7 @@ import {
   partitionBudgetSummary,
   unallocatedPool,
 } from "@/lib/budget-utils"
-import type { BudgetSummary, Expense } from "@/lib/types"
+import type { BudgetSummary, Category, Expense } from "@/lib/types"
 
 function mkExpense(date: string, amount: number, overrides: Partial<Expense> = {}): Expense {
   return {
@@ -80,6 +82,44 @@ describe("unallocatedPool", () => {
 
   it("is negative when the allocations exceed the target", () => {
     expect(unallocatedPool(100, [{ allocated_amount: 150 }])).toBe(-50)
+  })
+})
+
+describe("editedTarget", () => {
+  it("keeps an untouched target of 0", () => {
+    expect(editedTarget(0, 0)).toEqual({ hasTarget: true, clearTarget: false })
+  })
+
+  it("removes a target when 0 is typed over it", () => {
+    expect(editedTarget(10000, 0)).toEqual({ hasTarget: false, clearTarget: true })
+  })
+
+  it("has nothing to remove in a month without a target", () => {
+    expect(editedTarget(null, 0)).toEqual({ hasTarget: false, clearTarget: false })
+  })
+
+  it("has a target when an amount is typed", () => {
+    for (const saved of [null, 0, 10000]) {
+      expect(editedTarget(saved, 5000)).toEqual({ hasTarget: true, clearTarget: false })
+    }
+  })
+})
+
+describe("emptySharedRows", () => {
+  it("lists active shared categories by name, with nothing allocated", () => {
+    const category = (name: string, overrides: Partial<Category> = {}) =>
+      ({ id: name, name, icon: "🛒", household_id: "hh-1", is_active: true, exclude_from_budget_total: false, ...overrides }) as Category
+    const rows = emptySharedRows(
+      [
+        category("Groceries"),
+        category("Dining"),
+        category("Allowance", { exclude_from_budget_total: true }),
+        category("Old", { is_active: false }),
+      ],
+      "2026-05-01"
+    )
+    expect(rows.map((r) => r.category_id)).toEqual(["Dining", "Groceries"])
+    expect(rows[0]).toMatchObject({ budget_month: "2026-05-01", allocated_amount: 0, remaining_amount: 0 })
   })
 })
 
