@@ -1,12 +1,12 @@
 import "server-only"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import type { Database } from "@/lib/database.types"
-import { fetchExchangeRate } from "@/lib/exchange-rate-api"
 import { getErrorMessage } from "@/lib/error-handler"
+import { createRateLookup } from "@/lib/server/exchange-rates"
 import { fetchRegistry } from "./client"
 import { UserFacingSyncError } from "./errors"
 import { readLedger } from "./ledger"
-import type { HouseholdUser, MemberMap, ReconcileEntry } from "./mapping"
+import type { HouseholdUser, MemberMap } from "./mapping"
 import { entryToSave, planSync } from "./sync-plan"
 
 type DB = SupabaseClient<Database>
@@ -38,105 +38,6 @@ export class NothingToSyncError extends UserFacingSyncError {}
 export function publicSyncErrorMessage(error: unknown): string {
   if (error instanceof UserFacingSyncError) return error.message
   return getErrorMessage(error)
-}
-
-/**
- * Resolve currency → rate_to_eur for a date, reusing the exchange_rates cache
- * (and Frankfurter) exactly like /api/exchange-rates. Returns null when no
- * confirmed rate is available (Frankfurter down / unknown currency) — never a
- * hardcoded fallback: contentHash excludes the rate, so a fallback written now
- * would be baked in forever. Callers skip the entry and retry next sync.
- * `cache` memoizes within a single sync run (including misses) to avoid
- * duplicate lookups.
- */
-async function getRateToEur(
-  supabase: DB,
-  currency: string,
-  date: string,
-  cache: Map<string, number | null>
-): Promise<number | null> {
-  if (currency === "EUR") return 1
-  const key = `${currency}:${date}`
-  if (cache.has(key)) return cache.get(key) ?? null
-
-  const { data: cached } = await supabase
-    .from("exchange_rates")
-    .select("rate_to_eur")
-    .eq("currency", currency)
-    .eq("rate_date", date)
-    .maybeSingle()
-
-  if (cached) {
-    const rate = Number(cached.rate_to_eur)
-    cache.set(key, rate)
-    return rate
-  }
-
-  try {
-    const rate = await fetchExchangeRate(currency, date)
-    // Cache confirmed rates (best-effort; ignore insert races/errors).
-    await supabase.from("exchange_rates").insert({ currency, rate_date: date, rate_to_eur: rate })
-    cache.set(key, rate)
-    return rate
-  } catch {
-    // No confirmed rate this run — memoize the miss so we don't re-hit a dead
-    // Frankfurter for every entry sharing this (currency, date).
-    cache.set(key, null)
-    return null
-  }
-}
-
-/**
- * Resolve the cross-rate from `currency` into the household's `baseCurrency` for
- * a date: rate(currency → base) = rate_to_eur(currency) / rate_to_eur(base),
- * off the EUR-pivoted exchange_rates cache. Returns 1 when the entry is already
- * in the base currency, and null when *either* leg can't be confirmed this run
- * (so the caller skips the entry and retries next sync, exactly like a missing
- * entry-currency rate). The base currency is EUR for the original household, so
- * its leg short-circuits to 1 with no lookup.
- */
-async function getRateToBase(
-  supabase: DB,
-  currency: string,
-  baseCurrency: string,
-  date: string,
-  cache: Map<string, number | null>
-): Promise<number | null> {
-  if (currency === baseCurrency) return 1
-  const fromRate = await getRateToEur(supabase, currency, date, cache)
-  if (fromRate == null) return null
-  const baseRate = await getRateToEur(supabase, baseCurrency, date, cache)
-  if (baseRate == null || baseRate === 0) return null
-  return fromRate / baseRate
-}
-
-/**
- * Warm the rate cache before the write loop: resolve the distinct
- * (currency, date) rate_to_eur lookups these entries need (none when the
- * currency is the base) concurrently, so the sequential loop reads them from
- * cache instead of awaiting a lookup per entry. Both legs of the cross-rate are
- * warmed: the entry currency and the household base currency (unless either is
- * EUR, which resolves to 1 without a lookup).
- */
-async function warmRates(
-  supabase: DB,
-  entries: ReconcileEntry[],
-  baseCurrency: string,
-  cache: Map<string, number | null>
-): Promise<void> {
-  const rateKeys = new Map<string, { currency: string; date: string }>()
-  const warm = (currency: string, date: string) => {
-    if (currency === "EUR") return
-    rateKeys.set(`${currency}:${date}`, { currency, date })
-  }
-  for (const { currency, entryDate } of entries) {
-    if (currency === baseCurrency) continue
-    warm(currency, entryDate)
-    warm(baseCurrency, entryDate)
-  }
-  await Promise.all(
-    Array.from(rateKeys.values()).map((k) => getRateToEur(supabase, k.currency, k.date, cache))
-  )
 }
 
 /**
@@ -187,17 +88,19 @@ export async function runSync(
   })
   if ("refusal" in plan) throw new NothingToSyncError(plan.refusal)
 
-  const rateCache = new Map<string, number | null>()
-  await warmRates(supabase, plan.toWrite.map((p) => p.entry), baseCurrency, rateCache)
+  // All at once, before the writes below, which go one at a time.
+  const lookUpRate = createRateLookup(supabase)
+  const rates = await Promise.all(
+    plan.toWrite.map(({ entry }) => lookUpRate(entry.currency, baseCurrency, entry.entryDate))
+  )
 
   let created = 0
   let updated = 0
   let skippedForRate = 0
 
   // One at a time, so a failure stops the sync before the next entry.
-  for (const planned of plan.toWrite) {
-    const { currency, entryDate } = planned.entry
-    const rate = await getRateToBase(supabase, currency, baseCurrency, entryDate, rateCache)
+  for (const [i, planned] of plan.toWrite.entries()) {
+    const rate = rates[i]
     if (rate == null) {
       // Writing now would bake the wrong rate in forever, since contentHash
       // excludes the rate and a hash-unchanged entry is never re-reconciled.

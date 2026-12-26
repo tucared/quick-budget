@@ -1,13 +1,11 @@
-import { beforeEach, describe, it, expect, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 import type { Database } from "@/lib/database.types"
-import { fetchExchangeRate } from "@/lib/exchange-rate-api"
 import { fetchRegistry } from "./client"
 import { FakeSupabase, type Call } from "./fake-supabase"
 import { publicSyncErrorMessage, runSync, NothingToSyncError } from "./sync"
 import type { FetchedRegistry, TricountMembership } from "./types"
 
 vi.mock("./client", () => ({ fetchRegistry: vi.fn() }))
-vi.mock("@/lib/exchange-rate-api", () => ({ fetchExchangeRate: vi.fn() }))
 
 describe("runSync", () => {
   type Entry = FetchedRegistry["entries"][number]
@@ -15,7 +13,7 @@ describe("runSync", () => {
 
   const membership = (id: number) => ({ RegistryMembershipNonUser: { id } }) as TricountMembership
   // Participant 1 is Ana, of the household; 2 is a friend. They share every entry.
-  const entry = (id: number, { payer = 1, total = 20, currency = "EUR" } = {}): Entry => ({
+  const entry = (id: number, { payer = 1, total = 20, currency = "EUR", date = "2026-06-07" } = {}): Entry => ({
     id,
     uuid: "e",
     status: "ACTIVE",
@@ -25,7 +23,7 @@ describe("runSync", () => {
     type_transaction: "NORMAL",
     membership_owned: membership(payer),
     allocations: [1, 2].map((m) => ({ amount: { currency, value: `-${total / 2}.00` }, membership: membership(m) })),
-    date: "2026-06-07 13:33:31.295000",
+    date: `${date} 13:33:31.295000`,
   })
   const link = {
     id: "link",
@@ -34,22 +32,39 @@ describe("runSync", () => {
     timezone: "Europe/Paris",
   } as Partial<Link> as Link
 
+  // Units per euro. Frankfurter answers with the last one published by now, up to the day asked for.
+  const published: Record<string, Record<string, number>> = {
+    "2026-06-04": { USD: 1.25, GBP: 1.6, IDR: 19709.66 },
+    "2026-06-05": { USD: 2, GBP: 1.6, IDR: 19709.66, XAU: 0.0003 },
+  }
+  const frankfurter = vi.fn(async (url: string) => {
+    const [, day, currency] = url.match(/v1\/(.+)\?base=EUR&symbols=(.+)/)!
+    const date = Object.keys(published).findLast((d) => d <= day && Date.parse(`${d}T15:00Z`) <= Date.now())
+    const rate = date && published[date][currency]
+    return rate ? Response.json({ date, rates: { [currency]: rate } }) : new Response(null, { status: 404 })
+  })
+
   let db: FakeSupabase
   beforeEach(() => {
     db = new FakeSupabase()
     db.tables.users = [{ id: "ana", household_id: "home" }]
     db.tables.tricount_links = [{ id: "link", title: null, last_synced_at: null }]
-    vi.mocked(fetchExchangeRate).mockReset().mockResolvedValue(0.5)
+    vi.stubGlobal("fetch", frankfurter.mockReset())
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-10T09:00:00Z") })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
-  const sync = (entries: Entry[]) => {
+  const sync = (entries: Entry[], baseCurrency = "EUR") => {
     vi.mocked(fetchRegistry).mockResolvedValueOnce({
       title: "Trip",
       currency: "EUR",
       members: [{ id: 1, name: "Ana" }, { id: 2, name: "Friend" }],
       entries,
     })
-    return runSync(db.client, { householdId: "home", baseCurrency: "EUR", link })
+    return runSync(db.client, { householdId: "home", baseCurrency, link })
   }
   /** Each entry in the ledger, with what the household paid. */
   const ledger = () => db.tables.tricount_entry_map.map((row) => [row.tricount_entry_id, row.paid_converted_amount])
@@ -93,11 +108,58 @@ describe("runSync", () => {
     await sync([entry(1, { currency: "USD" })])
     expect(ledger()).toEqual([[1, 10]])
     db.tables.exchange_rates = []
-    vi.mocked(fetchExchangeRate).mockRejectedValue(new Error("Frankfurter is down"))
+    frankfurter.mockRejectedValue(new Error("Frankfurter is down"))
 
     const entries = [entry(1, { currency: "USD", total: 30 }), entry(2, { currency: "USD" }), entry(3)]
     expect(await sync(entries)).toMatchObject({ created: 1, updated: 0, deleted: 0, skippedForRate: 2 })
     expect(ledger()).toEqual([[1, 10], [3, 20]])
+  })
+
+  describe("rates", () => {
+    const stored = () => db.tables.exchange_rates?.map((row) => [row.currency, row.rate_date, row.rate_to_eur]) ?? []
+
+    it("asks for each currency and day once, and stores a weekend's rate under Friday", async () => {
+      const days = ["2026-06-05", "2026-06-06", "2026-06-07"]
+      const entries = days.flatMap((date, i) => [
+        entry(i, { currency: "USD", date }),
+        entry(i + 10, { currency: "EUR", date }),
+      ])
+      expect(await sync(entries, "GBP")).toMatchObject({ created: 6, skippedForRate: 0 })
+      expect(ledger()).toEqual([[0, 16], [10, 32], [1, 16], [11, 32], [2, 16], [12, 32]])
+      expect(frankfurter).toHaveBeenCalledTimes(2)
+      expect(stored()).toEqual([["USD", "2026-06-05", 0.5], ["GBP", "2026-06-05", 0.625]])
+    })
+
+    it("uses the last rate before today's publication, without storing it", async () => {
+      const entries = [1, 2].map((id) => entry(id, { currency: "USD", date: "2026-06-05" }))
+      vi.setSystemTime("2026-06-05T09:00:00Z")
+      await sync(entries.slice(0, 1))
+      expect(ledger()).toEqual([[1, 16]])
+      expect(stored()).toEqual([])
+
+      vi.setSystemTime("2026-06-05T15:00:00Z")
+      await sync(entries)
+      expect(ledger()).toEqual([[1, 16], [2, 10]])
+      expect(stored()).toEqual([["USD", "2026-06-05", 0.5]])
+    })
+
+    it("converts with the 6 decimals that are stored, the first time too", async () => {
+      const first = entry(1, { currency: "IDR", total: 10_000_000 })
+      await sync([first], "GBP")
+      await sync([first, entry(2, { currency: "IDR", total: 10_000_000 })], "GBP")
+      expect(frankfurter).toHaveBeenCalledTimes(2)
+      expect(ledger()).toEqual([[1, 820], [2, 820]])
+    })
+
+    it("skips an entry when its rate is 0 in 6 decimals", async () => {
+      expect(await sync([entry(1, { currency: "IDR" })], "XAU")).toMatchObject({ created: 0, skippedForRate: 1 })
+      expect(ledger()).toEqual([])
+    })
+
+    it("skips an entry when the base currency has no rate", async () => {
+      expect(await sync([entry(1, { currency: "USD" })], "XYZ")).toMatchObject({ created: 0, skippedForRate: 1 })
+      expect(stored()).toEqual([["USD", "2026-06-05", 0.5]])
+    })
   })
 
   it("stops at an entry that can't be saved, and does the rest in the next sync", async () => {

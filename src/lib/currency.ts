@@ -8,7 +8,7 @@ import { fetchWithTimeout } from "@/lib/fetch-with-timeout"
 export const SUPPORTED_CURRENCIES = ["EUR", "BRL"] as const
 export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number]
 
-export const FALLBACK_RATES_TO_EUR: Record<string, number> = {
+const FALLBACK_RATES_TO_EUR: Record<string, number> = {
   EUR: 1.0,
   BRL: 0.17, // 1 BRL ≈ 0.17 EUR (fallback only)
   USD: 0.92, // 1 USD ≈ 0.92 EUR (fallback only)
@@ -18,89 +18,53 @@ export const FALLBACK_RATES_TO_EUR: Record<string, number> = {
   CAD: 0.65, // 1 CAD ≈ 0.65 EUR (fallback only)
 }
 
-interface ExchangeRateResponse {
-  currency: string
-  date: string
-  rate: number
-  source: 'cache' | 'api' | 'fixed' | 'fallback'
-  cachedAt?: string
+/** A rate in the 6 decimals of the database: DECIMAL(12, 6). */
+export function roundRate(rate: number): number {
+  return +rate.toFixed(6)
 }
 
-export interface ExchangeRateResult {
+export interface ConversionRate {
   rate: number
   /**
-   * True when the rate is a static hardcoded fallback — either the API route
-   * exhausted its real sources (`source: 'fallback'`) or the request itself
-   * failed and FALLBACK_RATES_TO_EUR was used. Callers writing the rate to an
-   * expense row must surface this rather than silently storing an
-   * approximate rate as if it were historical truth.
+   * The rate is an estimate from FALLBACK_RATES_TO_EUR, because the real one
+   * couldn't be had. Tell the person when an expense is saved with it.
    */
   isFallback: boolean
 }
 
 /**
- * Fetch exchange rate from API (with database caching)
- *
- * Client-side function that goes through the /api/exchange-rates Next.js route,
- * which provides database caching and rate limiting on top of the Frankfurter API.
- */
-export async function fetchExchangeRateFromAPI(
-  currency: string,
-  date?: string
-): Promise<ExchangeRateResult> {
-  if (currency === 'EUR') {
-    return { rate: 1.0, isFallback: false }
-  }
-
-  const dateParam = date || new Date().toISOString().split('T')[0]
-  const url = `/api/exchange-rates?currency=${currency}&date=${dateParam}`
-
-  try {
-    const response = await fetchWithTimeout(url)
-    if (!response.ok) {
-      throw new Error(`API responded with status ${response.status}`)
-    }
-
-    const data: ExchangeRateResponse = await response.json()
-    return { rate: data.rate, isFallback: data.source === 'fallback' }
-  } catch (error) {
-    console.error('Failed to fetch exchange rate from API:', error)
-    // Fall back to hardcoded rate
-    return { rate: FALLBACK_RATES_TO_EUR[currency] || 1.0, isFallback: true }
-  }
-}
-
-/**
- * Fetch the conversion rate from `fromCurrency` into a household's
- * `baseCurrency` for a date, as a cross-rate off the EUR-pivoted
- * exchange_rates table: rate(from → base) = rate_to_eur(from) / rate_to_eur(base).
- *
- * Generalizes the old "EUR is always rate 1" shortcut to "the base currency is
- * always rate 1": when `fromCurrency === baseCurrency` no lookup happens. EUR as
- * a *foreign* currency for a non-EUR base resolves a real rate (its EUR leg is 1,
- * the base leg is fetched). `isFallback` is true when either leg fell back to a
- * hardcoded rate.
+ * The rate from a currency into the household's base currency on a date, through
+ * /api/exchange-rates. Null when there is no rate, and at least one of the
+ * currencies has no fallback: then nothing can be converted, or saved. See {@link noRateMessage}.
  */
 export async function fetchConversionRate(
   fromCurrency: string,
   baseCurrency: string,
-  date?: string
-): Promise<ExchangeRateResult> {
-  if (fromCurrency === baseCurrency) {
-    return { rate: 1.0, isFallback: false }
+  date: string
+): Promise<ConversionRate | null> {
+  if (fromCurrency === baseCurrency) return { rate: 1, isFallback: false }
+
+  try {
+    const response = await fetchWithTimeout(
+      `/api/exchange-rates?currency=${fromCurrency}&base=${baseCurrency}&date=${date}`
+    )
+    if (!response.ok) throw new Error(`API responded with status ${response.status}`)
+    const answer: { base?: string; rate: number | null } = await response.json()
+    // The route from before `base` (while a deploy spreads, or after a rollback)
+    // ignores it and answers with the rate to EUR.
+    if (answer.rate && answer.base === baseCurrency) return { rate: answer.rate, isFallback: false }
+  } catch (error) {
+    console.error("Failed to fetch exchange rate from API:", error)
   }
 
-  const [from, base] = await Promise.all([
-    fetchExchangeRateFromAPI(fromCurrency, date),
-    fetchExchangeRateFromAPI(baseCurrency, date),
-  ])
+  // NaN when a currency isn't listed.
+  const fallback = roundRate(FALLBACK_RATES_TO_EUR[fromCurrency] / FALLBACK_RATES_TO_EUR[baseCurrency])
+  return fallback ? { rate: fallback, isFallback: true } : null
+}
 
-  // base.rate is rate_to_eur(base) > 0 in every path (EUR=1, cache/api/fallback
-  // are all positive), so this division is safe.
-  return {
-    rate: from.rate / base.rate,
-    isFallback: from.isFallback || base.isFallback,
-  }
+/** What the person sees when an expense can't be saved for lack of a rate. */
+export function noRateMessage(fromCurrency: string, baseCurrency: string): string {
+  return `Not saved: there is no exchange rate from ${fromCurrency} to ${baseCurrency}. Try again later, or enter the amount in ${baseCurrency}.`
 }
 
 // European number formatting utilities

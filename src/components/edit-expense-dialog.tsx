@@ -5,7 +5,7 @@ import { format, startOfMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type BudgetSummary, type Category, type Expense } from "@/lib/types"
-import { fetchConversionRate } from "@/lib/currency"
+import { fetchConversionRate, noRateMessage } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
 import { capAfterPicking, openExpense, planExpense } from "@/lib/expense-plan"
 import { useUser } from "@/lib/contexts/user-context"
@@ -127,8 +127,8 @@ function EditExpenseForm({
   const amount = centsRaw > 0 ? centsRaw / 100 : NaN
 
   // The row's stored rate holds until the currency or date changes, the same
-  // rule as handleSave. `null` while the new rate loads: no split and no
-  // projected amounts, rather than math at the wrong rate.
+  // rule as handleSave. `null` means the new rate is loading, or there is none:
+  // no split and no projected amounts, rather than math at the wrong rate.
   const rateInputsChanged =
     currency !== primaryRow.currency || expenseDate !== primaryRow.expense_date
   const rateKey = `${currency}:${expenseDate}`
@@ -136,15 +136,15 @@ function EditExpenseForm({
   useEffect(() => {
     if (!rateInputsChanged) return
     let cancelled = false
-    fetchConversionRate(currency, baseCurrency, expenseDate).then(({ rate }) => {
-      if (!cancelled) setFetchedRate({ key: rateKey, rate })
+    fetchConversionRate(currency, baseCurrency, expenseDate).then((fetched) => {
+      if (!cancelled && fetched) setFetchedRate({ key: rateKey, rate: fetched.rate })
     })
     return () => {
       cancelled = true
     }
   }, [rateInputsChanged, currency, baseCurrency, expenseDate, rateKey])
   const previewExchangeRate: number | null = !rateInputsChanged
-    ? Number(primaryRow.exchange_rate) || 1
+    ? Number(primaryRow.exchange_rate)
     : fetchedRate?.key === rateKey
       ? fetchedRate.rate
       : null
@@ -317,10 +317,15 @@ function EditExpenseForm({
       // row's stored historical rate — an unconditional re-fetch could
       // silently rewrite a correct rate with a static fallback whenever the
       // rate API happens to be down.
-      let exchangeRate = Number(primaryRow.exchange_rate) || 1
+      let exchangeRate = Number(primaryRow.exchange_rate)
       let usedFallbackRate = false
       if (rateInputsChanged) {
         const fetched = await fetchConversionRate(cur, baseCurrency, data.expense_date)
+        if (!fetched) {
+          setError(noRateMessage(cur, baseCurrency))
+          setSaving(false)
+          return
+        }
         exchangeRate = fetched.rate
         usedFallbackRate = fetched.isFallback
       }

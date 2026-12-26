@@ -1,27 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerSupabaseClient } from '@/lib/supabase'
 import { verifyAccessToken } from '@/lib/server/jwt-verify'
-import { fetchExchangeRate, adjustToWorkingDay } from '@/lib/exchange-rate-api'
+import { createRateLookup } from '@/lib/server/exchange-rates'
 import { createRateLimiter, rateLimitResponse } from '@/lib/rate-limit'
 import { isValidIsoDate } from '@/lib/date-utils'
-import { FALLBACK_RATES_TO_EUR } from '@/lib/currency'
 
 // 20 requests per user per minute — generous for normal use,
 // but prevents runaway loops from hammering Frankfurter.
 const rateLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 })
 
 /**
- * GET /api/exchange-rates?currency=BRL&date=2024-01-15
+ * GET /api/exchange-rates?currency=BRL&base=GBP&date=2024-01-15
  *
- * Fetches exchange rate for a currency on a specific date.
- * Checks database cache first, fetches from API and caches if not found.
- * Weekend dates are automatically adjusted to the previous Friday.
+ * Answers { base, rate }: what one unit of `currency` is worth in `base`, or a
+ * null rate when there is none.
+ *
+ * A tab from before `base` leaves it out, asks for each currency's rate to EUR,
+ * and divides them. For that tab, no rate must stay a null and not become an
+ * error, for which it would use 1:1. Once no such tab can be open any more,
+ * `base` can be required.
  */
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams
     const currency = searchParams.get('currency')
-    const requestedDate = searchParams.get('date') || new Date().toISOString().split('T')[0]
+    const base = searchParams.get('base') ?? 'EUR'
+    const date = searchParams.get('date') ?? ''
 
     if (!currency) {
       return NextResponse.json(
@@ -31,23 +35,19 @@ export async function GET(request: NextRequest) {
     }
 
     // Validate currency format (3 uppercase letters)
-    if (!/^[A-Z]{3}$/.test(currency)) {
+    if (![currency, base].every((code) => /^[A-Z]{3}$/.test(code))) {
       return NextResponse.json(
-        { error: 'Currency must be a 3-letter ISO code (e.g., BRL, USD)' },
+        { error: 'Currency and base must be 3-letter ISO codes (e.g., BRL, USD)' },
         { status: 400 }
       )
     }
 
-    // Validate the requested date is a real calendar date before adjusting it.
-    if (!isValidIsoDate(requestedDate)) {
+    if (!isValidIsoDate(date)) {
       return NextResponse.json(
         { error: 'Date must be a valid date in YYYY-MM-DD format' },
         { status: 400 }
       )
     }
-
-    // Adjust weekend dates to previous working day
-    const date = adjustToWorkingDay(requestedDate)
 
     const supabase = await createServerSupabaseClient()
 
@@ -71,87 +71,7 @@ export async function GET(request: NextRequest) {
     const limited = rateLimitResponse(rateLimiter, verdict.claims.sub)
     if (limited) return limited
 
-    // EUR to EUR is always 1.0 (after auth so the route exposes nothing,
-    // not even a constant, to unauthenticated callers)
-    if (currency === 'EUR') {
-      return NextResponse.json({
-        currency,
-        date,
-        rate: 1.0,
-        source: 'fixed',
-        ...(date !== requestedDate && { adjustedFrom: requestedDate })
-      })
-    }
-
-    // Check if rate exists in database
-    const { data: cachedRate, error: selectError } = await supabase
-      .from('exchange_rates')
-      .select('rate_to_eur, created_at')
-      .eq('currency', currency)
-      .eq('rate_date', date)
-      .maybeSingle()
-
-    if (selectError) {
-      console.error('Database error fetching exchange rate:', selectError)
-      throw selectError
-    }
-
-    if (cachedRate) {
-      // Found in cache
-      return NextResponse.json({
-        currency,
-        date,
-        rate: Number(cachedRate.rate_to_eur),
-        source: 'cache',
-        cachedAt: cachedRate.created_at,
-        ...(date !== requestedDate && { adjustedFrom: requestedDate })
-      })
-    }
-
-    // Not in cache — try Frankfurter
-    let rate: number
-
-    try {
-      rate = await fetchExchangeRate(currency, date)
-    } catch (apiError) {
-      console.error(`Frankfurter API failed for ${currency} on ${date}:`, apiError)
-
-      // Use hardcoded fallback so the expense can still be saved.
-      // Do NOT cache this rate — next request will retry Frankfurter.
-      rate = FALLBACK_RATES_TO_EUR[currency] ?? 1.0
-      console.warn(`Using fallback rate for ${currency}: ${rate}`)
-
-      return NextResponse.json({
-        currency,
-        date,
-        rate,
-        source: 'fallback',
-        ...(date !== requestedDate && { adjustedFrom: requestedDate })
-      })
-    }
-
-    // Cache confirmed rates from Frankfurter
-    const { error: insertError } = await supabase
-      .from('exchange_rates')
-      .insert({
-        currency,
-        rate_date: date,
-        rate_to_eur: rate
-      })
-
-    if (insertError) {
-      // Log but don't fail — we still have the rate
-      console.error('Failed to cache exchange rate:', insertError)
-    }
-
-    return NextResponse.json({
-      currency,
-      date,
-      rate,
-      source: 'api',
-      ...(date !== requestedDate && { adjustedFrom: requestedDate })
-    })
-
+    return NextResponse.json({ base, rate: await createRateLookup(supabase)(currency, base, date) })
   } catch (error) {
     console.error('Exchange rate API error:', error)
     return NextResponse.json(
