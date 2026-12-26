@@ -29,6 +29,10 @@ import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 
+// Server amounts that were on screen before. On Back and Forward, Next shows the
+// page it kept, with these same arrays: nothing is asked from the server.
+const shownBefore = new WeakSet<BudgetSummary[]>()
+
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
   initialAllowances: BudgetSummary[]
@@ -100,16 +104,20 @@ export function BudgetPageContent({
   const currentMonthRef = useRef(budgetMonth)
   useLayoutEffect(() => { currentMonthRef.current = budgetMonth }, [budgetMonth])
 
-  function reloadData() {
+  // Set while the amounts on screen are ones Next kept: the reload to replace them.
+  const keptReloadRef = useRef<Promise<boolean> | null>(null)
+
+  // Answers whether the month's amounts are now up to date.
+  function reloadData(): Promise<boolean> {
     const month = budgetMonth
     setError("")
     const supabase = createClient()
-    Promise.all([
+    return Promise.all([
       fetchBudgetAndAllowanceSummary(supabase, householdId, month),
       fetchMonthlyBudgetTarget(supabase, householdId, month),
       fetchMonthlyExpenses(supabase, householdId, month),
     ]).then(([summaryResult, targetResult, expensesResult]) => {
-      if (currentMonthRef.current !== month) return
+      if (currentMonthRef.current !== month) return false
       if (summaryResult.error) setError(getErrorMessage(summaryResult.error))
       else if (summaryResult.data) {
         setBudgets(summaryResult.data.budgets)
@@ -119,7 +127,32 @@ export function BudgetPageContent({
       else setTarget(targetResult.data)
       if (expensesResult.error) setError(getErrorMessage(expensesResult.error))
       else if (expensesResult.data) setExpenses(expensesResult.data)
+      if (summaryResult.error || targetResult.error || expensesResult.error) return false
+      keptReloadRef.current = null
+      return true
     })
+  }
+
+  // The kept amounts miss every change since, made here or by another member. A
+  // layout effect, so that the editor can't open before it. (In `next dev`, Strict
+  // Mode runs it twice on a full load: that reload is not in production.)
+  useLayoutEffect(() => {
+    const kept = shownBefore.has(initialBudgets)
+    shownBefore.add(initialBudgets)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it only clears an old error, the amounts come later
+    keptReloadRef.current = kept ? reloadData() : null
+  }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The editor copies the amounts and its Save writes them all, so it waits for the
+  // kept ones to be replaced. If that reload failed, opening the editor tries again.
+  async function openEditor() {
+    const reload = keptReloadRef.current
+    if (reload) {
+      let fresh = await reload
+      if (!fresh && keptReloadRef.current === reload) fresh = await (keptReloadRef.current = reloadData())
+      if (!fresh) return
+    }
+    setEditOpen(true)
   }
 
   function reloadExpenses() {
@@ -190,7 +223,7 @@ export function BudgetPageContent({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setEditOpen(true)}
+            onClick={openEditor}
             aria-label={isEmpty ? "Set Budget" : "Edit Budget"}
           >
             <Pencil className="h-4 w-4 mr-1" />
@@ -211,7 +244,7 @@ export function BudgetPageContent({
           <p className="text-sm mb-4">
             Set up your budget allocations to start tracking spending.
           </p>
-          <Button onClick={() => setEditOpen(true)}>Set Budget</Button>
+          <Button onClick={openEditor}>Set Budget</Button>
         </div>
       ) : (
         <div className="space-y-6">
