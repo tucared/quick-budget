@@ -24,15 +24,17 @@ type LinkResult = { linkId: string; title: string; result?: SyncResult; error?: 
 const EXCLUDE = "__exclude__"
 
 /**
- * Send JSON and return the JSON answer. Throws a message to show as it is: the
- * server's own when it gave one, else `failure`, marked as a network error when
- * no answer came at all.
+ * Send JSON, if any, and return the JSON answer. Throws a message to show as it
+ * is: the server's own when it gave one, else `failure`, marked as a network
+ * error when no answer came at all.
  */
-async function requestJson(method: string, path: string, body: unknown, failure: string) {
+async function requestJson(method: string, path: string, failure: string, body?: unknown) {
   const res = await fetch(path, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    ...(body !== undefined && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   }).catch(() => {
     throw new Error(`${failure} — network error`)
   })
@@ -88,7 +90,7 @@ export function TricountSyncClient({
   }
 
   async function syncRequest(linkId?: string) {
-    const data = await requestJson("POST", "/api/tricount/sync", linkId ? { linkId } : {}, "Sync failed")
+    const data = await requestJson("POST", "/api/tricount/sync", "Sync failed", linkId ? { linkId } : {})
     recordResults((data.results ?? []) as LinkResult[])
     // The sync worked, so failing to reload the links must not read as if it hadn't.
     await refetchLinks().catch(() => {})
@@ -111,7 +113,7 @@ export function TricountSyncClient({
     change: { is_active?: boolean; member_map?: MemberMap; timezone?: string },
     failure: string
   ) {
-    const data = await requestJson("PATCH", "/api/tricount/link", { id, ...change }, failure)
+    const data = await requestJson("PATCH", "/api/tricount/link", failure, { id, ...change })
     // Show what was saved now: the sync that follows may fail.
     setLinks((prev) => prev.map((l) => (l.id === id ? (data.link as TricountLink) : l)))
   }
@@ -126,7 +128,7 @@ export function TricountSyncClient({
 
   function connect() {
     return run("add", async () => {
-      const data = await requestJson("POST", "/api/tricount/link", { url }, "Could not connect")
+      const data = await requestJson("POST", "/api/tricount/link", "Could not connect", { url })
       const link = data.link as TricountLink
       setUrl("")
       setLinks((prev) => [...prev, link])
@@ -143,28 +145,19 @@ export function TricountSyncClient({
     })
   }
 
-  async function disconnect(linkId: string) {
-    setBusy(linkId)
-    setError(null)
-    try {
+  function disconnect(linkId: string) {
+    return run(linkId, async () => {
       // Unlink always removes the mirrored expenses too (no orphan-leaving
       // "keep" variant). Pause is the way to freeze a finished tricount.
-      const res = await fetch(`/api/tricount/link?id=${encodeURIComponent(linkId)}`, {
-        method: "DELETE",
-      })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error || "Could not remove")
-        return
-      }
-      await refetchLinks()
+      await requestJson(
+        "DELETE",
+        `/api/tricount/link?id=${encodeURIComponent(linkId)}`,
+        "Could not remove"
+      )
+      setLinks((prev) => prev.filter((l) => l.id !== linkId))
       // Deleting mirrored expenses changes the rest of the app.
       router.refresh()
-    } catch {
-      setError("Could not remove — network error")
-    } finally {
-      setBusy(null)
-    }
+    })
   }
 
   function saveMapping(linkId: string, memberMap: MemberMap) {
