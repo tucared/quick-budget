@@ -503,10 +503,13 @@ GRANT EXECUTE ON FUNCTION public.save_expense(UUID, DATE, BOOLEAN, TEXT, TEXT, D
 --
 -- Two syncs can overlap, and one may have read an older version of the entry.
 -- The lock on the link, taken first, makes them take turns, also for an entry
--- that has no row to lock yet, and it holds off an unlink. Each statement after
--- it sees what the one before committed, so this goes by the ledger row as it is
--- now, not as the sync read it. The last sync wins as a whole: a stale expense
--- comes with its own stale content_hash, by which the next sync repairs it.
+-- that has no row to lock yet, and it holds off unlink_tricount. Each statement
+-- after it sees what the previous sync committed, so this goes by the ledger row
+-- as it is now, not as the sync read it. The last sync wins as a whole: a stale
+-- expense comes with its own stale content_hash, by which the next sync repairs it.
+--
+-- The app converts and rounds the amounts (entryToSave in
+-- src/lib/tricount/sync-plan.ts): a parameter drops the (12, 2) declared here.
 CREATE OR REPLACE FUNCTION public.save_tricount_entry(
   p_link_id UUID,
   p_tricount_entry_id BIGINT,
@@ -596,3 +599,32 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.save_tricount_entry(UUID, BIGINT, TEXT, DATE, TEXT, DECIMAL, TEXT, DECIMAL, DECIMAL, DECIMAL, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.save_tricount_entry(UUID, BIGINT, TEXT, DATE, TEXT, DECIMAL, TEXT, DECIMAL, DECIMAL, DECIMAL, TEXT) TO authenticated;
+
+-- ============================================================================
+-- UNLINK TRICOUNT
+-- ============================================================================
+-- Deletes a link with its ledger rows and synced expenses: all or nothing.
+--
+-- It takes the same lock as save_tricount_entry. A save that was first is
+-- included; one that comes after finds no link, and fails. A link that is
+-- already gone is not an error: there is nothing left to delete.
+CREATE OR REPLACE FUNCTION public.unlink_tricount(p_link_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM 1 FROM tricount_links WHERE id = p_link_id FOR UPDATE;
+
+  -- Before the link, which takes along the ledger rows that lead to them.
+  DELETE FROM expenses e
+  USING tricount_entry_map m
+  WHERE m.link_id = p_link_id AND e.id = m.expense_id;
+
+  DELETE FROM tricount_links WHERE id = p_link_id;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.unlink_tricount(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.unlink_tricount(UUID) TO authenticated;

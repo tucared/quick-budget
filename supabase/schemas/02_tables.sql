@@ -463,7 +463,8 @@ REVOKE SELECT ON public.tricount_links FROM anon;
 -- `paid_converted_amount > 0`. A row and its expense describe the same version of
 -- the entry, the one `content_hash` stands for, or the sync would never repair
 -- the difference. So write them only through save_tricount_entry, and delete a
--- row without its expense only while it has none.
+-- row without its expense only while it has none. Deleting a link takes its rows
+-- along but not their expenses: use unlink_tricount.
 -- Both amounts are *signed*, in the household's base currency: expense
 -- spend/cash-out is positive, income consumption/cash-in is negative.
 --   * `paid_converted_amount`  — household cash flow for the entry (the full

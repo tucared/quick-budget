@@ -77,7 +77,7 @@ SELECT results_eq(
       paid_converted_amount, share_converted_amount FROM tricount_entry_map$$,
   $$SELECT 'a0000000-0000-0000-0000-000000000000'::uuid, 'a0000000-0000-0000-0000-00000000001a'::uuid, 1::bigint,
       id, 'hash', DATE '2020-01-20', 10.00::numeric, 7.00::numeric FROM expenses$$,
-  'and a ledger row that refers to it');
+  'a new entry gets a ledger row that refers to its expense');
 
 SELECT pg_temp.save(2, 0);
 SELECT pg_temp.save(3, -5);
@@ -101,7 +101,7 @@ SELECT pg_temp.save(2, 20);
 SELECT is(pg_temp.stored(), '1: 30.00 → 30.00, 2: 20.00 → 20.00, 3: -5.00 → none',
   'an entry without an expense gets one when the household paid after all');
 SELECT is((SELECT logged_by_user_id FROM expenses WHERE converted_amount = 20), 'a0000000-0000-0000-0000-000000000002'::uuid,
-  'logged by the member who synced it');
+  'an expense added to an existing entry is logged by the member who synced it');
 
 SELECT pg_temp.save(1, 0);
 SELECT pg_temp.save(3, -6);
@@ -121,9 +121,9 @@ CREATE TEMP TABLE before AS SELECT pg_temp.stored() AS content;
 SELECT throws_ok($$SELECT pg_temp.save(9, 10, hash => NULL)$$, '23502', NULL,
   'a new entry whose ledger row is refused fails');
 SELECT throws_ok($$SELECT pg_temp.save(2, 99, hash => NULL)$$, '23502', NULL,
-  'so does a changed one');
+  'a changed entry whose ledger row is refused fails');
 SELECT throws_ok($$SELECT pg_temp.save(2, 0, hash => NULL)$$, '23502', NULL,
-  'and one that loses its expense');
+  'an entry that loses its expense, and whose ledger row is refused, fails');
 SELECT throws_ok($$SELECT pg_temp.save(9, 10, gen_random_uuid()::text)$$, 'P0002', 'Tricount link no longer exists',
   'a link that was removed is refused');
 SELECT throws_ok($$SELECT pg_temp.save(9, 10, 'b0000000-0000-0000-0000-00000000001a')$$, 'P0002', 'Tricount link no longer exists',
@@ -133,7 +133,7 @@ SELECT throws_ok($$SELECT pg_temp.save(9, 10, 'a0000000-0000-0000-0000-000000000
 SELECT throws_ok($$SELECT pg_temp.save(9, 10, 'a0000000-0000-0000-0000-00000000001c')$$, 'Category does not belong to household',
   'another household''s category is refused');
 
-SELECT is(pg_temp.stored(), (SELECT content FROM before), 'none of these wrote anything');
+SELECT is(pg_temp.stored(), (SELECT content FROM before), 'the refused saves wrote nothing');
 
 SET LOCAL ROLE anon;
 SELECT throws_ok($$SELECT pg_temp.save(9, 10)$$, '42501', 'permission denied for function save_tricount_entry',
