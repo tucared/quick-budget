@@ -37,11 +37,8 @@ export function ExpensesPageClient({
   const cursorRef = useRef(initialExpenses[initialExpenses.length - 1])
 
   // Shows what this page saved itself, new or edited, without waiting for
-  // Realtime: it may not be connected yet, and its UPDATE is unreliable here.
-  // Accepts a single expense or an array (split-edit returns both siblings).
-  // New rows, from the form or from an edit that adds a split, go on top.
-  const handleExpenseSaved = useCallback((updated: Expense | Expense[]) => {
-    const rows = Array.isArray(updated) ? updated : [updated]
+  // Realtime, which may not be connected yet.
+  const handleExpenseSaved = useCallback((rows: Expense[]) => {
     setExpenses((prev) => {
       const byId = new Map(prev.map((e) => [e.id, e] as const))
       const fresh: ExpenseWithDetails[] = []
@@ -62,7 +59,7 @@ export function ExpensesPageClient({
     setExpenses((prev) => prev.filter((exp) => !toRemove.has(exp.id)))
   }, [])
 
-  // Handle realtime events: the partner's changes, and an echo of our own
+  // Handle realtime events: other members' changes, and an echo of our own
   const handleRealtimeEvent = useCallback((event: ExpenseChangeEvent) => {
     if (event.type === "INSERT") {
       const newExpense = event.new as ExpenseWithDetails
