@@ -153,7 +153,7 @@ describe("publicSyncErrorMessage", () => {
   })
 
   it("launders internal errors instead of leaking raw detail", () => {
-    const raw = 'Failed to insert expense: violates check constraint "expenses_converted_amount_check"'
+    const raw = 'Failed to save entry: violates check constraint "expenses_converted_amount_check"'
     const message = publicSyncErrorMessage(new Error(raw))
     expect(message).not.toContain("check constraint")
     expect(message).not.toContain(raw)
