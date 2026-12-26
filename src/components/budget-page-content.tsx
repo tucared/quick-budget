@@ -27,7 +27,7 @@ import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
-import { unallocatedPool } from "@/lib/budget-utils"
+import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
@@ -62,12 +62,16 @@ export function BudgetPageContent({
   const [rebalanceDestId, setRebalanceDestId] = useState<string | null>(null)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
   const [categoryExpenseDialogOpen, setCategoryExpenseDialogOpen] = useState(false)
-  const selectedBudget = selectedCategoryId
-    ? ([...budgets, ...allowances].find((b) => b.category_id === selectedCategoryId) ?? null)
-    : null
 
   const isCurrentMonth =
     format(startOfMonth(new Date()), "yyyy-MM-dd") === budgetMonth
+
+  // Money can only be moved in the current month, so only that needs empty rows.
+  const categoryRows =
+    isCurrentMonth && target && budgets.length === 0 ? emptySharedRows(categories, budgetMonth) : budgets
+  const selectedBudget = selectedCategoryId
+    ? ([...categoryRows, ...allowances].find((b) => b.category_id === selectedCategoryId) ?? null)
+    : null
 
   // Sync SSR-provided props into local state when the parent passes new data (e.g. month navigation).
   // These synchronous setState calls are intentional: local state is also updated via real-time
@@ -222,9 +226,9 @@ export function BudgetPageContent({
           <div>
             <h3 className="text-xs font-medium text-muted-foreground mb-2">Categories</h3>
             <div className="space-y-2">
-              {budgets.map((budget) => (
+              {categoryRows.map((budget) => (
                 <CategoryBudgetCard
-                  key={budget.id}
+                  key={budget.category_id}
                   budget={budget}
                   showHeader
                   isCurrentMonth={isCurrentMonth}
@@ -280,11 +284,12 @@ export function BudgetPageContent({
         open={rebalanceOpen}
         onOpenChange={(v) => { setRebalanceOpen(v); if (!v) setRebalanceDestId(null) }}
         onSuccess={reloadData}
-        budgets={[...budgets, ...allowances]}
+        budgets={[...categoryRows, ...allowances]}
         householdId={householdId}
         budgetMonth={budgetMonth}
         initialDestId={rebalanceDestId}
         hasTarget={hasTarget}
+        targetAmount={targetAmount}
         unallocated={unallocated}
       />
 

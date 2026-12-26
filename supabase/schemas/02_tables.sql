@@ -365,7 +365,10 @@ CREATE TABLE monthly_budget_targets (
   household_id UUID NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   -- First-of-month invariant, same reasoning as budget_allocations.
   budget_month DATE NOT NULL CHECK (budget_month = date_trunc('month', budget_month)::date),
-  target_amount DECIMAL(12, 2) NOT NULL CHECK (target_amount > 0),
+  -- 0 is a target whose whole amount was moved to an allowance. The row stays,
+  -- because rebalance_budget only adjusts a target that exists: without it,
+  -- moving the money back would lose it.
+  target_amount DECIMAL(12, 2) NOT NULL CHECK (target_amount >= 0),
   currency TEXT NOT NULL DEFAULT 'EUR' CHECK (currency ~ '^[A-Z]{3}$'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
