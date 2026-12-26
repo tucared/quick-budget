@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "npm ci --prefix scripts/test-database --silent && node scripts/test-database/run.mjs",
+    "test:e2e": "npm ci --prefix scripts/e2e --silent && node scripts/e2e/run.mjs",
     "types:generate": "supabase gen types typescript > src/lib/database.types.ts",
     "seed:reset": "supabase db reset",
     "setup:signing-keys": "node scripts/generate-signing-keys.mjs"
