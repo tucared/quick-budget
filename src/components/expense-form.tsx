@@ -5,10 +5,10 @@ import { Check } from "lucide-react"
 import { format, startOfMonth, getDaysInMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
-import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
+import { getStorageKeys, type Category, type BudgetSummary } from "@/lib/types"
 import { fetchConversionRate } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
-import { deriveCapState, round2 } from "@/lib/split-utils"
+import { planExpense } from "@/lib/expense-plan"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
@@ -19,7 +19,6 @@ import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 
 interface ExpenseFormProps {
-  onExpenseSaved?: (expense: Expense | Expense[]) => void
   initialCategories: Category[]
   initialTopCategoryIds: string[]
   /**
@@ -30,7 +29,7 @@ interface ExpenseFormProps {
   externalRefreshSignal?: number
 }
 
-export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCategoryIds, externalRefreshSignal }: ExpenseFormProps) {
+export function ExpenseForm({ initialCategories, initialTopCategoryIds, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
   const householdId = user?.householdId
   // The household's accounting + secondary currency drive the form's currency
@@ -107,7 +106,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // Aliases for readability in the template
   const selectedCategory = categoryId
   const selectedCurrency = currency
-  const expenseAmount = amount
 
   // For the base currency the rate is always 1; for any other currency we wait
   // for the API fetch to populate `previewExchangeRate` (the cross-rate into the
@@ -121,7 +119,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     () => categories.find((c) => c.id === selectedCategory) ?? null,
     [categories, selectedCategory],
   )
-  const selectedCategoryIsAllowance = selectedCategoryObj?.exclude_from_budget_total === true
 
   // Allowance categories in the household — used to render the per-log
   // override switch when the cap toggle is on.
@@ -139,44 +136,20 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     setApplyCap(true)
   }
 
-  // Derive cap-split values from the category's configured cap_amount.
-  // `exceedsCap` is true only when the configured cap is strictly less than
-  // the base-currency-converted total. When the rate isn't loaded yet (non-base
-  // mid-fetch), short-circuit to no-split so the UI doesn't show misleading
-  // preview math.
-  const capDerivation = useMemo(
-    () => effectiveExchangeRate == null
-      ? deriveCapState(null, 0, 1)
-      : deriveCapState(selectedCategoryObj, expenseAmount, effectiveExchangeRate),
-    [selectedCategoryObj, expenseAmount, effectiveExchangeRate],
-  )
-  const isSplit = capDerivation.exceedsCap && applyCap && allowanceCategories.length > 0
-  // Effective overflow target: the user's stored pick if it still matches an
-  // active allowance (it may have been deactivated since), else the first one.
-  const effectiveOverflowCategoryId = useMemo(() => {
-    const stored = selectedOverflowId
-      ? allowanceCategories.find((c) => c.id === selectedOverflowId)?.id
-      : undefined
-    return stored ?? allowanceCategories[0]?.id ?? null
-  }, [selectedOverflowId, allowanceCategories])
+  // Without a rate yet (another currency, mid-fetch) there is no plan, so the
+  // UI doesn't show misleading preview math.
+  const entry = { amount, currency, categoryId, applyCap, overflowCategoryId: selectedOverflowId }
+  const plan = planExpense(entry, effectiveExchangeRate, categories)
+  const isSplit = plan.parts.length === 2
+  const effectiveOverflowCategoryId = plan.overflowCategoryId
   const effectiveOverflowCategoryObj = useMemo(
     () => allowanceCategories.find((c) => c.id === effectiveOverflowCategoryId) ?? null,
     [allowanceCategories, effectiveOverflowCategoryId],
   )
 
-  // The cap is controlled by tapping the category tile itself: when
-  // the selected category is capped and the amount exceeds the cap, re-tapping
-  // the tile cycles overflow → allowance 1 → … → allowance N → no cap → repeat.
-  // Show the cap control when the selected category is capped, the amount
-  // exceeds the cap, and the household has at least one allowance to overflow
-  // into.
-  const showCapControl =
-    capDerivation.exceedsCap && !selectedCategoryIsAllowance && allowanceCategories.length > 0
-
-  const primaryPortion = isSplit ? capDerivation.primaryOriginal : expenseAmount
-  const overflowPortion = isSplit ? capDerivation.overflowOriginal : 0
-  const debouncedPrimaryPortion = useDebouncedValue(primaryPortion, 300)
-  const debouncedOverflowAmount = useDebouncedValue(overflowPortion, 300)
+  // What each bar adds to its category, in the base currency.
+  const debouncedPrimaryAmount = useDebouncedValue(plan.parts[0]?.converted_amount ?? 0, 300)
+  const debouncedOverflowAmount = useDebouncedValue(plan.parts[1]?.converted_amount ?? 0, 300)
 
   // Convert string date to Date object for DatePicker
   const dateAsObject = expenseDate ? new Date(expenseDate + "T00:00:00") : undefined
@@ -403,77 +376,24 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       // instead of staying silent about it.
       const { rate: exchangeRate, isFallback: usedFallbackRate } =
         await fetchConversionRate(cur, baseCurrency, data.expense_date)
-      const sharedFields = {
-        logged_by_user_id: user.id,
-        household_id: user.householdId,
-        is_cash: data.is_cash ?? false,
-        currency: cur,
-        converted_currency: baseCurrency,
-        exchange_rate: exchangeRate,
-        expense_date: data.expense_date,
-        description: data.description || null,
-      } as const
 
-      // Recompute the cap derivation with the authoritative exchange rate
-      // (the form-state derivation used `previewExchangeRate` which may be
-      // mid-fetch). Re-evaluating here also guards against a stale `isSplit`
-      // if the rate changed between render and submit.
-      const submitDerivation = deriveCapState(selectedCategoryObj, data.amount, exchangeRate)
-      const shouldSplit =
-        submitDerivation.exceedsCap && applyCap && !!effectiveOverflowCategoryId
-      const overflowCategoryIdToUse = effectiveOverflowCategoryId
-
-      let savedRows: Expense[] | null = null
-      if (shouldSplit) {
-        const splitGroupId = crypto.randomUUID()
-        const rows = [
-          {
-            ...sharedFields,
-            category_id: data.category_id,
-            amount: submitDerivation.primaryOriginal,
-            converted_amount: submitDerivation.primaryBase,
-            split_group_id: splitGroupId,
-          },
-          {
-            ...sharedFields,
-            category_id: overflowCategoryIdToUse,
-            amount: submitDerivation.overflowOriginal,
-            converted_amount: submitDerivation.overflowBase,
-            split_group_id: splitGroupId,
-          },
-        ]
-        const { data: inserted, error: insertError } = await supabase
-          .from("expenses")
-          .insert(rows)
-          .select()
-        if (insertError) {
-          setError(getErrorMessage(insertError))
-          setLoading(false)
-          return
-        }
-        savedRows = (inserted ?? []) as Expense[]
-      } else {
-        const { data: savedExpense, error: insertError } = await supabase
-          .from("expenses")
-          .insert({
-            ...sharedFields,
-            category_id: data.category_id,
-            amount: data.amount,
-            converted_amount: round2(data.amount * exchangeRate),
-          })
-          .select()
-          .single()
-        if (insertError) {
-          setError(getErrorMessage(insertError))
-          setLoading(false)
-          return
-        }
-        savedRows = savedExpense ? [savedExpense as Expense] : null
-      }
-
-      // Notify parent immediately for optimistic list update
-      if (savedRows && savedRows.length > 0 && onExpenseSaved) {
-        onExpenseSaved(savedRows.length === 1 ? savedRows[0] : savedRows)
+      // Planned again with the authoritative rate: the preview's may still be
+      // loading.
+      const { parts } = planExpense(entry, exchangeRate, categories)
+      const { error: saveError } = await supabase.rpc("save_expense", {
+        p_household_id: user.householdId,
+        p_expense_date: data.expense_date,
+        p_is_cash: data.is_cash,
+        p_currency: cur,
+        p_converted_currency: baseCurrency,
+        p_exchange_rate: exchangeRate,
+        p_parts: parts,
+        p_description: data.description || undefined,
+      })
+      if (saveError) {
+        setError(getErrorMessage(saveError))
+        setLoading(false)
+        return
       }
 
       // Save defaults to localStorage and track usage (namespaced by household)
@@ -483,8 +403,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
           if (data.currency) {
             localStorage.setItem(storageKeys.LAST_CURRENCY, data.currency)
           }
-          if (shouldSplit && overflowCategoryIdToUse) {
-            localStorage.setItem(storageKeys.LAST_OVERFLOW, overflowCategoryIdToUse)
+          if (parts.length === 2) {
+            localStorage.setItem(storageKeys.LAST_OVERFLOW, parts[1].category_id)
           }
           // Track usage frequency
           recordUsage(storageKeys.CATEGORY_USAGE, data.category_id)
@@ -602,7 +522,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                   categoryName={selectedCategoryObj?.name}
                   categoryIcon={selectedCategoryObj?.icon}
                   trailing={
-                    showCapControl ? (
+                    plan.canSplit ? (
                       <label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
                         <input
                           type="checkbox"
@@ -617,7 +537,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                   isCurrentMonth={format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd') === format(startOfMonth(new Date()), 'yyyy-MM-dd')}
                   dayOfMonth={new Date(expenseDate + 'T00:00:00').getDate()}
                   daysInMonth={getDaysInMonth(new Date(expenseDate + 'T00:00:00'))}
-                  additionalAmount={debouncedPrimaryPortion > 0 && effectiveExchangeRate != null ? debouncedPrimaryPortion * effectiveExchangeRate : 0}
+                  additionalAmount={debouncedPrimaryAmount}
                   loading={loadingBudget}
                   baseCurrency={baseCurrency}
                 />
@@ -659,7 +579,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                     isCurrentMonth={format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd') === format(startOfMonth(new Date()), 'yyyy-MM-dd')}
                     dayOfMonth={new Date(expenseDate + 'T00:00:00').getDate()}
                     daysInMonth={getDaysInMonth(new Date(expenseDate + 'T00:00:00'))}
-                    additionalAmount={debouncedOverflowAmount > 0 && effectiveExchangeRate != null ? debouncedOverflowAmount * effectiveExchangeRate : 0}
+                    additionalAmount={debouncedOverflowAmount}
                     baseCurrency={baseCurrency}
                   />
                 )}

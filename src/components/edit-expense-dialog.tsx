@@ -7,7 +7,7 @@ import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type BudgetSummary, type Category, type Expense } from "@/lib/types"
 import { fetchConversionRate } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
-import { deriveCapState, partitionSplitSiblings, round2 } from "@/lib/split-utils"
+import { openExpense, planExpense } from "@/lib/expense-plan"
 import { useUser } from "@/lib/contexts/user-context"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -34,7 +34,7 @@ interface EditExpenseDialogProps {
    */
   siblings: Expense[] | null
   categories: Category[]
-  onSaved?: (updated: Expense | Expense[]) => void
+  onSaved?: (updated: Expense[]) => void
   onDeleted?: (ids: string[]) => void
 }
 
@@ -70,7 +70,7 @@ interface EditExpenseFormProps {
   siblings: Expense[]
   categories: Category[]
   onOpenChange: (open: boolean) => void
-  onSaved?: (updated: Expense | Expense[]) => void
+  onSaved?: (updated: Expense[]) => void
   onDeleted?: (ids: string[]) => void
 }
 
@@ -84,36 +84,16 @@ function EditExpenseForm({
   const { user } = useUser()
   const baseCurrency = user?.baseCurrency ?? "EUR"
   const secondaryCurrency = user?.secondaryCurrency ?? "BRL"
-  const excludeFlags = useMemo(() => {
-    const map = new Map<string, boolean>()
-    categories.forEach((c) => map.set(c.id, c.exclude_from_budget_total))
-    return map
-  }, [categories])
 
-  // Identify the primary (capped) and overflow (allowance) siblings up-front
-  // so re-renders preserve which row is which. Without this we'd risk
-  // swapping their semantics mid-edit if amounts change.
-  const initial = useMemo(() => {
-    if (siblings.length === 2) {
-      const { primary, overflow } = partitionSplitSiblings(
-        { siblings: [siblings[0], siblings[1]] as const },
-        excludeFlags,
-      )
-      return { primary, overflow, isSplit: true }
-    }
-    return { primary: siblings[0], overflow: null, isSplit: false }
-  }, [siblings, excludeFlags])
+  // The expense as it was on opening. Kept from the first render, so that the
+  // halves never swap, and "unchanged" always means since then.
+  const [opened] = useState(() => openExpense(siblings, categories))
+  const [primaryRow] = opened.rows
+  const wasSplit = opened.rows.length === 2
 
-  const primaryRow = initial.primary
-  const initialOverflowRow = initial.overflow
-
-  const initialTotal =
-    Math.abs(Number(primaryRow.amount)) +
-    (initialOverflowRow ? Math.abs(Number(initialOverflowRow.amount)) : 0)
-
-  const [centsRaw, setCentsRaw] = useState(() => Math.round(initialTotal * 100))
-  const [categoryId, setCategoryId] = useState(primaryRow.category_id || "")
-  const [currency, setCurrency] = useState(primaryRow.currency)
+  const [centsRaw, setCentsRaw] = useState(() => Math.round(opened.entry.amount * 100))
+  const [categoryId, setCategoryId] = useState(opened.entry.categoryId)
+  const [currency, setCurrency] = useState(opened.entry.currency)
   const [isCash, setIsCash] = useState(primaryRow.is_cash)
   const [expenseDate, setExpenseDate] = useState(primaryRow.expense_date)
   const [description, setDescription] = useState(primaryRow.description || "")
@@ -121,14 +101,14 @@ function EditExpenseForm({
   // edited stays split; a single row stays single unless the user actively
   // flips the toggle ON when it appears (amount > category's configured cap).
   // Re-arms to ON whenever the category changes (render-time reset below).
-  const [applyCap, setApplyCap] = useState(initial.isSplit)
-  const [prevCapCategory, setPrevCapCategory] = useState(primaryRow.category_id || "")
+  const [applyCap, setApplyCap] = useState(opened.entry.applyCap)
+  const [prevCapCategory, setPrevCapCategory] = useState(opened.entry.categoryId)
   // The allowance the overflow portion lands in. For an existing split, seeded
   // from the existing overflow row's category. For not-yet-split rows, seeded
   // from the user's last pick in localStorage (falls back to the first
   // allowance at render time). Sticky across category changes.
   const [selectedOverflowId, setSelectedOverflowId] = useState<string | null>(() => {
-    if (initialOverflowRow?.category_id) return initialOverflowRow.category_id
+    if (opened.entry.overflowCategoryId) return opened.entry.overflowCategoryId
     if (typeof window === "undefined") return null
     try {
       return localStorage.getItem(getStorageKeys(primaryRow.household_id).LAST_OVERFLOW)
@@ -173,12 +153,6 @@ function EditExpenseForm({
     () => categories.find((c) => c.id === categoryId) ?? null,
     [categories, categoryId],
   )
-  const selectedCategoryIsAllowance = selectedCategoryObj?.exclude_from_budget_total === true
-
-  const capDerivation = useMemo(
-    () => deriveCapState(selectedCategoryObj, amount, previewExchangeRate ?? NaN),
-    [selectedCategoryObj, amount, previewExchangeRate],
-  )
 
   // Allowance categories — used to render the per-log picker switch when the
   // cap toggle is on.
@@ -187,32 +161,19 @@ function EditExpenseForm({
     [categories],
   )
 
-  // Effective overflow target: the user's stored pick if it still matches an
-  // active allowance, else the first allowance.
-  const effectiveOverflowCategoryId = useMemo(() => {
-    const stored = selectedOverflowId
-      ? allowanceCategories.find((c) => c.id === selectedOverflowId)?.id
-      : undefined
-    return stored ?? allowanceCategories[0]?.id ?? null
-  }, [selectedOverflowId, allowanceCategories])
+  const entry = { amount, currency, categoryId, applyCap, overflowCategoryId: selectedOverflowId }
+  const plan = planExpense(entry, previewExchangeRate, categories, opened)
+  const isSplit = plan.parts.length === 2
+  const effectiveOverflowCategoryId = plan.overflowCategoryId
   const effectiveOverflowCategoryObj = useMemo(
     () => allowanceCategories.find((c) => c.id === effectiveOverflowCategoryId) ?? null,
     [allowanceCategories, effectiveOverflowCategoryId],
   )
 
-  // Mirror the expense form's split derivation. `isSplit` drives the inline
-  // budget-bar treatment; `showCapControl` decides whether the "Cap" checkbox
-  // surfaces on the category bar.
-  const isSplit = capDerivation.exceedsCap && applyCap && allowanceCategories.length > 0
-  const showCapControl =
-    capDerivation.exceedsCap && !selectedCategoryIsAllowance && allowanceCategories.length > 0
-
-  // Slice (in the entered currency) each bar represents. Debounced so the bar
-  // animation doesn't jitter while typing — matches the expense form.
-  const primaryPortion = isSplit ? capDerivation.primaryOriginal : amount
-  const overflowPortion = isSplit ? capDerivation.overflowOriginal : 0
-  const debouncedPrimaryPortion = useDebouncedValue(primaryPortion, 300)
-  const debouncedOverflowPortion = useDebouncedValue(overflowPortion, 300)
+  // What each bar adds to its category, in the base currency. Debounced so the
+  // bar animation doesn't jitter while typing — matches the expense form.
+  const debouncedPrimaryAmount = useDebouncedValue(plan.parts[0]?.converted_amount ?? 0, 300)
+  const debouncedOverflowAmount = useDebouncedValue(plan.parts[1]?.converted_amount ?? 0, 300)
 
   // Live budget previews for the capped category and the overflow allowance.
   const [primaryBudget, setPrimaryBudget] = useState<BudgetSummary | null>(null)
@@ -275,14 +236,12 @@ function EditExpenseForm({
   // instead of double-counting it. A category or month the original rows never
   // touched (e.g. the user moved this expense here) is returned unchanged.
   const isOriginalMonth = budgetMonth.slice(0, 7) === primaryRow.expense_date.slice(0, 7)
-  const originalBaseInCategory = (catId: string | null): number => {
-    if (!catId || !isOriginalMonth) return 0
-    let sum = 0
-    if (primaryRow.category_id === catId) sum += Math.abs(Number(primaryRow.converted_amount))
-    if (initialOverflowRow?.category_id === catId)
-      sum += Math.abs(Number(initialOverflowRow.converted_amount))
-    return sum
-  }
+  const originalBaseInCategory = (catId: string | null): number =>
+    isOriginalMonth
+      ? opened.rows
+          .filter((row) => row.category_id === catId)
+          .reduce((sum, row) => sum + Number(row.converted_amount), 0)
+      : 0
   const rebaseBudget = (
     budget: BudgetSummary | null,
     catId: string | null,
@@ -372,159 +331,28 @@ function EditExpenseForm({
       }
       const supabase = createClient()
 
-      const sharedFields = {
-        currency: cur,
-        converted_currency: baseCurrency,
-        exchange_rate: exchangeRate,
-        is_cash: data.is_cash ?? false,
-        expense_date: data.expense_date,
-        description: data.description || null,
-      } as const
+      const { parts } = planExpense(entry, exchangeRate, categories, opened)
+      const { data: saved, error: saveError } = await supabase.rpc("save_expense", {
+        p_household_id: primaryRow.household_id,
+        p_expense_date: data.expense_date,
+        p_is_cash: data.is_cash,
+        p_currency: cur,
+        p_converted_currency: baseCurrency,
+        p_exchange_rate: exchangeRate,
+        p_parts: parts,
+        p_expense_ids: opened.rows.map((row) => row.id),
+        p_description: data.description || undefined,
+      })
+      if (saveError) throw saveError
+      onSaved?.(saved as Expense[])
+      if (wasSplit && parts.length === 1) onDeleted?.([opened.rows[1].id])
 
-      // Re-derive against the authoritative rate. `wantsSplitNow` may differ
-      // from the form's `wantsSplit` if the rate moved between render and save
-      // (e.g., overnight rate refresh).
-      const submitDerivation = deriveCapState(selectedCategoryObj, data.amount, exchangeRate)
-      const wantsSplitNow =
-        submitDerivation.exceedsCap &&
-        applyCap &&
-        !selectedCategoryIsAllowance &&
-        !!effectiveOverflowCategoryId
-      const wasSplit = initial.isSplit
-      const overflowCategoryIdToUse = effectiveOverflowCategoryId
-
-      // Case 1: was not split → still not split. Simple update.
-      if (!wasSplit && !wantsSplitNow) {
-        const { data: updated, error: updateError } = await supabase
-          .from("expenses")
-          .update({
-            ...sharedFields,
-            amount: data.amount,
-            converted_amount: round2(data.amount * exchangeRate),
-            category_id: data.category_id,
-          })
-          .eq("id", primaryRow.id)
-          .select()
-          .single()
-        if (updateError) throw updateError
-        onSaved?.(updated as Expense)
-      }
-
-      // Case 2: was not split → now split. Insert the overflow sibling first,
-      // then shrink the primary to the capped amount + split_group_id. This
-      // order means a partial failure can only leave a transient double-count
-      // (visible, fixable), never silently lose the overflow portion of the
-      // spend — which is what update-first would do if the insert failed.
-      else if (!wasSplit && wantsSplitNow) {
-        const splitGroupId = crypto.randomUUID()
-        const { data: inserted, error: insertError } = await supabase
-          .from("expenses")
-          .insert({
-            // Whoever splits logs the new row: RLS only accepts inserts as
-            // yourself, and the original may be the partner's.
-            logged_by_user_id: user?.id,
-            household_id: primaryRow.household_id,
-            category_id: overflowCategoryIdToUse,
-            amount: submitDerivation.overflowOriginal,
-            converted_amount: submitDerivation.overflowBase,
-            split_group_id: splitGroupId,
-            ...sharedFields,
-          })
-          .select()
-          .single()
-        if (insertError) throw insertError
-        const { data: updated, error: updateError } = await supabase
-          .from("expenses")
-          .update({
-            ...sharedFields,
-            amount: submitDerivation.primaryOriginal,
-            converted_amount: submitDerivation.primaryBase,
-            category_id: data.category_id,
-            split_group_id: splitGroupId,
-          })
-          .eq("id", primaryRow.id)
-          .select()
-          .single()
-        if (updateError) {
-          // Best-effort rollback of the just-inserted overflow so the failure
-          // state is the original single full-amount row; if the delete also
-          // fails, the double-count is at least visible in the list.
-          await supabase.from("expenses").delete().eq("id", (inserted as Expense).id)
-          throw updateError
-        }
-        onSaved?.([updated as Expense, inserted as Expense])
-      }
-
-      // Case 3: was split → still split. Update both siblings in parallel.
-      // The overflow row's category_id may change if the user picks a
-      // different allowance via the pill picker.
-      else if (wasSplit && wantsSplitNow && initialOverflowRow) {
-        const [primaryRes, overflowRes] = await Promise.all([
-          supabase
-            .from("expenses")
-            .update({
-              ...sharedFields,
-              amount: submitDerivation.primaryOriginal,
-              converted_amount: submitDerivation.primaryBase,
-              category_id: data.category_id,
-            })
-            .eq("id", primaryRow.id)
-            .select()
-            .single(),
-          supabase
-            .from("expenses")
-            .update({
-              ...sharedFields,
-              amount: submitDerivation.overflowOriginal,
-              converted_amount: submitDerivation.overflowBase,
-              category_id: overflowCategoryIdToUse,
-            })
-            .eq("id", initialOverflowRow.id)
-            .select()
-            .single(),
-        ])
-        if (primaryRes.error) throw primaryRes.error
-        if (overflowRes.error) throw overflowRes.error
-        onSaved?.([primaryRes.data as Expense, overflowRes.data as Expense])
-      }
-
-      // Case 4: was split → no longer split. Update primary to the full
-      // amount + clear split_group_id FIRST, then delete the overflow
-      // sibling. If the delete fails, the failure state is a transient
-      // double-count (visible, and self-healing — the thrown error keeps the
-      // dialog open so retrying re-runs the same update + delete). The
-      // reverse order would lose the overflow portion if the update failed.
-      else if (wasSplit && !wantsSplitNow && initialOverflowRow) {
-        const { data: updated, error: updateError } = await supabase
-          .from("expenses")
-          .update({
-            ...sharedFields,
-            amount: data.amount,
-            converted_amount: round2(data.amount * exchangeRate),
-            category_id: data.category_id,
-            split_group_id: null,
-          })
-          .eq("id", primaryRow.id)
-          .select()
-          .single()
-        if (updateError) throw updateError
-        const { error: deleteError } = await supabase
-          .from("expenses")
-          .delete()
-          .eq("id", initialOverflowRow.id)
-        if (deleteError) throw deleteError
-        onSaved?.(updated as Expense)
-        onDeleted?.([initialOverflowRow.id])
-      }
-
-      // Remember the chosen allowance for the next split entry. Only fires
-      // when this save actually wrote a split — case 1 and case 4 don't
-      // express any allowance choice.
-      if (wantsSplitNow && overflowCategoryIdToUse) {
+      // Remember the chosen allowance for the next split entry.
+      if (parts.length === 2) {
         try {
           localStorage.setItem(
             getStorageKeys(primaryRow.household_id).LAST_OVERFLOW,
-            overflowCategoryIdToUse,
+            parts[1].category_id,
           )
         } catch {
           // localStorage might be disabled
@@ -548,7 +376,7 @@ function EditExpenseForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{initial.isSplit ? "Edit Split Expense" : "Edit Expense"}</DialogTitle>
+        <DialogTitle>{wasSplit ? "Edit Split Expense" : "Edit Expense"}</DialogTitle>
       </DialogHeader>
 
       <div className="space-y-4">
@@ -610,7 +438,7 @@ function EditExpenseForm({
               categoryName={selectedCategoryObj?.name}
               categoryIcon={selectedCategoryObj?.icon}
               trailing={
-                showCapControl ? (
+                plan.canSplit ? (
                   <label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -625,7 +453,7 @@ function EditExpenseForm({
               isCurrentMonth={isCurrentMonth}
               dayOfMonth={dayOfMonth}
               daysInMonth={daysInMonth}
-              additionalAmount={debouncedPrimaryPortion > 0 && previewExchangeRate != null ? debouncedPrimaryPortion * previewExchangeRate : 0}
+              additionalAmount={debouncedPrimaryAmount}
               loading={loadingBudget}
               baseCurrency={baseCurrency}
             />
@@ -664,7 +492,7 @@ function EditExpenseForm({
                 isCurrentMonth={isCurrentMonth}
                 dayOfMonth={dayOfMonth}
                 daysInMonth={daysInMonth}
-                additionalAmount={debouncedOverflowPortion > 0 && previewExchangeRate != null ? debouncedOverflowPortion * previewExchangeRate : 0}
+                additionalAmount={debouncedOverflowAmount}
                 baseCurrency={baseCurrency}
               />
             )}

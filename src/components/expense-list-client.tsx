@@ -21,7 +21,7 @@ interface ExpenseListClientProps {
   /** expense id → tricount title for rows mirrored by sync (read-only, tagged). */
   syncedExpenseTitles?: Record<string, string>
   onLoadMore: () => Promise<void>
-  onExpenseUpdated?: (updated: Expense | Expense[]) => void
+  onExpenseUpdated?: (updated: Expense[]) => void
   onExpenseDeleted?: (ids: string[]) => void
 }
 
@@ -75,7 +75,7 @@ export function ExpenseListClient({
   // written during render per react-hooks/refs.
   const editPoolRef = useRef<ExpenseWithDetails[]>(expenses)
 
-  const handleSaved = useCallback((updated: Expense | Expense[]) => {
+  const handleSaved = useCallback((updated: Expense[]) => {
     onExpenseUpdated?.(updated)
     setSearchRefresh((n) => n + 1)
   }, [onExpenseUpdated])

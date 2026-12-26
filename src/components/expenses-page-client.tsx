@@ -38,11 +38,9 @@ export function ExpensesPageClient({
 
   // Same pattern for edit — replace in place. Realtime UPDATE is unreliable
   // on this project, so the dialog's onSaved callback drives the refresh.
-  // Accepts a single expense or an array (split-edit returns both siblings).
   // Brand-new rows (split conversion can insert a new sibling row) are
   // unshifted onto the list rather than dropped.
-  const handleExpenseUpdated = useCallback((updated: Expense | Expense[]) => {
-    const rows = Array.isArray(updated) ? updated : [updated]
+  const handleExpenseUpdated = useCallback((rows: Expense[]) => {
     setExpenses((prev) => {
       const byId = new Map(prev.map((e) => [e.id, e] as const))
       const fresh: ExpenseWithDetails[] = []

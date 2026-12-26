@@ -169,6 +169,20 @@ describe("partitionSplitSiblings", () => {
     expect(primary.id).toBe("b")
     expect(overflow.id).toBe("a")
   })
+
+  it("tells the halves apart by the one known category when the other was deactivated", () => {
+    const small = makeExpense({ id: "small", category_id: "cat-1", converted_amount: 5 })
+    const large = makeExpense({ id: "large", category_id: "cat-2", converted_amount: 25 })
+    const primaryId = (flags: [string, boolean][], siblings: SplitGroup["siblings"]) =>
+      partitionSplitSiblings({ siblings }, new Map(flags)).primary.id
+    for (const siblings of [[small, large], [large, small]] as SplitGroup["siblings"][]) {
+      expect(primaryId([["cat-1", false]], siblings)).toBe("small")
+      expect(primaryId([["cat-1", true]], siblings)).toBe("large")
+      expect(primaryId([["cat-2", false]], siblings)).toBe("large")
+      expect(primaryId([["cat-2", true]], siblings)).toBe("small")
+      expect(primaryId([], siblings)).toBe("large")
+    }
+  })
 })
 
 describe("deriveCapState", () => {

@@ -140,7 +140,7 @@ function CategoryBudgetCardImpl({
           <div className="flex items-center gap-2 shrink-0">
             {trailing}
             <span className={`text-xs font-semibold ${willOverspend ? "text-destructive" : statusColor.text}`}>
-              {formatCurrency(additionalAmount > 0 ? newRemaining : remaining, 2, baseCurrency)} left{willOverspend && " ⚠️"}
+              {formatCurrency(newRemaining, 2, baseCurrency)} left{willOverspend && " ⚠️"}
             </span>
           </div>
         </div>
