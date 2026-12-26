@@ -45,3 +45,19 @@ export function isValidIsoDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
 }
 
+
+/** Holds the device's IANA time zone, for the server. Set by TodayProvider. */
+export const TIME_ZONE_COOKIE = "time-zone"
+
+/**
+ * The calendar date "yyyy-MM-dd" in a time zone. Without one, or when it is no
+ * time zone (the cookie is input), the date by this machine's own clock.
+ */
+export function todayIn(timeZone: string | undefined): string {
+  try {
+    // Sweden writes dates as yyyy-MM-dd.
+    return new Intl.DateTimeFormat("sv-SE", { timeZone }).format(new Date())
+  } catch {
+    return todayIn(undefined)
+  }
+}

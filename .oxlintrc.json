@@ -183,15 +183,10 @@
         "nextjs"
       ]
     },
-    // They call `new Date()` while rendering, which react-hooks/purity in ESLint accepted.
+    // It calls `new Date()` while rendering, which react-hooks/purity in ESLint accepted.
     {
       "files": [
-        "src/components/budget-burndown-chart-client.tsx",
-        "src/components/budget-page-content.tsx",
-        "src/components/category-expense-dialog.tsx",
-        "src/components/edit-expense-dialog.tsx",
-        "src/components/expense-form.tsx",
-        "src/components/month-navigator.tsx"
+        "src/components/expense-form.tsx"
       ],
       "plugins": [
         "react"

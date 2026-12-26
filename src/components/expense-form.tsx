@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Check } from "lucide-react"
-import { format, startOfMonth, getDaysInMonth } from "date-fns"
+import { format, startOfMonth } from "date-fns"
 import { createClient } from "@/lib/supabase"
 import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
@@ -536,9 +536,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                       </label>
                     ) : undefined
                   }
-                  isCurrentMonth={format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd') === format(startOfMonth(new Date()), 'yyyy-MM-dd')}
-                  dayOfMonth={new Date(expenseDate + 'T00:00:00').getDate()}
-                  daysInMonth={getDaysInMonth(new Date(expenseDate + 'T00:00:00'))}
                   additionalAmount={debouncedPrimaryAmount}
                   loading={loadingBudget}
                   baseCurrency={baseCurrency}
@@ -578,9 +575,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                         </div>
                       ) : undefined
                     }
-                    isCurrentMonth={format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd') === format(startOfMonth(new Date()), 'yyyy-MM-dd')}
-                    dayOfMonth={new Date(expenseDate + 'T00:00:00').getDate()}
-                    daysInMonth={getDaysInMonth(new Date(expenseDate + 'T00:00:00'))}
                     additionalAmount={debouncedOverflowAmount}
                     baseCurrency={baseCurrency}
                   />

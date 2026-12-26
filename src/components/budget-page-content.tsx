@@ -2,7 +2,6 @@
 
 import { Fragment, useState, useCallback, useEffect } from "react"
 import { createClient } from "@/lib/supabase"
-import { startOfMonth, getDaysInMonth, format } from "date-fns"
 import { Pencil } from "lucide-react"
 import type { BudgetSummary, Expense, Category, MonthlyBudgetTarget } from "@/lib/types"
 import {
@@ -25,7 +24,9 @@ import { CategoryExpenseDialog } from "@/components/category-expense-dialog"
 import { Button } from "@/components/ui/button"
 import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
+import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
+import { monthPrefix } from "@/lib/date-utils"
 import { getErrorMessage } from "@/lib/error-handler"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 
@@ -116,8 +117,7 @@ export function BudgetPageContent({
     setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
   }, [budgetMonth])
 
-  const isCurrentMonth =
-    format(startOfMonth(new Date()), "yyyy-MM-dd") === budgetMonth
+  const isCurrentMonth = monthPrefix(useToday()) === monthPrefix(budgetMonth)
 
   // Money can only be moved in the current month, so only that needs empty rows.
   const categoryRows =
@@ -183,6 +183,7 @@ export function BudgetPageContent({
   const targetSummary = target
     ? { amount: Number(target.target_amount), unallocated: unallocatedPool(Number(target.target_amount), budgets) }
     : undefined
+  const planned = targetSummary?.amount ?? budgets.reduce((sum, b) => sum + Number(b.allocated_amount), 0)
 
   return (
     <>
@@ -222,9 +223,9 @@ export function BudgetPageContent({
           {/* Total Budget Summary */}
           <BudgetSummaryCard
             budgets={budgets}
-            target={targetSummary}
-            dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
-            daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}
+            planned={planned}
+            hasTarget={!!target}
+            budgetMonth={budgetMonth}
             baseCurrency={baseCurrency}
           />
 
@@ -233,7 +234,7 @@ export function BudgetPageContent({
             budgets={budgets}
             currentMonth={budgetMonth}
             initialExpenses={expenses}
-            target={targetSummary}
+            planned={planned}
           />
 
           {/* Category Budgets */}
@@ -245,11 +246,8 @@ export function BudgetPageContent({
                   key={budget.category_id}
                   budget={budget}
                   showHeader
-                  isCurrentMonth={isCurrentMonth}
-                  dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
-                  daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}
                   onClick={handleCategoryClick}
-                  onAddFunds={handleAddFunds}
+                  onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
                   baseCurrency={baseCurrency}
                 />
               ))}
@@ -267,11 +265,8 @@ export function BudgetPageContent({
                     budget={allowance}
                     showHeader
                     copySpent
-                    isCurrentMonth={isCurrentMonth}
-                    dayOfMonth={isCurrentMonth ? new Date().getDate() : undefined}
-                    daysInMonth={isCurrentMonth ? getDaysInMonth(new Date()) : undefined}
                     onClick={handleCategoryClick}
-                    onAddFunds={handleAddFunds}
+                    onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
                     baseCurrency={baseCurrency}
                   />
                 ))}

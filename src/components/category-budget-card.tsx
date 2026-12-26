@@ -2,15 +2,13 @@ import { memo, type ReactNode } from "react"
 import { Plus } from "lucide-react"
 import type { BudgetSummary } from "@/lib/types"
 import { formatCurrency, formatNumber } from "@/lib/currency"
-import { getBudgetStatusTheme } from "@/lib/budget-utils"
+import { budgetPace, PACE_STYLES } from "@/lib/budget-pace"
+import { useToday } from "@/lib/contexts/today-context"
 import { CopyAmountButton } from "@/components/copy-amount-button"
 
 interface CategoryBudgetCardProps {
   budget: BudgetSummary | null
   showHeader?: boolean
-  isCurrentMonth?: boolean
-  dayOfMonth?: number
-  daysInMonth?: number
   // Handlers receive the budget so parents can pass stable refs (useCallback)
   // instead of per-row arrow closures that defeat React.memo.
   onClick?: (budget: BudgetSummary) => void
@@ -45,9 +43,6 @@ interface CategoryBudgetCardProps {
 function CategoryBudgetCardImpl({
   budget,
   showHeader = false,
-  isCurrentMonth = false,
-  dayOfMonth,
-  daysInMonth,
   onClick,
   onAddFunds,
   copySpent = false,
@@ -60,6 +55,8 @@ function CategoryBudgetCardImpl({
   categoryName,
   categoryIcon,
 }: CategoryBudgetCardProps) {
+  const today = useToday()
+
   if (loading) {
     return (
       <div className="px-2.5 py-2 bg-muted/50 rounded-md text-xs text-muted-foreground">
@@ -107,16 +104,14 @@ function CategoryBudgetCardImpl({
 
   const allocated = Number(budget.allocated_amount)
   const spent = Number(budget.spent_amount)
-  const remaining = Number(budget.remaining_amount)
+  const stored = { planned: allocated, spent, budgetMonth: budget.budget_month!, today }
+  const { remaining, percentage } = budgetPace(stored)
+  const after = budgetPace({ ...stored, adding: additionalAmount })
 
-  const newSpent = spent + additionalAmount
-  const newRemaining = remaining - additionalAmount
-  const currentPercent = allocated > 0 ? (spent / allocated) * 100 : 0
-  const additionalPercent = allocated > 0 ? (additionalAmount / allocated) * 100 : 0
-  const newPercentSpent = allocated > 0 ? (newSpent / allocated) * 100 : 0
-
-  const statusColor = getBudgetStatusTheme(newPercentSpent, dayOfMonth, daysInMonth, newRemaining)
-  const willOverspend = newRemaining < 0
+  const currentPercent = percentage ?? 0
+  const additionalPercent = (after.percentage ?? 0) - currentPercent
+  const statusColor = PACE_STYLES[after.status]
+  const willOverspend = after.status === "over"
 
   const isClickable = !!onClick
 
@@ -140,7 +135,7 @@ function CategoryBudgetCardImpl({
           <div className="flex items-center gap-2 shrink-0">
             {trailing}
             <span className={`text-xs font-semibold ${willOverspend ? "text-destructive" : statusColor.text}`}>
-              {formatCurrency(newRemaining, 2, baseCurrency)} left{willOverspend && " ⚠️"}
+              {formatCurrency(after.remaining, 2, baseCurrency)} left{willOverspend && " ⚠️"}
             </span>
           </div>
         </div>
@@ -179,7 +174,7 @@ function CategoryBudgetCardImpl({
             <span className="text-base shrink-0 w-5 text-center">{budget.category_icon}</span>
           )}
           <span className="text-sm font-medium flex-1 min-w-0 truncate">{budget.category_name}</span>
-          {isCurrentMonth && onAddFunds && (
+          {onAddFunds && (
             <button
               onClick={(e) => onAddFunds(e, budget)}
               className="shrink-0 flex items-center gap-1 text-xs text-accent hover:text-accent/80 font-medium px-1.5 py-0.5 rounded hover:bg-accent/10 transition-colors"
@@ -206,9 +201,11 @@ function CategoryBudgetCardImpl({
             />
           )}
         </div>
-        <span className={`text-xs font-semibold ${statusColor.text} shrink-0`}>
-          {formatNumber(newPercentSpent, 0)}%
-        </span>
+        {after.percentage !== null && (
+          <span className={`text-xs font-semibold ${statusColor.text} shrink-0`}>
+            {formatNumber(after.percentage, 0)}%
+          </span>
+        )}
       </div>
 
       {/* Spent / allocated + remaining */}
@@ -230,7 +227,7 @@ function CategoryBudgetCardImpl({
           <div className="flex items-center justify-between text-xs">
             <span className="text-muted-foreground">After this expense:</span>
             <span className={`font-bold ${willOverspend ? 'text-destructive' : statusColor.text}`}>
-              {formatCurrency(newRemaining, 2, baseCurrency)} left
+              {formatCurrency(after.remaining, 2, baseCurrency)} left
               {willOverspend && " ⚠️"}
             </span>
           </div>
