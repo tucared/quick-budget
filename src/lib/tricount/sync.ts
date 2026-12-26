@@ -25,7 +25,7 @@ export interface SyncResult {
   unmatchedMembers: string[]
 }
 
-/** Raised when {@link planSync} refuses: removing every synced expense isn't what the mapping asks for. */
+/** Raised when {@link planSync} refuses to remove every synced entry. */
 export class NothingToSyncError extends UserFacingSyncError {}
 
 /**
@@ -200,7 +200,7 @@ export async function runSync(
   let skipped = plan.unchanged
   let skippedForRate = 0
 
-  // One at a time: taking back an expense the ledger refused depends on that order.
+  // One at a time, so a failure stops the sync before the next entry.
   for (const planned of plan.toWrite) {
     const { tricountEntryId, currency, entryDate } = planned.entry
     const rate = await getRateToBase(supabase, currency, baseCurrency, entryDate, rateCache)
@@ -257,7 +257,8 @@ export async function runSync(
 /**
  * Write one entry: its expense, then the ledger row that refers to it. Returns
  * the ledger row's error, after taking back an expense added just before: the
- * ledger doesn't know it, so the next sync would add it again.
+ * ledger doesn't know it, so the next sync would add it again. Throws when the
+ * expense itself can't be written.
  */
 async function writeEntry(
   supabase: DB,
@@ -304,11 +305,10 @@ async function writeEntry(
   return error
 }
 
-/** Reconcile every *active* tricount linked to a household (paused ones are skipped). */
 // Auto-sync (on app load) skips a link that was reconciled this recently, so a
-// session reload — or the other partner opening the app moments later — doesn't
+// session reload — or the other member opening the app moments later — doesn't
 // re-hit Tricount's undocumented API. `last_synced_at` is server-side on the
-// link row, so the throttle dedupes across both partners and all tabs/devices.
+// link row, so the throttle dedupes across both members and all tabs/devices.
 // Manual "Sync"/"Sync all" pass auto=false and always force a fresh pull.
 export const AUTO_SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000
 
@@ -320,6 +320,7 @@ export type LinkSyncOutcome = {
   throttled?: boolean
 }
 
+/** Reconcile every *active* tricount linked to a household (paused ones are skipped). */
 export async function runSyncAll(
   supabase: DB,
   opts: { userId: string; householdId: string; auto?: boolean }
