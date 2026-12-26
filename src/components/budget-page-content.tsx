@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useState, useCallback, useLayoutEffect, useRef } from "react"
+import { Fragment, useState, useCallback, useEffect } from "react"
 import { createClient } from "@/lib/supabase"
 import { startOfMonth, getDaysInMonth, format } from "date-fns"
 import { Pencil } from "lucide-react"
@@ -30,8 +30,40 @@ import { getErrorMessage } from "@/lib/error-handler"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 
 // Server amounts that were on screen before. On Back and Forward, Next shows the
-// page it kept, with these same arrays: nothing is asked from the server.
+// page it kept, with these same arrays, and asks the server nothing.
 const shownBefore = new WeakSet<BudgetSummary[]>()
+
+// All the page holds about one month, in one object: an update that comes late
+// finds another month there, and changes nothing.
+interface MonthState {
+  budgetMonth: string
+  /** The server's array these amounts started from. */
+  initialBudgets: BudgetSummary[]
+  budgets: BudgetSummary[]
+  allowances: BudgetSummary[]
+  target: MonthlyBudgetTarget | null
+  expenses: Expense[]
+  /** The amounts are ones Next kept, and miss every change since. */
+  kept: boolean
+  /** The reload asked for last: only its answer counts. */
+  newestReload: symbol | null
+  error: string
+  editor: "closed" | "waiting" | "open"
+  rebalanceOpen: boolean
+  rebalanceDestId: string | null
+  selectedCategoryId: string | null
+  categoryExpenseDialogOpen: boolean
+}
+
+const UNTOUCHED = {
+  newestReload: null,
+  error: "",
+  editor: "closed",
+  rebalanceOpen: false,
+  rebalanceDestId: null,
+  selectedCategoryId: null,
+  categoryExpenseDialogOpen: false,
+} as const
 
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
@@ -56,37 +88,29 @@ export function BudgetPageContent({
   syncedExpenseTitles,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
-  const [budgets, setBudgets] = useState<BudgetSummary[]>(initialBudgets)
-  const [allowances, setAllowances] = useState<BudgetSummary[]>(initialAllowances)
-  const [target, setTarget] = useState<MonthlyBudgetTarget | null>(initialTarget)
-  const [expenses, setExpenses] = useState<Expense[]>(initialExpenses)
-  const [error, setError] = useState("")
-  const [editOpen, setEditOpen] = useState(false)
-  const [rebalanceOpen, setRebalanceOpen] = useState(false)
-  const [rebalanceDestId, setRebalanceDestId] = useState<string | null>(null)
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
-  const [categoryExpenseDialogOpen, setCategoryExpenseDialogOpen] = useState(false)
-
-  // The server sent amounts again, for another month or after a refresh (its arrays
-  // are new each time): take them all at once. While rendering, not in effects:
-  // those run after the new month is on screen, and after the budget editor's own,
-  // which would copy the old month's amounts and save them under the new one.
-  const [serverData, setServerData] = useState({ budgetMonth, initialBudgets })
-  if (serverData.budgetMonth !== budgetMonth || serverData.initialBudgets !== initialBudgets) {
-    setServerData({ budgetMonth, initialBudgets })
-    setBudgets(initialBudgets)
-    setAllowances(initialAllowances)
-    setTarget(initialTarget)
-    setExpenses(initialExpenses)
-    if (serverData.budgetMonth !== budgetMonth) {
-      // What was typed or picked in a dialog was for the other month.
-      setError("")
-      setEditOpen(false)
-      setRebalanceOpen(false)
-      setRebalanceDestId(null)
-      setCategoryExpenseDialogOpen(false)
-    }
+  const fromServer = {
+    budgetMonth,
+    initialBudgets,
+    budgets: initialBudgets,
+    allowances: initialAllowances,
+    target: initialTarget,
+    expenses: initialExpenses,
+    kept: shownBefore.has(initialBudgets),
   }
+  const [state, setState] = useState<MonthState>({ ...fromServer, ...UNTOUCHED })
+
+  // Other amounts than the ones held: another month, a refresh, or a page Next kept.
+  // Take them while rendering, not in an effect: those run after the new month is on
+  // screen, and after the budget editor's own, which would copy the old month's
+  // amounts and save them under the new one.
+  if (state.budgetMonth !== budgetMonth) setState({ ...fromServer, ...UNTOUCHED })
+  else if (state.initialBudgets !== initialBudgets) setState({ ...state, ...fromServer })
+
+  const { budgets, allowances, target, expenses, kept, error, editor } = state
+
+  const update = useCallback((change: Partial<MonthState>) => {
+    setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
+  }, [budgetMonth])
 
   const isCurrentMonth =
     format(startOfMonth(new Date()), "yyyy-MM-dd") === budgetMonth
@@ -94,120 +118,58 @@ export function BudgetPageContent({
   // Money can only be moved in the current month, so only that needs empty rows.
   const categoryRows =
     isCurrentMonth && target && budgets.length === 0 ? emptySharedRows(categories, budgetMonth) : budgets
-  const selectedBudget = selectedCategoryId
-    ? ([...categoryRows, ...allowances].find((b) => b.category_id === selectedCategoryId) ?? null)
+  const selectedBudget = state.selectedCategoryId
+    ? ([...categoryRows, ...allowances].find((b) => b.category_id === state.selectedCategoryId) ?? null)
     : null
 
-  // Stale-reload guard: an in-flight reload started before month navigation
-  // must not overwrite the new month's data when it resolves late. A layout
-  // effect: others run some time after the new month is on screen.
-  const currentMonthRef = useRef(budgetMonth)
-  useLayoutEffect(() => { currentMonthRef.current = budgetMonth }, [budgetMonth])
-
-  // Set while the amounts on screen are ones Next kept: the reload to replace them.
-  const keptReloadRef = useRef<Promise<boolean> | null>(null)
-
-  // Answers whether the month's amounts are now up to date.
-  function reloadData(): Promise<boolean> {
-    const month = budgetMonth
-    setError("")
+  // One reload for everything, so that the newest answer is always complete.
+  function reload() {
+    const id = Symbol()
+    update({ newestReload: id, error: "" })
     const supabase = createClient()
-    return Promise.all([
-      fetchBudgetAndAllowanceSummary(supabase, householdId, month),
-      fetchMonthlyBudgetTarget(supabase, householdId, month),
-      fetchMonthlyExpenses(supabase, householdId, month),
-    ]).then(([summaryResult, targetResult, expensesResult]) => {
-      if (currentMonthRef.current !== month) return false
-      if (summaryResult.error) setError(getErrorMessage(summaryResult.error))
-      else if (summaryResult.data) {
-        setBudgets(summaryResult.data.budgets)
-        setAllowances(summaryResult.data.allowances)
-      }
-      if (targetResult.error) setError(getErrorMessage(targetResult.error))
-      else setTarget(targetResult.data)
-      if (expensesResult.error) setError(getErrorMessage(expensesResult.error))
-      else if (expensesResult.data) setExpenses(expensesResult.data)
-      if (summaryResult.error || targetResult.error || expensesResult.error) return false
-      keptReloadRef.current = null
-      return true
+    Promise.all([
+      fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
+      fetchMonthlyBudgetTarget(supabase, householdId, budgetMonth),
+      fetchMonthlyExpenses(supabase, householdId, budgetMonth),
+    ]).then(([summary, newTarget, newExpenses]) => {
+      const answer: Partial<MonthState> = summary.data && newExpenses.data && !newTarget.error
+        ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, kept: false }
+        : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error) }
+      setState((now) => {
+        if (now.newestReload !== id) return now
+        const editor = now.editor !== "waiting" ? now.editor : answer.error ? "closed" : "open"
+        return { ...now, ...answer, editor }
+      })
     })
   }
 
-  // The kept amounts miss every change since, made here or by another member. A
-  // layout effect, so that the editor can't open before it. (In `next dev`, Strict
-  // Mode runs it twice on a full load: that reload is not in production.)
-  useLayoutEffect(() => {
-    const kept = shownBefore.has(initialBudgets)
+  useExpenseSubscription(reload, true)
+  useBudgetAllocationSubscription(reload, true)
+
+  useEffect(() => {
     shownBefore.add(initialBudgets)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- it only clears an old error, the amounts come later
-    keptReloadRef.current = kept ? reloadData() : null
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it only marks the reload as asked for, the amounts come later
+    if (kept) reload()
   }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The editor copies the amounts and its Save writes them all, so it waits for the
-  // kept ones to be replaced. If that reload failed, opening the editor tries again.
-  async function openEditor() {
-    const reload = keptReloadRef.current
-    if (reload) {
-      let fresh = await reload
-      if (!fresh && keptReloadRef.current === reload) fresh = await (keptReloadRef.current = reloadData())
-      if (!fresh) return
-    }
-    setEditOpen(true)
+  // The editor copies the amounts and its Save writes them all, so it waits until the
+  // kept ones are replaced. If the reload failed, opening the editor asks again.
+  function openEditor() {
+    update({ editor: kept ? "waiting" : "open" })
+    if (kept && error) reload()
   }
-
-  function reloadExpenses() {
-    const month = budgetMonth
-    setError("")
-    const supabase = createClient()
-    Promise.all([
-      fetchBudgetAndAllowanceSummary(supabase, householdId, month),
-      fetchMonthlyExpenses(supabase, householdId, month),
-    ]).then(([summaryResult, expensesResult]) => {
-      if (currentMonthRef.current !== month) return
-      if (summaryResult.error) setError(getErrorMessage(summaryResult.error))
-      else if (summaryResult.data) {
-        setBudgets(summaryResult.data.budgets)
-        setAllowances(summaryResult.data.allowances)
-      }
-      if (expensesResult.error) setError(getErrorMessage(expensesResult.error))
-      else if (expensesResult.data) setExpenses(expensesResult.data)
-    })
-  }
-
-  function reloadAllocations() {
-    const month = budgetMonth
-    setError("")
-    const supabase = createClient()
-    Promise.all([
-      fetchBudgetAndAllowanceSummary(supabase, householdId, month),
-      fetchMonthlyBudgetTarget(supabase, householdId, month),
-    ]).then(([summaryResult, targetResult]) => {
-      if (currentMonthRef.current !== month) return
-      if (summaryResult.error) setError(getErrorMessage(summaryResult.error))
-      else if (summaryResult.data) {
-        setBudgets(summaryResult.data.budgets)
-        setAllowances(summaryResult.data.allowances)
-      }
-      if (targetResult.error) setError(getErrorMessage(targetResult.error))
-      else setTarget(targetResult.data)
-    })
-  }
-
-  useExpenseSubscription(reloadExpenses, true)
-  useBudgetAllocationSubscription(reloadAllocations, true)
 
   const handleCategoryClick = useCallback((budget: BudgetSummary) => {
-    setSelectedCategoryId(budget.category_id)
-    setCategoryExpenseDialogOpen(true)
-  }, [])
+    update({ selectedCategoryId: budget.category_id, categoryExpenseDialogOpen: true })
+  }, [update])
 
   const handleAddFunds = useCallback((e: React.MouseEvent, budget: BudgetSummary) => {
     e.stopPropagation()
-    setRebalanceDestId(budget.category_id)
-    setRebalanceOpen(true)
-  }, [])
+    update({ rebalanceDestId: budget.category_id, rebalanceOpen: true })
+  }, [update])
 
   const isEmpty = budgets.length === 0 && !target
+  const waiting = editor === "waiting"
 
   // Unallocated pool: target − sum of regular (non-allowance) allocations.
   const targetSummary = target
@@ -224,10 +186,11 @@ export function BudgetPageContent({
             variant="outline"
             size="sm"
             onClick={openEditor}
-            aria-label={isEmpty ? "Set Budget" : "Edit Budget"}
+            disabled={waiting}
+            aria-label={waiting ? "Loading…" : isEmpty ? "Set Budget" : "Edit Budget"}
           >
             <Pencil className="h-4 w-4 mr-1" />
-            {isEmpty ? "Set" : "Edit"}
+            {waiting ? "Loading…" : isEmpty ? "Set" : "Edit"}
           </Button>
         </div>
       </div>
@@ -244,7 +207,7 @@ export function BudgetPageContent({
           <p className="text-sm mb-4">
             Set up your budget allocations to start tracking spending.
           </p>
-          <Button onClick={openEditor}>Set Budget</Button>
+          <Button onClick={openEditor} disabled={waiting}>{waiting ? "Loading…" : "Set Budget"}</Button>
         </div>
       ) : (
         <div className="space-y-6">
@@ -314,9 +277,9 @@ export function BudgetPageContent({
       <Fragment key={budgetMonth}>
         {/* Edit Budget Dialog */}
         <BudgetEditDialog
-          open={editOpen}
-          onOpenChange={setEditOpen}
-          onSuccess={reloadData}
+          open={editor === "open"}
+          onOpenChange={(open) => update({ editor: open ? "open" : "closed" })}
+          onSuccess={reload}
           categories={categories}
           householdId={householdId}
           budgetMonth={budgetMonth}
@@ -326,20 +289,20 @@ export function BudgetPageContent({
 
         {/* Rebalance Dialog */}
         <RebalanceDialog
-          open={rebalanceOpen}
-          onOpenChange={(v) => { setRebalanceOpen(v); if (!v) setRebalanceDestId(null) }}
-          onSuccess={reloadData}
+          open={state.rebalanceOpen}
+          onOpenChange={(open) => update(open ? { rebalanceOpen: true } : { rebalanceOpen: false, rebalanceDestId: null })}
+          onSuccess={reload}
           budgets={[...categoryRows, ...allowances]}
           householdId={householdId}
           budgetMonth={budgetMonth}
-          initialDestId={rebalanceDestId}
+          initialDestId={state.rebalanceDestId}
           target={targetSummary}
         />
 
         {/* Category Expense Detail Dialog */}
         <CategoryExpenseDialog
-          open={categoryExpenseDialogOpen}
-          onOpenChange={setCategoryExpenseDialogOpen}
+          open={state.categoryExpenseDialogOpen}
+          onOpenChange={(open) => update({ categoryExpenseDialogOpen: open })}
           budget={selectedBudget}
           budgetMonth={budgetMonth}
           allExpenses={expenses}
