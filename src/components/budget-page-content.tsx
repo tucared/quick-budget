@@ -33,8 +33,8 @@ import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 // page it kept, with these same arrays, and asks the server nothing.
 const shownBefore = new WeakSet<BudgetSummary[]>()
 
-// All the page holds about one month, in one object: an update that comes late
-// finds another month there, and changes nothing.
+// All the page holds about one month, in one object: an update that comes late can
+// check there whether it still applies.
 interface MonthState {
   budgetMonth: string
   /** The server's array these amounts started from. */
@@ -159,8 +159,12 @@ export function BudgetPageContent({
   // The editor copies the amounts and its Save writes them all, so it waits for the
   // newer ones. If their reload failed, opening the editor asks again.
   function openEditor() {
-    update({ editor: stale ? "waiting" : "open" })
     if (stale && error) reload()
+    // Decided on the newest state: an answer can be in that isn't on screen yet.
+    setState((now) => {
+      if (now.budgetMonth !== budgetMonth) return now
+      return { ...now, editor: now.stale ? (now.error ? now.editor : "waiting") : "open" }
+    })
   }
 
   const handleCategoryClick = useCallback((budget: BudgetSummary) => {

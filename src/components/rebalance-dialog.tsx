@@ -125,6 +125,7 @@ export function RebalanceDialog({
 
   async function handleConfirm() {
     if (!destId) return
+    if (!isPoolSource && (!sourceId || !sourceBudget || !destBudget)) return
     setSaving(true)
     setError("")
 
@@ -151,8 +152,6 @@ export function RebalanceDialog({
         return
       }
     } else {
-      if (!sourceId || !sourceBudget || !destBudget) return
-
       const { error: rpcError } = await supabase.rpc("rebalance_budget", {
         p_household_id: householdId,
         p_budget_month: budgetMonth,
@@ -175,8 +174,10 @@ export function RebalanceDialog({
   const destRemaining = destBudgetForTitle ? Number(destBudgetForTitle.remaining_amount) : 0
   const destBannerNeutral = destBudgetForTitle && destRemaining >= 0
 
+  // Stays open while saving: the budget editor, opened before the answer, would hold
+  // the old amounts.
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={(value) => { if (!saving) handleOpenChange(value) }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
@@ -346,7 +347,7 @@ export function RebalanceDialog({
             </div>
 
             <DialogFooter className="flex-row justify-between sm:justify-between gap-2">
-              <Button variant="outline" onClick={() => { setStep("amount"); setError("") }}>
+              <Button variant="outline" onClick={() => { setStep("amount"); setError("") }} disabled={saving}>
                 Back
               </Button>
               <Button onClick={handleConfirm} disabled={saving}>
