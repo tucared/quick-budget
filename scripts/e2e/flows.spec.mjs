@@ -68,9 +68,6 @@ async function addExpense(page, { digits, currency, category, description }) {
   await page.getByPlaceholder("Expense description").fill(description)
   await page.getByRole("button", { name: "Save Expense" }).click()
   await expect(page.getByRole("button", { name: "Saved!" })).toBeVisible()
-  // The list only learns of a new expense through Realtime, which isn't connected
-  // yet in the first seconds after the page opens.
-  await page.reload()
 }
 
 const expenseCard = (page, description) => page.locator(".group", { hasText: description })

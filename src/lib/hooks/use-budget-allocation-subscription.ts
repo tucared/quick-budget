@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { createClient } from "@/lib/supabase"
+import { listenToPrivateTopic } from "@/lib/client/realtime"
 import { useUser } from "@/lib/contexts/user-context"
 
 export type BudgetAllocationChangeCallback = () => void
@@ -25,22 +25,8 @@ export function useBudgetAllocationSubscription(
   useEffect(() => {
     if (!enabled || !user?.householdId) return
 
-    const supabase = createClient()
-    const channel = supabase
-      .channel(`budget_allocations_household_${user.householdId}`, {
-        config: { private: true },
-      })
-      .on(
-        "broadcast",
-        { event: "*" },
-        () => {
-          callbackRef.current()
-        }
-      )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(channel)
-    }
+    return listenToPrivateTopic(`budget_allocations_household_${user.householdId}`, () => {
+      callbackRef.current()
+    })
   }, [enabled, user?.householdId])
 }

@@ -36,8 +36,8 @@ export function ExpensesPageClient({
   // and paging from it would skip everything in between.
   const cursorRef = useRef(initialExpenses[initialExpenses.length - 1])
 
-  // Same pattern for edit — replace in place. Realtime UPDATE is unreliable
-  // on this project, so the dialog's onSaved callback drives the refresh.
+  // Shows what this page saved itself, new or edited, without waiting for
+  // Realtime: it may not be connected yet, and its UPDATE is unreliable here.
   // Accepts a single expense or an array (split-edit returns both siblings).
   // Brand-new rows (split conversion can insert a new sibling row) are
   // unshifted onto the list rather than dropped.
@@ -127,6 +127,7 @@ export function ExpensesPageClient({
       {/* Expense Form */}
       <div className="mb-6">
         <ExpenseForm
+          onExpenseSaved={handleExpenseUpdated}
           initialCategories={initialCategories}
           initialTopCategoryIds={initialTopCategoryIds}
           externalRefreshSignal={externalRefreshSignal}
