@@ -1,0 +1,17 @@
+{
+	"name": "tucared-tailscale-sign-in",
+	"version": "0.0.1",
+	"private": true,
+	"description": "PROTOTYPE. Signs a person back in to Roam by the Tailscale account they connected once.",
+	"license": "MIT",
+	"type": "module",
+	"peerDependencies": { "@earendil-works/pi-roam": "^1.12.0" },
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"@types/node": "22.19.19",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"check": "tsc -p . && pi-roam plugin check ."
+	}
+}
