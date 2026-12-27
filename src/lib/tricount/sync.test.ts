@@ -38,10 +38,10 @@ describe("runSync", () => {
     "2026-06-05": { USD: 2, GBP: 1.6, IDR: 19709.66, XAU: 0.0003 },
   }
   const frankfurter = vi.fn(async (url: string) => {
-    const [, day, currency] = url.match(/v1\/(.+)\?base=EUR&symbols=(.+)/)!
+    const [, currency, day] = url.match(/v2\/rate\/EUR\/(.+)\?date=(.+)&providers=ECB/)!
     const date = Object.keys(published).findLast((d) => d <= day && Date.parse(`${d}T15:00Z`) <= Date.now())
     const rate = date && published[date][currency]
-    return rate ? Response.json({ date, rates: { [currency]: rate } }) : new Response(null, { status: 404 })
+    return rate ? Response.json({ date, base: "EUR", quote: currency, rate }) : new Response(null, { status: 404 })
   })
 
   let db: FakeSupabase

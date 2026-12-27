@@ -76,12 +76,15 @@ async function findRateToEur(
   if (readError) console.error(`Failed to read the stored ${currency} rate of ${day}:`, readError)
 
   try {
-    const response = await fetchWithTimeout(`https://api.frankfurter.dev/v1/${day}?base=EUR&symbols=${currency}`)
+    const response = await fetchWithTimeout(
+      // Without `providers`, v2 blends many central banks' rates.
+      `https://api.frankfurter.dev/v2/rate/EUR/${currency}?date=${day}&providers=ECB`
+    )
     if (!response.ok) throw new Error(`Frankfurter responded with status ${response.status}`)
-    const { date: publishedOn, rates }: { date: string; rates: Record<string, number> } = await response.json()
-    if (!rates[currency]) throw new Error("Frankfurter has no such rate")
+    const { date: publishedOn, rate: perEuro }: { date: string; rate: number } = await response.json()
+    if (!perEuro) throw new Error("Frankfurter has no such rate")
 
-    const rate = roundRate(1 / rates[currency])
+    const rate = roundRate(1 / perEuro)
     if (isFinalRate(day, publishedOn, new Date())) {
       const { error } = await supabase.from("exchange_rates").insert({ currency, rate_date: day, rate_to_eur: rate })
       // 23505: someone else just stored the same rate.
