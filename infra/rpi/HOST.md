@@ -97,6 +97,7 @@ sudo dpkg-reconfigure -f noninteractive unattended-upgrades
 Checks:
 ```bash
 sudo nft list table inet filter | head -5               # policy drop
+sudo -u nobody curl -sS http://127.0.0.1:8787/          # with Roam running: must fail, "Couldn't connect" or "reset"
 cat /proc/$(pidof pihole-FTL)/oom_score_adj             # -900
 sudo unattended-upgrade --dry-run 2>&1 | grep -i 'allowed origins'
 ```

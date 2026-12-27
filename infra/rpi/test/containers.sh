@@ -136,6 +136,18 @@ podman exec quick-budget cat /home/node/.config/pi/AGENTS.md | cmp - "$rpi/machi
 podman exec web cat /home/node/.config/pi/AGENTS.md | cmp - "$rpi/web-instructions.md" || bad "web has no instructions"
 echo "ok    ports, networks, privileges, instructions"
 
+stage "On the host, only root and the owner reach Roam"
+command -v nft >/dev/null || sudo apt-get install -y -qq nftables >/dev/null
+as_nobody() { sudo -u nobody "$real_curl" -sS -m 10 -o /dev/null http://127.0.0.1:8787/ 2>&1; }
+as_nobody || bad "another user can't reach Roam even without the firewall: this test proves nothing"
+# Only this chain of the real file: the others would cut the runner off. Its owner is not called max.
+{ echo "table inet roam_test {"; sed -n '/chain output/,/^\t}/p' "$rpi/host/nftables.conf" | sed "s/max/$USER/"; echo "}"; } | sudo nft -f -
+! as_nobody || bad "another user on the host reaches Roam"
+page || bad "the firewall blocks the owner"
+sudo "$real_curl" -fsS -m 20 -o /dev/null http://127.0.0.1:8787/ || bad "the firewall blocks root, and so Tailscale"
+sudo nft delete table inet roam_test
+echo "ok    another user is refused, root and the owner are not"
+
 stage "The timer's unit gives a new GitHub token"
 systemctl --user is-active --quiet roam-github-token.timer || bad "the timer is off"
 podman exec quick-budget rm /home/node/.ssh-server/github-token
