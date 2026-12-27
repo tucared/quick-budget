@@ -139,7 +139,7 @@ Start with `roam check`.
 ## Known limits
 
 - **"This device" is blocked per project**, by "Disable here" in the project's Settings. A session started outside the project can still work there, next to the keys. `roam check` can't test this: do it by hand, as in HOST.md §7.
-- **A connected Tailscale account is a key to Roam.** Whoever holds an unlocked device of yours gets in, also after its browser was cleared. So does a program on the host itself that reaches port 8787, Pi-hole included: it can send the header. The machines can't (`roam check`).
+- **A connected Tailscale account is a key to Roam.** Whoever holds an unlocked device of yours gets in, also after its browser was cleared. A program that reaches port 8787 could send the header itself, so the machines can't (`roam check`), and on the host only root and the owner can (`host/nftables.conf`, tested in HOST.md §4). Those two can read Roam's data anyway. Pi-hole may change the firewall, so a hacked Pi-hole could still undo this.
 - An agent can misuse the GitHub token: push branches, edit PRs and issues, and label a PR `apply-to-dev`, which runs its migrations on Supabase Dev. Any host it reaches can receive data.
 - The approval rule covers the App only. Claude Code sessions act as the owner.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.

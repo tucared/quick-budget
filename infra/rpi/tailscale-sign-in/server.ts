@@ -2,7 +2,7 @@
 //
 // `tailscale serve` puts the visitor's account in Tailscale-User-Login, and drops one that the visitor sent. The header
 // is true only because nothing else reaches Roam's port: whoever does can claim to be anyone. `roam check` tests that
-// the machines can't.
+// the machines can't, and host/nftables.conf lets only root and the owner on the host.
 // Nobody is made here, and no account is written in this repo: a person signed in to Roam connects their own, once.
 import { contribute, type Ctx, defineFacet, PersonId, type PiRoamPrincipal, str } from "@earendil-works/pi-roam/v1";
 import { type HttpRequest, type HttpResponse, PageHeadScripts, People } from "@earendil-works/pi-roam/v1/server";
