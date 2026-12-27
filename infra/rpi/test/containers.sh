@@ -8,7 +8,7 @@ roam="$rpi/roam"
 config="$HOME/.config/roam"
 all=(roam-front roam quick-budget web web-proxy quick-budget-proxy roam-proxy)
 # How many tests of `roam check` must pass. Adding or removing one changes this number, on purpose.
-passing=35
+passing=37
 bad() { echo "::error::$1"; exit 1; }
 # A command that fails without bad(): as an annotation too, so it can be read without the log.
 errors=$(mktemp)
@@ -104,6 +104,10 @@ expect_good "a fresh start"
 page || bad "Roam's page doesn't answer"
 grep -q '/sign-in/owner/#' <<<"$(podman exec roam pi-roam --dir /data/pi)" || bad "Roam gives no sign-in link"
 echo "ok    Roam's page and sign-in link"
+
+stage "Tailscale sign-in: who gets in"
+podman run --rm --init --network none -v "$rpi/test/tailscale-sign-in.sh:/test.sh:ro" --entrypoint bash localhost/roam /test.sh ||
+  bad "the Tailscale sign-in lets in the wrong person, or not the right one"
 
 stage "What roam check can't see"
 [[ $(podman port roam-front) == "8787/tcp -> 127.0.0.1:8787" ]] || bad "Roam's port is open to the network: $(podman port roam-front)"

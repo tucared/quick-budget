@@ -180,7 +180,7 @@ Host rpi
   IdentityAgent none
 ```
 
-Phone: the Tailscale app, then `roam link` in a browser that keeps its data, and add the page to the home screen. For a shell, Termux with `pkg install openssh` and the same `Host rpi` block without `IdentityAgent`. With the Tailscale app on, `ssh rpi` works, and shows a link to confirm every 12 hours.
+Phone: the Tailscale app, then `roam link`, connect your Tailscale account (README.md, Clear your browser), and add the page to the home screen. For a shell, Termux with `pkg install openssh` and the same `Host rpi` block without `IdentityAgent`. With the Tailscale app on, `ssh rpi` works, and shows a link to confirm every 12 hours.
 
 ## Monthly
 

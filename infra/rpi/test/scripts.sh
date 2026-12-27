@@ -22,10 +22,11 @@ for server in socat pi-roam; do printf '#!/bin/sh\necho "%s started"\n' "$server
 
 run() { env -i HOME="$t/home" PATH="$t/bin:$PATH" STUB="$t" "$@"; }
 
-sed "s#/data#$t/data#g" "$here/start-roam.sh" > "$t/start-roam.sh"
+sed "s#/data#$t/data#g; s#/usr/local/share#$here#" "$here/start-roam.sh" > "$t/start-roam.sh"
 out=$(run sh "$t/start-roam.sh" 2>&1) || bad "start-roam.sh: $out"
 grep -q 'pi-roam started' <<<"$out" || bad "start-roam.sh never starts Roam: $out"
 for machine in quick-budget web; do grep -qx "Host $machine" "$t/home/.ssh/config" || bad "no SSH host $machine"; done
+[[ -f $t/data/pi/plugins/tailscale-sign-in/plugin.json ]] || bad "start-roam.sh doesn't install the Tailscale sign-in"
 ok "start-roam.sh"
 
 stub git <<'X'

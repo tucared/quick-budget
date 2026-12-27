@@ -7,11 +7,22 @@ Every change: edit this folder in a PR → the owner merges → `roam update` on
 - `infra/rpi/test/scripts.sh`, before you push: seconds, no podman. It shows only that the scripts run to the end.
 - The **Check: Raspberry Pi** workflow, on every PR that touches this folder: it builds and starts the real containers on GitHub, then runs `roam check`. A PR is ready when this is green. If you can't see the result, say so in the PR. On `quick-budget` the logs are blocked, but failures and the time of each stage are annotations: `gh api repos/tucared/quick-budget/check-runs/JOB_ID/annotations`.
 - A new machine, network or protection needs its test in `test/containers.sh` or `roam check`, and you should see that test fail once without it: `roam check "start of its name"` runs it alone.
+- `test/tailscale-sign-in.sh`, for the plugin: who gets in and who doesn't, on a new Roam. The workflow runs it.
 - Not covered: Tailscale, the real GitHub App and Supabase Dev, `roam update` over existing data, and the rpi's older podman (4.3). `roam check` on the rpi, after the merge, is the last word.
 
 If you can't meet a requirement, stop and ask the owner. Writing it down as a known limit is not a fix.
 
 Before adding anything, ask which container needs it. Keys and sign-ins go to Roam or the host; agents get tools, not keys. Whatever an agent can read, it can also leak.
+
+### Try a PR on the rpi before the merge
+
+For what only the rpi can show, such as Tailscale. Read the PR first: its code runs next to the keys. Not for a change to Roam's own version or data, which has no way back.
+
+```bash
+cd ~/sandbox-src && git fetch origin BRANCH && git checkout --detach FETCH_HEAD && roam rebuild && roam check
+```
+
+After the merge: `git checkout main && roam update`. To drop it instead: `git checkout main && roam rebuild`.
 
 ## Let agents reach a website
 
@@ -34,6 +45,10 @@ Never put a server's token in an `mcp.json` on the machine.
 ## Add a setting or a key
 
 `ask_setting NAME "question"` in `setup` saves it in `~/.config/roam/.env`; `setting NAME` reads it. After the merge the owner runs `roam setup`, which asks for it. It never asks again for a value it has: to change one, edit that file and run `roam restart`. To pass a value on to agents, three places: the `-e` options of `quick-budget` in `start_quick_budget`, the `for name in` list in `start-quick-budget.sh` (SSH sessions don't inherit the container's environment), and the keys table in README.md.
+
+## Change the Tailscale sign-in
+
+`tailscale-sign-in/` is a Roam plugin. `server.ts` decides who gets in: a new rule needs its test in `test/tailscale-sign-in.sh`. Its types come from npm (`@earendil-works/pi-roam`). A `roam upgrade` can break it: `roam check` says so, and `roam link` keeps working.
 
 ## Add a `roam` command
 

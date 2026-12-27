@@ -48,6 +48,12 @@ To manage it: `ssh rpi`, then `roam`. Without a word after it, it shows a menu.
 
 **Merging a change to this folder does nothing on the rpi until `roam update`.**
 
+### Clear your browser without a new link
+
+Each person does this once, in a browser signed in to Roam: open Roam's address with `/_pi-roam/sign-in/tailscale/` after it, and tap **Connect**. From then on, a browser that lost its data shows **Continue as** your name when you open Roam. The same page disconnects.
+
+Clearing a browser doesn't end its sign-in on the server: sign out first, or end old ones in Your settings → Sign-ins and security. Lost a device: remove it in the Tailscale admin console too.
+
 ## How it fits together
 
 ```
@@ -91,6 +97,7 @@ Seven rootless podman containers. `roam` and each machine have no way out except
 | `Containerfile.*`, `start-*.sh` | the images and what they run |
 | `allowlist.*.txt`, `tinyproxy.conf` | what the `roam` and `quick-budget` proxies let through |
 | `squid.conf` | what the `web` proxy refuses |
+| `tailscale-sign-in/` | our Roam plugin: signs people in by their Tailscale account. `start-roam.sh` installs it |
 | `machine-instructions.md`, `web-instructions.md` | rules for agents, mounted read-only as each machine's `~/.config/pi/AGENTS.md` |
 | `gh.sh`, `roam-github-token.*` | `gh` with the current token, and the timer that renews it |
 | `roam.service` | starts everything after a reboot |
@@ -108,6 +115,7 @@ The host runs them from `~/sandbox-src`, a clone of `main` that no agent can wri
 - **One shared clone, no worktrees.** Simplest with one session at a time. For parallel work, add a second identical machine.
 - **The machine that reads the internet has no key.** Web pages carry instructions for agents; on `web` they can reach nothing but more web pages. The machine with the token, `quick-budget`, reaches a short allowlist. A person carries findings from one to the other, and reads them first.
 - **Squid for `web`, tinyproxy for the rest.** An allowlist can go by names. "Everything but the home network" can't: any public name may point to a private address. Squid resolves the name, then checks the address.
+- **Tailscale may sign people in, but makes no one.** `tailscale serve` names the visitor's account in a header, and drops a forged one. Each person connects their own account, so no list of accounts is kept here, and an unknown account gets nothing.
 - **Port 8443**, because Pi-hole has 443. **`--init`**, because Roam's command line refuses a server whose pid is 1.
 
 ## When something is wrong
@@ -117,7 +125,7 @@ Start with `roam check`.
 | You see | Do |
 |---|---|
 | The page doesn't open | Tailscale app on? Then `roam status`, `roam start` |
-| Roam asks you to sign in | `roam link`, and open it in the browser you use for Roam. Use one that keeps its data |
+| Roam asks you to sign in | Tap **Continue as** your name. No such button: the owner runs `roam link`, then connects their Tailscale account ([how](#clear-your-browser-without-a-new-link)) |
 | A merged change to this folder has no effect | `roam update`, then a **new** session. If it says "Already the latest version": `roam rebuild` |
 | An agent quotes old rules or limits | Same: its machine or its session is older than the change |
 | An agent can't reach a website | Expected if it isn't on the allowlist: `roam logs` names it, CHANGING.md adds it |
@@ -131,6 +139,7 @@ Start with `roam check`.
 ## Known limits
 
 - **"This device" is blocked per project**, by "Disable here" in the project's Settings. A session started outside the project can still work there, next to the keys. `roam check` can't test this: do it by hand, as in HOST.md §7.
+- **A connected Tailscale account is a key to Roam.** Whoever holds an unlocked device of yours gets in, also after its browser was cleared. So does a program on the host itself that reaches port 8787, Pi-hole included: it can send the header. The machines can't (`roam check`).
 - An agent can misuse the GitHub token: push branches, edit PRs and issues, and label a PR `apply-to-dev`, which runs its migrations on Supabase Dev. Any host it reaches can receive data.
 - The approval rule covers the App only. Claude Code sessions act as the owner.
 - Agents can change Supabase Dev. It resets daily, and at every merge that touches `supabase/`.
