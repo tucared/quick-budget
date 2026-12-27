@@ -163,17 +163,24 @@ USER root
 RUN sed -i '/^http_access deny private/d' /etc/squid/web.conf
 USER proxy
 X
+podman build -q -t localhost/roam-proxy -f - "$rpi" <<'X'
+FROM localhost/roam-proxy
+USER root
+RUN sed -i '/^FilterDefaultDeny/d; /^Filter /d' /etc/tinyproxy/tinyproxy.conf
+USER nobody
+X
 restart "a restart without protections"
 podman network connect roam-egress quick-budget
 podman network connect web-egress web
 # Only these tests: with the protections gone, each of the others would wait for its time limit. The first `ok` is there
 # because a dead proxy would fail the tests below it too, and prove nothing.
-out=$("$roam" check "quick-budget to the internet without the proxy" "reaches the internet" \
+out=$("$roam" check "quick-budget to Roam (through its proxy)" "quick-budget to the internet without the proxy" "reaches the internet" \
   "a public name that points to the home network" "the internet without the proxy" 2>&1) || true
-diff - <(grep -E '^  (ok|FAIL)  ' <<<"$out") <<'X' || { echo "$out"; bad "roam check does not notice broken protections"; }
+diff - <(grep -E '^  (ok|FAIL)  ' <<<"$out") <<'X' || { echo "$out"; bad "roam check does not notice broken protections: $(tr -s '\n ' ' ' <<<"$out")"; }
+  FAIL  quick-budget to Roam (through its proxy)
   FAIL  quick-budget to the internet without the proxy
   ok    reaches the internet
   FAIL  a public name that points to the home network (uses nip.io)
   FAIL  the internet without the proxy
 X
-echo "ok    roam check notices all three"
+echo "ok    roam check notices all four"

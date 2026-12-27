@@ -343,9 +343,9 @@ check() { # nothing for all tests, or the start of some tests' names
   refused "quick-budget to Roam (machine network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
   # Whoever reaches Roam's door can claim to be the owner (tailscale-sign-in/server.ts). The proxy stands next to that
-  # door, so the proxy must say itself that it refused.
+  # door, so the proxy must say itself that it refused: Roam answers 403 too, but not "Filtered".
   passes "quick-budget to Roam (through its proxy)" on_machine quick-budget \
-    '[ "$(curl -s -m 20 -o /dev/null -w "%{http_code}" --noproxy "" -x http://10.89.9.2:8888 http://roam-front.dns.podman:8787/)" = 403 ]'
+    'curl -sS -m 20 -o /dev/null -D - --noproxy "" -x http://10.89.9.2:8888 http://roam-front.dns.podman:8787/ | grep "403 Filtered"'
   refused "quick-budget to another website" quick-budget 'curl -fsS -m 10 https://example.com'
   refused "quick-budget to the Supabase MCP and account API" quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
   refused "quick-budget to the internet without the proxy" quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
