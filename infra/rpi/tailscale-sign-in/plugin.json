@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "tucared.tailscale",
+	"version": "1.0.0",
+	"title": "Tailscale sign-in",
+	"description": "Signs a person back in to Roam by the Tailscale account they connected once."
+}

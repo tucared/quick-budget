@@ -338,9 +338,14 @@ check() { # nothing for all tests, or the start of some tests' names
   # Not platform.claude.com: it rate-limits datacenter IPs, such as the GitHub runner that runs this.
   passes "Roam reaches Anthropic" podman exec roam curl -sS -m 20 -o /dev/null https://api.anthropic.com/v1/models
   passes "Roam reaches the Parallel MCP" podman exec roam curl -sS -m 20 -o /dev/null https://mcp.parallel.ai/mcp
+  passes "Tailscale sign-in is on" podman exec roam curl -fsS -m 20 -o /dev/null http://127.0.0.1:8787/_pi-roam/sign-in/tailscale/
   heading "Blocked:"
   refused "quick-budget to Roam (machine network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.9.4:8788'
   refused "quick-budget to Roam (front network)" quick-budget 'curl -sS -m 5 --noproxy "*" http://10.89.8.3:8788'
+  # Whoever reaches Roam's door can claim to be the owner (tailscale-sign-in/server.ts). The proxy stands next to that
+  # door, so the proxy must say itself that it refused.
+  passes "quick-budget to Roam (through its proxy)" on_machine quick-budget \
+    '[ "$(curl -s -m 20 -o /dev/null -w "%{http_code}" --noproxy "" -x http://10.89.9.2:8888 http://roam-front.dns.podman:8787/)" = 403 ]'
   refused "quick-budget to another website" quick-budget 'curl -fsS -m 10 https://example.com'
   refused "quick-budget to the Supabase MCP and account API" quick-budget 'curl -sS -m 10 https://mcp.supabase.com/mcp || curl -sS -m 10 https://api.supabase.com'
   refused "quick-budget to the internet without the proxy" quick-budget 'curl -sS -m 5 --noproxy "*" https://github.com'
