@@ -208,6 +208,10 @@ CREATE TABLE categories (
   -- at log time), OFF logs a single row at the full amount. Stored in the
   -- household's base currency regardless of the expense's input currency.
   cap_amount DECIMAL(12, 2),
+  -- The household's own order, the same on every screen. Set by order_categories.
+  -- NULL, as for a new category, comes last, by name. Only the order counts, so
+  -- gaps and equal numbers are harmless.
+  sort_order INTEGER,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT categories_cap_positive CHECK (

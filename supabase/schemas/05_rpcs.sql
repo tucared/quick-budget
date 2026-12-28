@@ -328,12 +328,108 @@ REVOKE EXECUTE ON FUNCTION public.top_up_budget(UUID, DATE, UUID, DECIMAL) FROM 
 GRANT EXECUTE ON FUNCTION public.top_up_budget(UUID, DATE, UUID, DECIMAL) TO authenticated;
 
 -- ============================================================================
+-- ADD MONEY
+-- ============================================================================
+-- Raises one category's allocation from one or more sources, in one
+-- transaction: all of it moves, or nothing. The app decides how much each source
+-- gives (src/lib/add-money.ts); the functions above do each move and check it, so
+-- the rules about the target and the pool live in one place.
+--
+-- A source without a category is the unallocated pool. In a month without a
+-- target there is no pool: then it is new money, which raises the total.
+CREATE OR REPLACE FUNCTION public.add_money(
+  p_household_id UUID,
+  p_budget_month DATE,
+  p_category_id UUID,
+  p_sources JSONB  -- array of {"category_id": uuid or null, "amount": decimal}
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_source JSONB;
+  v_source_id UUID;
+  v_amount DECIMAL(12, 2);
+  v_has_target BOOLEAN;
+BEGIN
+  IF COALESCE(jsonb_array_length(p_sources), 0) = 0 THEN
+    RAISE EXCEPTION 'Pick at least one source';
+  END IF;
+
+  -- Two people adding money at once take turns. The target first, as
+  -- allocate_from_unallocated does, then the allocations in one order: locked
+  -- source by source, two calls could each hold what the other needs.
+  PERFORM 1 FROM monthly_budget_targets
+  WHERE household_id = p_household_id AND budget_month = p_budget_month
+  FOR UPDATE;
+  v_has_target := FOUND;
+
+  PERFORM 1 FROM budget_allocations
+  WHERE household_id = p_household_id AND budget_month = p_budget_month
+  ORDER BY category_id
+  FOR UPDATE;
+
+  FOR v_source IN SELECT * FROM jsonb_array_elements(p_sources)
+  LOOP
+    v_source_id := (v_source->>'category_id')::UUID;
+    v_amount := (v_source->>'amount')::DECIMAL(12, 2);
+
+    IF v_source_id IS NOT NULL THEN
+      PERFORM rebalance_budget(p_household_id, p_budget_month, v_source_id, p_category_id, v_amount);
+    ELSIF v_has_target THEN
+      PERFORM allocate_from_unallocated(p_household_id, p_budget_month, p_category_id, v_amount);
+    ELSE
+      PERFORM top_up_budget(p_household_id, p_budget_month, p_category_id, v_amount);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.add_money(UUID, DATE, UUID, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.add_money(UUID, DATE, UUID, JSONB) TO authenticated;
+
+-- ============================================================================
+-- ORDER CATEGORIES
+-- ============================================================================
+-- Stores the household's own order: the ids as they should be listed. A category
+-- that isn't in it, such as a deactivated one, keeps the number it had.
+CREATE OR REPLACE FUNCTION public.order_categories(p_category_ids UUID[])
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_updated INT;
+BEGIN
+  UPDATE categories c
+  SET sort_order = listed.position
+  FROM unnest(p_category_ids) WITH ORDINALITY AS listed(id, position)
+  WHERE c.id = listed.id;
+
+  -- RLS hides another household's categories, and an id listed twice counts once.
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  IF v_updated <> COALESCE(cardinality(p_category_ids), 0) THEN
+    RAISE EXCEPTION 'Every category must be listed once, and belong to the household';
+  END IF;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.order_categories(UUID[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.order_categories(UUID[]) TO authenticated;
+
+-- ============================================================================
 -- GET EXPENSES AND CATEGORIES
 -- ============================================================================
 -- Combines the two parallel page-load fetches (expenses + active categories)
 -- into a single round trip. Used by /expenses (p_mode = 'recent') and /budget
 -- (p_mode = 'monthly'). SECURITY INVOKER so RLS scopes both tables to the
 -- caller's household via private.get_my_household_id().
+--
+-- The categories come in the order every screen lists them: the shared ones, then
+-- the allowances, each in the household's own order. The app keeps this order.
 CREATE OR REPLACE FUNCTION public.get_expenses_and_categories(
   p_mode TEXT,
   p_limit INT DEFAULT 30,
@@ -377,7 +473,10 @@ BEGIN
     RAISE EXCEPTION 'p_mode must be ''recent'' or ''monthly''';
   END IF;
 
-  SELECT COALESCE(jsonb_agg(to_jsonb(c)), '[]'::jsonb)
+  SELECT COALESCE(
+    jsonb_agg(to_jsonb(c) ORDER BY c.exclude_from_budget_total, c.sort_order NULLS LAST, c.name),
+    '[]'::jsonb
+  )
   INTO v_categories
   FROM categories c
   WHERE c.is_active = TRUE;

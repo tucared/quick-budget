@@ -1,6 +1,6 @@
 -- Changing a budget never loses or creates money.
 --
--- Runs the four functions behind the budget page as a signed-in member, and
+-- Runs the functions behind the budget page as a signed-in member, and
 -- compares the whole month after each one. Everything is rolled back.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
@@ -58,6 +58,13 @@ CREATE FUNCTION pg_temp.allocate(dest TEXT, amount NUMERIC) RETURNS VOID LANGUAG
 $$;
 CREATE FUNCTION pg_temp.top_up(dest TEXT, amount NUMERIC) RETURNS VOID LANGUAGE sql AS $$
   SELECT top_up_budget('a0000000-0000-0000-0000-000000000000', '2020-01-01', pg_temp.cat(dest), amount)
+$$;
+
+-- sources: category (or 'pool') to amount, in the order they are listed
+CREATE FUNCTION pg_temp.add(dest TEXT, sources JSON) RETURNS VOID LANGUAGE sql AS $$
+  SELECT add_money('a0000000-0000-0000-0000-000000000000', '2020-01-01', pg_temp.cat(dest),
+    (SELECT COALESCE(jsonb_agg(jsonb_build_object('category_id', pg_temp.cat(key), 'amount', value::NUMERIC) ORDER BY n), '[]')
+     FROM json_each_text(sources) WITH ORDINALITY AS s(key, value, n)))
 $$;
 
 -- Act as the member from here on.
@@ -158,6 +165,32 @@ SELECT throws_ok($$SELECT pg_temp.rebalance('g', 'a', 100)$$, '23514', NULL,
   'more than the target can''t move to an allowance');
 SELECT is(pg_temp.january(), 'Allowance 50.00, Groceries 100.00', 'the refusal changes no allocation');
 SELECT is(pg_temp.target(), 50.00, 'and not the target');
+SELECT pg_temp.save('{"g": 300, "d": 200, "a": 62.34}', 500);
+
+-- ---------------------------------------------------------------------------
+-- Add money: several sources at once, all of it or nothing
+-- ---------------------------------------------------------------------------
+SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', 440);
+SELECT pg_temp.add('d', '{"pool": 40, "g": 33.50}');
+SELECT is(pg_temp.january(), 'Allowance 50.00, Dining 173.50, Groceries 266.50', 'the pool gives first, a category the rest');
+SELECT is(pg_temp.target(), 440.00, 'and the target stays');
+
+SELECT pg_temp.add('d', '{"g": 6.50, "a": 20}');
+SELECT is(pg_temp.january(), 'Allowance 30.00, Dining 200.00, Groceries 260.00', 'an allowance can be one of the sources');
+SELECT is(pg_temp.target(), 460.00, 'and only its part raises the target');
+
+SELECT throws_ok($$SELECT pg_temp.add('d', '{"g": 10, "a": 30.01}')$$, 'Transfer would result in negative source allocation');
+SELECT throws_ok($$SELECT pg_temp.add('d', '{"g": 10, "pool": 0.01}')$$, 'Amount exceeds unallocated pool (available: 0.00)');
+SELECT throws_ok($$SELECT pg_temp.add('d', '{"g": 10, "b": 5}')$$, 'Category does not belong to household');
+SELECT throws_ok($$SELECT pg_temp.add('d', '{"g": -5}')$$, 'Transfer amount must be positive');
+SELECT throws_ok($$SELECT pg_temp.add('d', '{}')$$, 'Pick at least one source');
+SELECT is(pg_temp.january(), 'Allowance 30.00, Dining 200.00, Groceries 260.00', 'when one source is refused, none gives');
+SELECT is(pg_temp.target(), 460.00, 'and the target stays');
+
+SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', NULL, TRUE);
+SELECT pg_temp.add('d', '{"pool": 25, "g": 10}');
+SELECT is(pg_temp.january(), 'Allowance 50.00, Dining 135.00, Groceries 290.00', 'without a target the pool is new money');
+SELECT is_empty($$SELECT 1 FROM monthly_budget_targets WHERE budget_month = '2020-01-01'$$, 'and the month still has no target');
 SELECT pg_temp.save('{"g": 300, "d": 200, "a": 62.34}', 500);
 
 -- ---------------------------------------------------------------------------
