@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"updated_at": string
+                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"sort_order": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"sort_order"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"sort_order"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -241,11 +241,17 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "allocate_from_unallocated":
+            "add_money":
+{ Args: { "p_budget_month": string,"p_category_id": string,"p_household_id": string,"p_sources": Json }; Returns: undefined
+                           },
+"allocate_from_unallocated":
 { Args: { "p_amount": number,"p_budget_month": string,"p_category_id": string,"p_household_id": string }; Returns: undefined
                            },
 "get_expenses_and_categories":
 { Args: { "p_limit"?: number,"p_mode": string,"p_month"?: string }; Returns: Json
+                           },
+"order_categories":
+{ Args: { "p_category_ids": (string)[] }; Returns: undefined
                            },
 "rebalance_budget":
 { Args: { "p_amount": number,"p_budget_month": string,"p_dest_category_id": string,"p_household_id": string,"p_source_category_id": string }; Returns: undefined
