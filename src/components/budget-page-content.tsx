@@ -19,7 +19,7 @@ const BudgetBurndownChartClient = dynamic(
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { MonthNavigator } from "@/components/month-navigator"
 import { BudgetEditDialog } from "@/components/budget-edit-dialog"
-import { RebalanceDialog } from "@/components/rebalance-dialog"
+import { AddFundsDialog } from "@/components/add-funds-dialog"
 import { CategoryExpenseDialog } from "@/components/category-expense-dialog"
 import { Button } from "@/components/ui/button"
 import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
@@ -47,8 +47,8 @@ interface MonthState {
   newestReload: symbol | null
   error: string
   editor: "closed" | "waiting" | "open"
-  rebalanceOpen: boolean
-  rebalanceDestId: string | null
+  addFundsOpen: boolean
+  addFundsToId: string | null
   selectedCategoryId: string | null
   categoryExpenseDialogOpen: boolean
 }
@@ -57,8 +57,8 @@ const UNTOUCHED = {
   newestReload: null,
   error: "",
   editor: "closed",
-  rebalanceOpen: false,
-  rebalanceDestId: null,
+  addFundsOpen: false,
+  addFundsToId: null,
   selectedCategoryId: null,
   categoryExpenseDialogOpen: false,
 } as const
@@ -116,9 +116,8 @@ export function BudgetPageContent({
   // Money can only be moved in the current month, so only that needs empty rows.
   const categoryRows =
     isCurrentMonth && target && budgets.length === 0 ? emptySharedRows(categories, budgetMonth) : budgets
-  const selectedBudget = state.selectedCategoryId
-    ? ([...categoryRows, ...allowances].find((b) => b.category_id === state.selectedCategoryId) ?? null)
-    : null
+  const allRows = [...categoryRows, ...allowances]
+  const rowOf = (categoryId: string | null) => allRows.find((b) => b.category_id === categoryId) ?? null
 
   // One reload for everything, so that the newest answer is always complete.
   function reload() {
@@ -166,7 +165,7 @@ export function BudgetPageContent({
 
   const handleAddFunds = useCallback((e: React.MouseEvent, budget: BudgetSummary) => {
     e.stopPropagation()
-    update({ rebalanceDestId: budget.category_id, rebalanceOpen: true })
+    update({ addFundsToId: budget.category_id, addFundsOpen: true })
   }, [update])
 
   const isEmpty = budgets.length === 0 && !target
@@ -225,8 +224,8 @@ export function BudgetPageContent({
           {/* Burndown Chart */}
           <BudgetBurndownChartClient
             budgets={budgets}
-            currentMonth={budgetMonth}
-            initialExpenses={expenses}
+            budgetMonth={budgetMonth}
+            expenses={expenses}
             planned={planned}
           />
 
@@ -283,23 +282,22 @@ export function BudgetPageContent({
           initialTarget={target}
         />
 
-        {/* Rebalance Dialog */}
-        <RebalanceDialog
-          open={state.rebalanceOpen}
-          onOpenChange={(open) => update(open ? { rebalanceOpen: true } : { rebalanceOpen: false, rebalanceDestId: null })}
-          onSuccess={reload}
-          budgets={[...categoryRows, ...allowances]}
+        {/* Add Funds Dialog */}
+        <AddFundsDialog
+          open={state.addFundsOpen}
+          onOpenChange={(open) => update({ addFundsOpen: open })}
+          onMoved={reload}
+          dest={rowOf(state.addFundsToId)}
+          month={{ budgets: allRows, target: targetSummary }}
           householdId={householdId}
           budgetMonth={budgetMonth}
-          initialDestId={state.rebalanceDestId}
-          target={targetSummary}
         />
 
         {/* Category Expense Detail Dialog */}
         <CategoryExpenseDialog
           open={state.categoryExpenseDialogOpen}
           onOpenChange={(open) => update({ categoryExpenseDialogOpen: open })}
-          budget={selectedBudget}
+          budget={rowOf(state.selectedCategoryId)}
           budgetMonth={budgetMonth}
           allExpenses={expenses}
           categories={categories}
