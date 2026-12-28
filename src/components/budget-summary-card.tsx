@@ -1,4 +1,5 @@
 import { Card, CardContent } from "@/components/ui/card"
+import { PaceBar } from "@/components/pace-bar"
 import { CopyAmountButton } from "@/components/copy-amount-button"
 import type { BudgetSummary } from "@/lib/types"
 import { formatCurrency, formatNumber } from "@/lib/currency"
@@ -18,13 +19,15 @@ interface BudgetSummaryCardProps {
 
 export function BudgetSummaryCard({ budgets, planned, hasTarget, budgetMonth, baseCurrency = "EUR" }: BudgetSummaryCardProps) {
   const totalSpent = round2(budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0))
-  const { remaining, percentage, status, label } = budgetPace({ planned, spent: totalSpent, budgetMonth, today: useToday() })
+  const { remaining, percentage, status, pace } = budgetPace({ planned, spent: totalSpent, budgetMonth, today: useToday() })
   const style = PACE_STYLES[status]
+  // Whole, and never better than it is.
+  const abovePace = pace && Math.ceil(pace.above)
 
   return (
     <Card className={`border-l-4 ${style.border} ${style.bg}`}>
       <CardContent className="pt-4 pb-4">
-        {/* Hero: remaining amount, with the pace status lifted to the top-right */}
+        {/* Hero: remaining amount, and opposite it how far that is from the pace */}
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <div className="text-xs text-muted-foreground mb-0.5 font-medium">Remaining this month</div>
@@ -32,18 +35,23 @@ export function BudgetSummaryCard({ budgets, planned, hasTarget, budgetMonth, ba
               {formatCurrency(remaining, 2, baseCurrency)}
             </div>
           </div>
-          <span className={`shrink-0 text-xs font-medium ${style.text}`}>
-            {label}
-          </span>
+          {abovePace !== null && (
+            <div className="shrink-0 text-right">
+              <div className="text-xs text-muted-foreground mb-0.5 font-medium">
+                {abovePace > 0 ? "Above pace" : abovePace < 0 ? "Under pace" : "On pace"}
+              </div>
+              {abovePace !== 0 && (
+                // As high as the amount opposite, to stand on the same line.
+                <div className={`text-lg leading-9 font-semibold ${style.text}`}>
+                  {formatCurrency(Math.abs(abovePace), 0, baseCurrency)}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Progress bar */}
-        <div className="h-1.5 bg-foreground/10 rounded-full overflow-hidden mb-2">
-          <div
-            className={`h-full transition-all duration-300 ${style.indicator}`}
-            style={{ width: `${Math.min(percentage ?? 0, 100)}%` }}
-          />
-        </div>
+        <PaceBar spent={percentage ?? 0} pace={pace?.percentage ?? null} indicator={style.indicator} className="h-1.5 mb-2" />
 
         <div className="flex items-center text-xs text-muted-foreground">
           <span>

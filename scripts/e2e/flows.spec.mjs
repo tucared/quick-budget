@@ -96,7 +96,8 @@ test("Expense in the base currency, in the list and in its category", async ({ p
 
   await page.goto("/budget")
   await page.getByRole("button", { name: /Groceries/ }).click()
-  await expect(page.getByRole("dialog").getByText(description)).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Groceries/ })).toBeVisible()
+  await expect(expenseCard(page, description)).toBeVisible()
 })
 
 test("Expense in the secondary currency is converted", async ({ page, db, description }) => {
@@ -174,12 +175,12 @@ rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ pa
   await expect(page.getByText("€0,00 of €150,00 spent")).toBeVisible()
 
   await allowance.getByTitle("Add funds to this category").click()
-  const dialog = page.getByRole("dialog", { name: "Add funds to User One Allowance" })
-  await dialog.getByRole("button", { name: "Other", exact: true }).click()
-  await dialog.getByLabel("Amount input").fill("8000")
-  await dialog.getByRole("button", { name: /Groceries/ }).click()
-  await dialog.getByRole("button", { name: "Add €30,00" }).click()
-  await expect(dialog).toBeHidden()
+  await expect(page.getByRole("heading", { name: "Add funds" })).toBeVisible()
+  await page.getByRole("button", { name: "Other", exact: true }).click()
+  await page.getByLabel("Amount input").fill("8000")
+  await page.getByRole("button", { name: /Groceries/ }).click()
+  await page.getByRole("button", { name: "Add €30,00" }).click()
+  await expect(page.getByRole("heading", { name: "Add funds" })).toBeHidden()
 
   await expect(groceries).toContainText("€70,00")
   await expect(allowance).toContainText("€80,00")

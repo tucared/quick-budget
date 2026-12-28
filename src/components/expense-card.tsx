@@ -1,12 +1,10 @@
 "use client"
 
 import { memo } from "react"
-import { format } from "date-fns"
 import { Pencil, Trash2 } from "lucide-react"
 import type { Category } from "@/lib/types"
 import { formatCurrency } from "@/lib/currency"
 import { useCurrency } from "@/lib/contexts/user-context"
-import { parseLocalDate } from "@/lib/date-utils"
 
 interface ExpenseCardExpense {
   id: string
@@ -25,8 +23,6 @@ interface ExpenseCardProps {
   category: Category | null | undefined
   isShowingDelete: boolean
   isDeleting: boolean
-  /** Show date + cash inline below description (dialog view). Default: show cash-only badge (list view). */
-  showDate?: boolean
   /** When inside a per-category drill-down, surface the split membership. */
   showSplitBadge?: boolean
   /** When set, this row was mirrored from the named Tricount: tag it with that
@@ -42,7 +38,6 @@ function ExpenseCardImpl({
   category,
   isShowingDelete,
   isDeleting,
-  showDate = false,
   showSplitBadge = false,
   importedFrom = null,
   onCardClick,
@@ -99,11 +94,6 @@ function ExpenseCardImpl({
                     </span>
                   )}
                 </div>
-                {showDate && (
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {format(parseLocalDate(expense.expense_date), "MMM d, yyyy")}
-                  </div>
-                )}
               </div>
               <div className="relative flex items-start">
                 <div

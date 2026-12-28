@@ -5,59 +5,45 @@ import { budgetPace, PACE_STYLES, type PaceInput } from "@/lib/budget-pace"
 const pace = (spent: number, rest: Partial<PaceInput> = {}) =>
   budgetPace({ planned: 100, spent, budgetMonth: "2026-06-01", today: "2026-07-10", ...rest })
 
-describe("budgetPace: thresholds", () => {
-  it.each([
-    [0, "On track"],
-    [75, "On track"],
-    [99.99, "On track"],
-    [100, "Fully used"],
-    [100.01, "Overspent"],
-    [150, "Overspent"],
-  ])("%s of 100 spent: %s", (spent, label) => {
-    expect(pace(spent)).toMatchObject({ label, percentage: spent })
+describe("budgetPace: another month", () => {
+  it("is on track until it is overspent, whatever part of it is used", () => {
+    for (const today of ["2026-05-31", "2026-07-01", "2025-06-01"]) {
+      for (const spent of [0, 60, 99.99, 100]) {
+        expect(pace(spent, { today })).toMatchObject({ status: "on_track", percentage: spent, pace: null })
+      }
+      expect(pace(100.01, { today })).toMatchObject({ status: "over", pace: null })
+    }
   })
 })
 
 describe("budgetPace: today's pace", () => {
-  // June 10: a third of the month, so ahead above 36.67%.
-  const today = "2026-06-10"
-
   it.each([
-    [36, "On track"],
-    [37, "Above pace"],
-    [80, "Above pace"],
-    [96, "Above pace"],
-    [100, "Fully used"],
-    [120, "Overspent"],
-  ])("%s of 100 spent on day 10 of 30: %s", (spent, label) => {
-    expect(pace(spent, { today }).label).toBe(label)
+    [33.33, "on_track", 0],
+    [33.34, "ahead", 0.01],
+    [20, "on_track", -13.33],
+    [100, "ahead", 66.67],
+    [120, "over", 86.67],
+  ])("%s of 100 spent on day 10 of 30: %s", (spent, status, above) => {
+    const result = pace(spent, { today: "2026-06-10" })
+    expect(result.status).toBe(status)
+    expect(result.pace?.above).toBe(above)
+    expect(result.pace?.percentage).toBeCloseTo(33.33)
   })
 
-  it("is on track with nearly all of it spent on the last days", () => {
-    expect(pace(98, { today: "2026-06-29" }).label).toBe("On track")
-    expect(pace(98, { today: "2026-06-26" }).label).toBe("Above pace")
+  it("allows for all of the plan on the last day", () => {
+    expect(pace(100, { today: "2026-06-30" }).status).toBe("on_track")
+    expect(pace(98, { today: "2026-06-29" }).status).toBe("ahead")
   })
 
   it("compares with the days of the budget month", () => {
-    // Ahead above 55% with 28 days. With 30 it would be 51.3%.
-    const february = { budgetMonth: "2026-02-01", today: "2026-02-14" }
-    expect(pace(54, february).label).toBe("On track")
-    expect(pace(56, february).label).toBe("Above pace")
-  })
-
-  it("has no pace in a past or future month, nor in the same month of another year", () => {
-    for (const other of ["2026-05-31", "2026-07-01", "2025-06-01"]) {
-      expect(pace(99, { today: other }).label).toBe("On track")
-    }
+    expect(pace(50, { budgetMonth: "2026-02-01", today: "2026-02-14" }).pace).toEqual({ percentage: 50, above: 0 })
   })
 })
 
 describe("budgetPace: exact cents", () => {
   it("is exactly zero, and not overspent, where floats are just below it", () => {
     expect(0.3 - (0.1 + 0.2)).toBeLessThan(0)
-    const result = budgetPace({ planned: 0.3, spent: 0.1 + 0.2, budgetMonth: "2026-06-01", today: "2026-06-10" })
-    expect(result.remaining).toBe(0)
-    expect(result.label).toBe("Fully used")
+    expect(pace(0.1 + 0.2, { planned: 0.3 })).toMatchObject({ remaining: 0, status: "on_track" })
     expect(pace(0.7 + 0.1, { planned: 0.8 }).remaining).toBe(0)
   })
 
@@ -67,16 +53,16 @@ describe("budgetPace: exact cents", () => {
 })
 
 describe("budgetPace: nothing planned", () => {
-  it("is neutral, without label or percentage, as long as nothing is spent", () => {
+  it("is neutral, without percentage or pace, as long as nothing is spent", () => {
     for (const today of ["2026-06-10", "2026-07-10"]) {
       const result = pace(0, { planned: 0, today })
-      expect(result).toEqual({ remaining: 0, percentage: null, status: "unplanned", label: null })
+      expect(result).toEqual({ remaining: 0, percentage: null, status: "unplanned", pace: null })
       expect(PACE_STYLES[result.status].text).toBe("text-muted-foreground")
     }
   })
 
-  it("is overspent by any spending, still without a percentage", () => {
-    expect(pace(5, { planned: 0 })).toEqual({ remaining: -5, percentage: null, status: "over", label: "Overspent" })
+  it("is overspent by any spending", () => {
+    expect(pace(5, { planned: 0 })).toEqual({ remaining: -5, percentage: null, status: "over", pace: null })
   })
 
   it("is neutral when refunds exceed the spending", () => {

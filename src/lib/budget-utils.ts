@@ -1,7 +1,4 @@
-import { getDaysInMonth } from "date-fns"
-import type { BudgetSummary, Category, Expense } from "@/lib/types"
-import { parseLocalDate } from "@/lib/date-utils"
-import { round2 } from "@/lib/split-utils"
+import type { BudgetSummary, Category } from "@/lib/types"
 
 /**
  * Partition budget_summary rows into budgets vs allowances by the
@@ -80,34 +77,3 @@ export function emptySharedRows(categories: Category[], budgetMonth: string): Bu
       percent_spent: 0,
     }))
 }
-
-export interface DailySpendingPoint {
-  dateKey: string
-  total: number
-}
-
-export function computeDailySpending(expenses: Expense[], budgetMonth: string): DailySpendingPoint[] {
-  const monthStart = parseLocalDate(budgetMonth)
-  const daysInMonth = getDaysInMonth(monthStart)
-  const monthPrefix = budgetMonth.slice(0, 7)
-
-  const totals = new Map<string, number>()
-  for (const exp of expenses) {
-    if (!exp.expense_date.startsWith(monthPrefix)) continue
-    totals.set(exp.expense_date, (totals.get(exp.expense_date) ?? 0) + exp.converted_amount)
-  }
-
-  const points: DailySpendingPoint[] = []
-  const year = monthStart.getFullYear()
-  const month = String(monthStart.getMonth() + 1).padStart(2, "0")
-  for (let day = 1; day <= daysInMonth; day++) {
-    const dd = String(day).padStart(2, "0")
-    const dateKey = `${year}-${month}-${dd}`
-    points.push({
-      dateKey,
-      total: round2(totals.get(dateKey) ?? 0),
-    })
-  }
-  return points
-}
-

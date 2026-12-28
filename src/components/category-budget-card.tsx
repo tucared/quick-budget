@@ -4,6 +4,7 @@ import type { BudgetSummary } from "@/lib/types"
 import { formatCurrency, formatNumber } from "@/lib/currency"
 import { budgetPace, PACE_STYLES } from "@/lib/budget-pace"
 import { useToday } from "@/lib/contexts/today-context"
+import { PaceBar } from "@/components/pace-bar"
 import { CopyAmountButton } from "@/components/copy-amount-button"
 
 interface CategoryBudgetCardProps {
@@ -17,6 +18,9 @@ interface CategoryBudgetCardProps {
   // line in the financial journal).
   copySpent?: boolean
   additionalAmount?: number
+  // Money about to be added to the allocation: the card shows how it will be, and
+  // what is left now and after.
+  addedFunds?: number
   loading?: boolean
   // Single-line variant for the expense form: keeps the progress bar (subtly)
   // and the projected "X left" figure, dropping the percentage / spent-allocated
@@ -47,6 +51,7 @@ function CategoryBudgetCardImpl({
   onAddFunds,
   copySpent = false,
   additionalAmount = 0,
+  addedFunds = 0,
   loading = false,
   compact = false,
   showFraction = false,
@@ -102,7 +107,7 @@ function CategoryBudgetCardImpl({
     )
   }
 
-  const allocated = Number(budget.allocated_amount)
+  const allocated = Number(budget.allocated_amount) + addedFunds
   const spent = Number(budget.spent_amount)
   const stored = { planned: allocated, spent, budgetMonth: budget.budget_month!, today }
   const { remaining, percentage } = budgetPace(stored)
@@ -112,6 +117,15 @@ function CategoryBudgetCardImpl({
   const additionalPercent = (after.percentage ?? 0) - currentPercent
   const style = PACE_STYLES[after.status]
   const willOverspend = after.status === "over"
+  const bar = (height: string) => (
+    <PaceBar
+      spent={currentPercent}
+      adding={additionalPercent}
+      pace={after.pace?.percentage ?? null}
+      indicator={style.indicator}
+      className={height}
+    />
+  )
 
   const isClickable = !!onClick
 
@@ -139,18 +153,7 @@ function CategoryBudgetCardImpl({
             </span>
           </div>
         </div>
-        <div className="h-1 bg-border rounded-full overflow-hidden flex">
-          <div
-            className={`h-full transition-all duration-300 ${style.indicator}`}
-            style={{ width: `${Math.min(currentPercent, 100)}%` }}
-          />
-          {additionalAmount > 0 && (
-            <div
-              className={`h-full transition-all duration-300 ${style.indicator} opacity-50`}
-              style={{ width: `${Math.min(additionalPercent, 100 - Math.min(currentPercent, 100))}%` }}
-            />
-          )}
-        </div>
+        {bar("h-1")}
       </div>
     )
   }
@@ -190,18 +193,7 @@ function CategoryBudgetCardImpl({
 
       {/* Progress bar + percentage */}
       <div className="flex items-center gap-2 mb-1.5">
-        <div className="flex-1 h-1.5 bg-border rounded-full overflow-hidden flex">
-          <div
-            className={`h-full transition-all duration-300 ${style.indicator}`}
-            style={{ width: `${Math.min(currentPercent, 100)}%` }}
-          />
-          {additionalAmount > 0 && (
-            <div
-              className={`h-full transition-all duration-300 ${style.indicator} opacity-50`}
-              style={{ width: `${Math.min(additionalPercent, 100 - Math.min(currentPercent, 100))}%` }}
-            />
-          )}
-        </div>
+        {bar("flex-1 h-1.5")}
         {after.percentage !== null && (
           <span className={`text-xs font-semibold ${style.text} shrink-0`}>
             {formatNumber(after.percentage, 0)}%
@@ -218,6 +210,9 @@ function CategoryBudgetCardImpl({
           {copySpent && <CopyAmountButton amount={spent} label={`${budget.category_name} spent`} />}
         </span>
         <span>
+          {addedFunds > 0 && (
+            <span className="text-muted-foreground">{formatCurrency(remaining - addedFunds, 2, baseCurrency)} → </span>
+          )}
           <span className="font-semibold">{formatCurrency(remaining, 2, baseCurrency)} left</span>
         </span>
       </div>

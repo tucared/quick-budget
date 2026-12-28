@@ -8,24 +8,25 @@ import { burndown } from "@/lib/burndown"
 import { useToday } from "@/lib/contexts/today-context"
 import type { BudgetSummary, Expense } from "@/lib/types"
 
-interface BudgetBurndownChartClientProps {
+interface BurndownChartProps {
+  /** The categories it is about: the shared ones, or a single one. */
   budgets: BudgetSummary[]
   budgetMonth: string // "2026-01-01" format
   expenses: Expense[]
-  /** The monthly target, or without one the sum of the allocations. */
+  /** One category's allocation. For the shared ones the target, or without one the sum of the allocations. */
   planned: number
 }
 
-/** Shows the trend, not amounts: those are on the summary card, whose color it shares. */
-export function BudgetBurndownChartClient({ budgets, budgetMonth, expenses, planned }: BudgetBurndownChartClientProps) {
+/** Shows the trend, not amounts: those are on the card above it, whose color it shares. */
+export function BurndownChart({ budgets, budgetMonth, expenses, planned }: BurndownChartProps) {
   const today = useToday()
 
-  const { days, steps, weekends } = useMemo(() => {
-    const shared = new Set(budgets.map((b) => b.category_id))
-    return burndown(expenses.filter((e) => shared.has(e.category_id)), planned, budgetMonth, today)
+  const { days, points, weekends } = useMemo(() => {
+    const ids = new Set(budgets.map((b) => b.category_id))
+    return burndown(expenses.filter((e) => ids.has(e.category_id)), planned, budgetMonth, today)
   }, [budgets, expenses, planned, budgetMonth, today])
 
-  if (budgets.length === 0) return null
+  if (budgets.length === 0 || planned <= 0) return null
 
   const spent = budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0)
   const { status } = budgetPace({ planned, spent, budgetMonth, today })
@@ -44,7 +45,7 @@ export function BudgetBurndownChartClient({ budgets, budgetMonth, expenses, plan
           className={`h-[132px] ${PACE_STYLES[status].text}`}
         >
           <ResponsiveContainer width="100%" height={132}>
-            <LineChart data={steps} margin={{ top: 2, right: 1, left: 1, bottom: 0 }} accessibilityLayer={false}>
+            <LineChart data={points} margin={{ top: 2, right: 1, left: 1, bottom: 0 }} accessibilityLayer={false}>
               {weekends.map(({ from, to }) => (
                 <ReferenceArea key={from} x1={from} x2={to} fill="var(--muted)" fillOpacity={0.6} />
               ))}
@@ -68,7 +69,7 @@ export function BudgetBurndownChartClient({ budgets, budgetMonth, expenses, plan
                 strokeDasharray="5 5"
               />
               <Line
-                type="stepAfter"
+                type="monotone"
                 dataKey="remaining"
                 stroke="currentColor"
                 strokeWidth={2}

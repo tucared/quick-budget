@@ -1,15 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { format, subDays } from "date-fns"
 import { Search, X } from "lucide-react"
 import type { Expense, ExpenseListItem, ExpenseWithDetails, Category } from "@/lib/types"
 import { isSplitGroup } from "@/lib/types"
 import { groupSplitSiblings, partitionSplitSiblings } from "@/lib/split-utils"
-import { useToday } from "@/lib/contexts/today-context"
-import { parseLocalDate } from "@/lib/date-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
+import { ExpenseDay } from "@/components/expense-day"
 import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { Input } from "@/components/ui/input"
 import { EXPENSE_COLUMNS, withSyncedFrom } from "@/lib/client/data"
@@ -226,23 +224,16 @@ export function ExpenseListClient({
     [visibleExpenses],
   )
 
-  const today = useToday()
-  const yesterday = format(subDays(parseLocalDate(today), 1), "yyyy-MM-dd")
-
   // Group items by date (using the primary row's date for split groups).
-  const groupedItems: { label: string; items: ExpenseListItem[] }[] = []
+  const groupedItems: { date: string; items: ExpenseListItem[] }[] = []
   const seenDates = new Map<string, number>()
 
   for (const item of visibleItems) {
     const sampleExpense = isSplitGroup(item) ? item.siblings[0] : item
     const dateKey = sampleExpense.expense_date
     if (!seenDates.has(dateKey)) {
-      let label: string
-      if (dateKey === today) label = "Today"
-      else if (dateKey === yesterday) label = "Yesterday"
-      else label = format(parseLocalDate(dateKey), "EEE, MMM d")
       seenDates.set(dateKey, groupedItems.length)
-      groupedItems.push({ label, items: [] })
+      groupedItems.push({ date: dateKey, items: [] })
     }
     groupedItems[seenDates.get(dateKey)!].items.push(item)
   }
@@ -319,12 +310,8 @@ export function ExpenseListClient({
         <div className="text-center py-8 text-sm text-muted-foreground">Searching…</div>
       )}
 
-      {groupedItems.map(({ label, items }) => (
-        <div key={label} className="mb-4">
-          <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70 mb-1.5 px-1">
-            {label}
-          </div>
-          <div className="divide-y divide-border">
+      {groupedItems.map(({ date, items }) => (
+        <ExpenseDay key={date} date={date}>
             {items.map((item) => {
               if (isSplitGroup(item)) {
                 const { primary, overflow } = partitionSplitSiblings(item, categoryExcludeFlags)
@@ -358,8 +345,7 @@ export function ExpenseListClient({
                 />
               )
             })}
-          </div>
-        </div>
+        </ExpenseDay>
       ))}
 
       {!isSearchMode && hasMore && (
