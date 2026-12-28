@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, memo, useCallback, useMemo, useState } from "react"
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { format } from "date-fns"
 import { EditExpenseSheet } from "@/components/edit-expense-sheet"
 import { Notice } from "@/components/ui/notice"
@@ -18,14 +18,18 @@ import { isSplitGroup, type Category, type Expense, type ExpenseWithDetails } fr
 interface ExpenseListProps {
   expenses: ExpenseWithDetails[]
   categories: Category[]
-  /** They are all of one category, and one month: then it isn't repeated, and a split shows only its half. */
-  oneCategory?: boolean
+  /**
+   * Lists those of one category, in one month: then neither is repeated, and a split
+   * shows only its half. Give the other expenses too: the other half is among them.
+   */
+  onlyCategoryId?: string
   onSaved: (saved: Expense[]) => void
   onDeleted: (ids: string[]) => void
 }
 
 /** Expenses, newest first. Tapping one opens it to edit or delete, unless it is synced. */
-export function ExpenseList({ expenses, categories, oneCategory = false, onSaved, onDeleted }: ExpenseListProps) {
+export function ExpenseList({ expenses, categories, onlyCategoryId, onSaved, onDeleted }: ExpenseListProps) {
+  const oneCategory = onlyCategoryId !== undefined
   const today = useToday()
   const [editing, setEditing] = useState<Expense[] | null>(null)
   const [error, setError] = useState("")
@@ -36,7 +40,9 @@ export function ExpenseList({ expenses, categories, oneCategory = false, onSaved
     const newestFirst = expenses.toSorted(
       (a, b) => b.expense_date.localeCompare(a.expense_date) || b.created_at.localeCompare(a.created_at)
     )
-    const items = oneCategory ? newestFirst : groupSplitSiblings(newestFirst)
+    const items = onlyCategoryId
+      ? newestFirst.filter((expense) => expense.category_id === onlyCategoryId)
+      : groupSplitSiblings(newestFirst)
     return items.map((item) => {
       if (!isSplitGroup(item)) return { rows: [item], category: byId.get(item.category_id) }
       const { primary, overflow } = partitionSplitSiblings(item, isAllowance)
@@ -46,15 +52,25 @@ export function ExpenseList({ expenses, categories, oneCategory = false, onSaved
         paidBy: byId.get(overflow.category_id),
       }
     })
-  }, [expenses, categories, oneCategory])
+  }, [expenses, categories, onlyCategoryId])
+
+  // Of the newest tap: an answer for an earlier one must not replace what is open.
+  const newestTap = useRef(0)
+  // Read when tapped, so that `edit` stays the same and the rows don't render again.
+  const expensesRef = useRef(expenses)
+  useEffect(() => { expensesRef.current = expenses }, [expenses])
 
   const edit = useCallback(async (rows: Expense[]) => {
+    const tap = ++newestTap.current
     setError("")
     const [row] = rows
     if (rows.length === 2 || !row.split_group_id) return setEditing(rows)
-    // The other half isn't in the list: it is in another category, or on another
-    // page. Never edit half a split.
+    const halves = expensesRef.current.filter((expense) => expense.split_group_id === row.split_group_id)
+    if (halves.length >= 2) return setEditing(halves.slice(0, 2))
+    // The other half isn't here: a search by category finds only one, and a page can
+    // end between them. Never edit half a split.
     const { data, error: failed } = await fetchSplit(createClient(), row.split_group_id)
+    if (tap !== newestTap.current) return
     if (!data) return setError(getErrorMessage(failed))
     setEditing(data.length >= 2 ? data.slice(0, 2) : rows)
   }, [])
@@ -62,6 +78,7 @@ export function ExpenseList({ expenses, categories, oneCategory = false, onSaved
   return (
     <>
       <Notice>{error}</Notice>
+      {oneCategory && lines.length === 0 && <p className="py-2 text-xs text-muted-foreground">None this month</p>}
       {lines.map(({ rows, category, paidBy }, i) => {
         const date = rows[0].expense_date
         const previous = i === 0 ? today : lines[i - 1].rows[0].expense_date
@@ -124,8 +141,10 @@ const ExpenseRow = memo(function ExpenseRow({ rows, day, category, paidBy, showI
       }
       title={first.description || category?.name || "Uncategorized"}
       note={
-        (paidBy || notes.length > 0) && (
+        (showIcon || paidBy || notes.length > 0) && (
           <>
+            {/* The icon and the title don't say it to a screen reader. */}
+            {showIcon && first.description && <span className="sr-only">in {category?.name ?? "no category"} </span>}
             {paidBy && (
               <>
                 <span aria-hidden>{paidBy.icon} </span>

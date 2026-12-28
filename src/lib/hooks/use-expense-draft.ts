@@ -23,19 +23,23 @@ interface Draft {
   applyCap: boolean
   /** The allowance picked for that, now or for the last split. */
   overflowCategoryId: string | null
-  date: string
+  /** Null until one is picked: then it is today's, also when that changes. */
+  date: string | null
   isCash: boolean
   description: string
 }
 
 /** What saving would do to a category. The amounts are null until they are loaded. */
 interface Effect {
-  category: Category
+  categoryId: string
+  /** Empty until it is known, for a category that was deactivated since. */
+  name: string
+  icon: string
   amounts: CategoryImpact | null
 }
 
 export interface ExpenseDraft {
-  draft: Draft
+  draft: Draft & { date: string }
   change: (change: Partial<Omit<Draft, "applyCap" | "overflowCategoryId">>) => void
   /** The amount in the base currency. Null when it was entered in it, or there is no rate yet. */
   converted: Cents | null
@@ -80,7 +84,7 @@ export function useExpenseDraft({ categories, opened, refreshSignal = 0, onSaved
   const { baseCurrency, secondaryCurrency } = useCurrencies()
   const today = useToday()
 
-  const [draft, setDraft] = useState<Draft>(() => {
+  const [fields, setDraft] = useState<Draft>(() => {
     const first = opened?.rows[0]
     return {
       amount: ZERO,
@@ -89,14 +93,18 @@ export function useExpenseDraft({ categories, opened, refreshSignal = 0, onSaved
       applyCap: true,
       overflowCategoryId: null,
       ...opened?.entry,
-      date: first?.expense_date ?? today,
+      date: first?.expense_date ?? null,
       isCash: first?.is_cash ?? false,
-      description: first?.description ?? "",
+      // An older one can have line breaks, which the field would drop without a trace.
+      description: (first?.description ?? "").replace(/\s*\n\s*/g, " "),
     }
   })
   const [status, setStatus] = useState<ExpenseDraft["status"]>("editing")
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+  // Not kept from the first render: while hydrating, today is the server's, which
+  // can be another day than the person's.
+  const draft = { ...fields, date: fields.date ?? today }
   const { currency, date } = draft
 
   function change(changed: Partial<Draft>) {
@@ -150,9 +158,10 @@ export function useExpenseDraft({ categories, opened, refreshSignal = 0, onSaved
   const budgetMonth = `${monthPrefix(date)}-01`
   const rows = useBudgetRows(budgetMonth, useDebouncedValue(refreshSignal, 500))
   const effectOn = (categoryId: string | null): Effect | null => {
-    const category = categories.find((c) => c.id === categoryId)
-    if (!category) return null
-    return { category, amounts: rows && impactOn(category, plan, { budgetMonth, today, rows }, opened) }
+    if (!categoryId) return null
+    const amounts = rows && impactOn(categoryId, plan, { budgetMonth, today, rows, categories }, opened)
+    const { name, icon } = categories.find((c) => c.id === categoryId) ?? amounts?.before ?? { name: "", icon: "" }
+    return { categoryId, name, icon, amounts }
   }
 
   const allowances = useMemo(() => categories.filter((c) => c.exclude_from_budget_total), [categories])

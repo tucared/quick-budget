@@ -1,13 +1,10 @@
 import { redirect } from "next/navigation"
 import { CategoryOrder } from "@/components/category-order"
 import { Page, PageHeader } from "@/components/ui/page"
-import { getExpensesAndCategories, getServerUser } from "@/lib/server/data"
+import { getCategories, getServerUser } from "@/lib/server/data"
 
 export default async function CategoryOrderPage() {
-  const [user, { categories }] = await Promise.all([
-    getServerUser(),
-    getExpensesAndCategories({ mode: "recent", limit: 1 }),
-  ])
+  const [user, categories] = await Promise.all([getServerUser(), getCategories()])
   if (!user) redirect("/login")
 
   return (

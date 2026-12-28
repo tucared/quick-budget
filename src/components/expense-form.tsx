@@ -19,7 +19,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, refreshSignal }
   // picked one, while the form is being filled in.
   const [categories] = useState(initialCategories)
   const amountRef = useRef<HTMLInputElement>(null)
-  const descriptionRef = useRef<HTMLInputElement>(null)
   const form = useExpenseDraft({
     categories,
     refreshSignal,
@@ -36,14 +35,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, refreshSignal }
         if (form.canSave) void form.save()
       }}
     >
-      <ExpensePanel
-        form={form}
-        categories={categories}
-        autoFocus
-        amountRef={amountRef}
-        onAmountEnter={() => descriptionRef.current?.focus()}
-        descriptionRef={descriptionRef}
-      />
+      <ExpensePanel form={form} categories={categories} amountRef={amountRef} autoFocus />
       <Button type="submit" className="mt-4 w-full" disabled={!form.canSave}>
         <span aria-live="polite">
           {form.status === "saving" ? "Saving…" : form.status === "saved" ? "Saved" : "Save"}

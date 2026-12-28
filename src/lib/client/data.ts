@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { nextMonthString } from "@/lib/date-utils"
-import { POOL, type MoneyPlan } from "@/lib/add-money"
+import { pickedSources, POOL, type MoneyPlan } from "@/lib/add-money"
 import type { ExpensePart } from "@/lib/expense-plan"
 import { PAGE_SIZE } from "@/lib/expense-rows"
 import { toDecimal, type Cents } from "@/lib/money"
@@ -147,19 +147,19 @@ export async function fetchMonthlyExpenses(
   return { data: data && withSyncedFrom(data), error }
 }
 
-/** Raises a category's allocation from the sources of a plan: all of it, or on an error nothing. */
+/** Carries out a plan that misses nothing: all of it, or on an error nothing. */
 export async function addMoney(
   supabase: SupabaseClient,
   to: { householdId: string; budgetMonth: string; categoryId: string },
-  takes: MoneyPlan["takes"]
+  plan: MoneyPlan
 ): Promise<{ error: unknown }> {
   return supabase.rpc("add_money", {
     p_household_id: to.householdId,
     p_budget_month: to.budgetMonth,
     p_category_id: to.categoryId,
-    p_sources: takes.map(({ id, amount }) => ({
+    p_sources: pickedSources(plan).map(({ id, gives }) => ({
       category_id: id === POOL ? null : id,
-      amount: toDecimal(amount),
+      amount: toDecimal(gives),
     })),
   })
 }
@@ -224,7 +224,7 @@ export async function saveExpense(
   })
 }
 
-/** Deletes an expense, of a split both halves, and gives the ids that are gone. */
+/** Deletes an expense, of a split both halves. Gives the ids it found: none when it was gone already. */
 export async function deleteExpense(
   supabase: SupabaseClient,
   expense: Expense

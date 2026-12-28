@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { AddMoney } from "@/components/add-money"
 import { ExpenseList } from "@/components/expense-list"
 import { BigNumber } from "@/components/ui/big-number"
@@ -23,16 +23,13 @@ interface CategorySheetProps {
   onClose: () => void
   /** Something was saved: load the month again. */
   onChanged: () => void
+  onDeleted: (ids: string[]) => void
 }
 
 /** One category in one month: what is left, its expenses, and adding money to it. */
 export function CategorySheet(props: CategorySheetProps) {
-  const { category, month, expenses, categories, canAddMoney, onClose, onChanged } = props
+  const { category, month, expenses, categories, canAddMoney, onClose, onChanged, onDeleted } = props
   const [adding, setAdding] = useState(false)
-  const own = useMemo(
-    () => expenses.filter((expense) => expense.category_id === category.id),
-    [expenses, category.id]
-  )
 
   if (adding) {
     return (
@@ -67,11 +64,13 @@ export function CategorySheet(props: CategorySheetProps) {
       />
       <PaceBar bar={category.bar} tone={category.tone} className="mb-6" />
       <SectionLabel>Expenses</SectionLabel>
-      {own.length === 0 ? (
-        <p className="py-2 text-xs text-muted-foreground">None this month</p>
-      ) : (
-        <ExpenseList expenses={own} categories={categories} oneCategory onSaved={onChanged} onDeleted={onChanged} />
-      )}
+      <ExpenseList
+        expenses={expenses}
+        categories={categories}
+        onlyCategoryId={category.id}
+        onSaved={onChanged}
+        onDeleted={onDeleted}
+      />
     </Sheet>
   )
 }

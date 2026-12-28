@@ -7,12 +7,12 @@ import { Notice } from "@/components/ui/notice"
 import { Choice, Field, Panel } from "@/components/ui/panel"
 import { Row, SectionLabel, TONE_TEXT } from "@/components/ui/row"
 import { Sheet } from "@/components/ui/sheet"
-import { availableAfter, leftAfterChoices, moneySources, pickSource, planMoney, POOL } from "@/lib/add-money"
+import { leftAfterChoices, pickSource, planMoney, POOL } from "@/lib/add-money"
 import type { BudgetMonth, CategoryBudget } from "@/lib/budget-month"
 import { addMoney } from "@/lib/client/data"
 import { useUser } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
-import { formatChoice, formatExact, ZERO, type Cents } from "@/lib/money"
+import { formatChoice, formatExact, minus, ZERO, type Cents } from "@/lib/money"
 import { createClient } from "@/lib/supabase"
 import { cn } from "@/lib/utils"
 
@@ -39,8 +39,7 @@ export function AddMoney({ category, month, onBack, onClose, onAdded }: AddMoney
   const [error, setError] = useState("")
 
   const goal = chosen ?? typed
-  const sources = moneySources(month, category)
-  const plan = planMoney(category, goal, sources, picked)
+  const plan = planMoney(month, category, goal, picked)
 
   async function save() {
     if (!user) return
@@ -49,7 +48,7 @@ export function AddMoney({ category, month, onBack, onClose, onAdded }: AddMoney
     const { error: failed } = await addMoney(
       createClient(),
       { householdId: user.householdId, budgetMonth: month.budgetMonth, categoryId: category.id },
-      plan.takes
+      plan
     )
     setSaving(false)
     if (failed) setError(getErrorMessage(failed))
@@ -60,7 +59,7 @@ export function AddMoney({ category, month, onBack, onClose, onAdded }: AddMoney
     plan.needed === 0
       ? "Nothing to add"
       : plan.missing > 0
-        ? `${formatExact(plan.missing)} missing, pick ${plan.takes.length > 0 ? "another" : "a"} source`
+        ? `${formatExact(plan.missing)} missing, pick ${plan.missing < plan.needed ? "another" : "a"} source`
         : `Add ${formatExact(plan.needed)}`
 
   return (
@@ -103,23 +102,18 @@ export function AddMoney({ category, month, onBack, onClose, onAdded }: AddMoney
       </Panel>
 
       <SectionLabel>Take it from</SectionLabel>
-      {sources.map((source) => {
-        const place = plan.takes.findIndex((take) => take.id === source.id)
-        const isPicked = place >= 0
-        const after = availableAfter(source, plan)
-        return (
-          <Row
-            key={source.id}
-            lead={<Order place={isPicked ? place + 1 : null} />}
-            title={source.name}
-            aside={isPicked && source.available !== null ? `${formatExact(source.available)} →` : undefined}
-            amount={after === null ? undefined : formatExact(after)}
-            checked={isPicked}
-            onClick={() => setPicked(pickSource(plan, source.id))}
-          />
-        )
-      })}
-      {sources.length === 0 && (
+      {plan.sources.map(({ id, name, available, gives, place }) => (
+        <Row
+          key={id}
+          lead={<Order place={place} />}
+          title={name}
+          aside={place !== null && available !== null ? `${formatExact(available)} →` : undefined}
+          amount={available === null ? undefined : formatExact(minus(available, gives))}
+          checked={place !== null}
+          onClick={() => setPicked(pickSource(plan, id))}
+        />
+      ))}
+      {plan.sources.length === 0 && (
         <p className="py-2 text-xs text-muted-foreground">Nothing is left in any other category</p>
       )}
       <Notice>{error}</Notice>

@@ -10,24 +10,35 @@ export interface CategoryImpact {
   after: CategoryBudget
 }
 
+interface Month {
+  budgetMonth: string
+  today: string
+  rows: BudgetSummary[]
+  /** The active ones. One deactivated since is known only by its row. */
+  categories: Category[]
+}
+
 /**
  * What saving a planned expense does to a category in its month. What an opened
- * expense already counts there is replaced, not counted twice.
+ * expense already counts there is replaced, not counted twice. Null when nothing
+ * is known about the category.
  */
 export function impactOn(
-  category: Category,
+  categoryId: string,
   plan: ExpensePlan,
-  month: { budgetMonth: string; today: string; rows: BudgetSummary[] },
+  month: Month,
   opened?: OpenedExpense,
-): CategoryImpact {
-  const row = month.rows.find((r) => r.category_id === category.id) ?? emptyCategoryRow(category)
+): CategoryImpact | null {
+  const category = month.categories.find((c) => c.id === categoryId)
+  const row = month.rows.find((r) => r.category_id === categoryId) ?? (category && emptyCategoryRow(category))
+  if (!row) return null
   const before = categoryBudgetOf(row, month.budgetMonth, month.today)
 
-  const added = plan.parts.filter((part) => part.categoryId === category.id).map((part) => part.converted)
+  const added = plan.parts.filter((part) => part.categoryId === categoryId).map((part) => part.converted)
   const replaced = (plan.parts.length > 0 ? (opened?.rows ?? []) : [])
     .filter(
       (stored) =>
-        stored.category_id === category.id && monthPrefix(stored.expense_date) === monthPrefix(month.budgetMonth)
+        stored.category_id === categoryId && monthPrefix(stored.expense_date) === monthPrefix(month.budgetMonth)
     )
     .map((stored) => toCents(stored.converted_amount))
 

@@ -9,7 +9,7 @@ import { TrendChart } from "@/components/trend-chart"
 import { BigNumber } from "@/components/ui/big-number"
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/ui/notice"
-import { budgetMonthOf } from "@/lib/budget-month"
+import { budgetMonthOf, categoryBudgetOf, emptyCategoryRow } from "@/lib/budget-month"
 import { fetchBudgetRows, fetchMonthlyBudgetTarget, fetchMonthlyExpenses } from "@/lib/client/data"
 import { useToday } from "@/lib/contexts/today-context"
 import { monthPrefix } from "@/lib/date-utils"
@@ -132,7 +132,12 @@ export function BudgetPageContent({
 
   const isEmpty = rows.every((row) => row.exclude_from_budget_total) && !target
   const editLabel = (label: string) => (editor === "waiting" ? "Loading…" : label)
-  const openCategory = [...month.shared, ...month.allowances].find((c) => c.id === state.openCategoryId)
+  // A category with nothing left to show, such as after its only expense moved away,
+  // stays open until the person closes it: an edit in it can still have a notice.
+  const emptied = categories.find((c) => c.id === state.openCategoryId)
+  const openCategory =
+    [...month.shared, ...month.allowances].find((c) => c.id === state.openCategoryId) ??
+    (emptied && categoryBudgetOf(emptyCategoryRow(emptied), budgetMonth, today))
   const open = (id: string) => update({ openCategoryId: id })
 
   return (
@@ -208,6 +213,11 @@ export function BudgetPageContent({
           canAddMoney={monthPrefix(today) === monthPrefix(budgetMonth)}
           onClose={() => update({ openCategoryId: null })}
           onChanged={reload}
+          onDeleted={(ids) => {
+            // Gone at once: the reload takes a moment, or fails.
+            setState((now) => ({ ...now, expenses: now.expenses.filter((expense) => !ids.includes(expense.id)) }))
+            reload()
+          }}
         />
       )}
     </>

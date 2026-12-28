@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useRef, type ReactNode } from "react"
 import * as Dialog from "@radix-ui/react-dialog"
 import { ChevronLeft, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -22,16 +22,24 @@ interface SheetProps {
  * The one kind of dialog: it comes up from the bottom, where a thumb is.
  *
  * Its bottom is the bottom of what is visible, so it stays above a phone's
- * keyboard: use-keyboard-visible.ts sets --visible-vh, as Safari ignores dvh there.
+ * keyboard: use-keyboard-visible.ts measures it, as Safari ignores dvh there.
  */
 export function Sheet({ open, onOpenChange, title, icon, onBack, footer, children }: SheetProps) {
+  const opener = useRef<Element | null>(null)
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-foreground/40 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
           aria-describedby={undefined}
-          style={{ top: "var(--visible-vh, 100dvh)", maxHeight: "calc(var(--visible-vh, 100dvh) * 0.92)" }}
+          // Radix gives the focus back to its own Trigger, and a sheet has none.
+          onOpenAutoFocus={() => { opener.current = document.activeElement }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault()
+            if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus()
+          }}
+          style={{ top: "var(--visible-bottom, 100dvh)", maxHeight: "calc(var(--visible-vh, 100dvh) * 0.92)" }}
           className="fixed inset-x-0 z-50 mx-auto w-full max-w-md -translate-y-full outline-hidden"
         >
           <div

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ExpensePanel } from "@/components/expense-panel"
 import { Button } from "@/components/ui/button"
 import { Notice } from "@/components/ui/notice"
@@ -27,6 +27,7 @@ export function EditExpenseSheet({ siblings, categories, onClose, onSaved, onDel
   const [opened] = useState(() => openExpense(siblings, categories))
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState("")
+  const amountRef = useRef<HTMLInputElement>(null)
   const form = useExpenseDraft({
     categories,
     opened,
@@ -43,7 +44,8 @@ export function EditExpenseSheet({ siblings, categories, onClose, onSaved, onDel
     setError("")
     const { data: ids, error: failed } = await deleteExpense(createClient(), opened.rows[0])
     if (ids) {
-      onDeleted(ids)
+      // Also what was gone already, when the list hadn't heard of it.
+      onDeleted([...opened.rows.map((row) => row.id), ...ids])
       onClose()
     } else {
       setError(getErrorMessage(failed))
@@ -69,7 +71,7 @@ export function EditExpenseSheet({ siblings, categories, onClose, onSaved, onDel
         )
       }
     >
-      <ExpensePanel form={form} categories={categories} />
+      <ExpensePanel form={form} categories={categories} amountRef={amountRef} />
       <Notice>{error}</Notice>
     </Sheet>
   )

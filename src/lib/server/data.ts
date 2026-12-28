@@ -166,6 +166,21 @@ export async function getExpensesAndCategories(
   }
 }
 
+/** The active categories in the household's order, without the expenses. */
+export async function getCategories(): Promise<Category[]> {
+  const supabase = await getSupabase()
+
+  // The same function, so that the order is decided in one place.
+  const { data, error } = await supabase.rpc("get_expenses_and_categories", { p_mode: "recent", p_limit: 0 })
+
+  if (error) {
+    console.error("Failed to fetch categories:", error)
+    return []
+  }
+
+  return (data as { categories?: Category[] } | null)?.categories ?? []
+}
+
 /**
  * Server-side function to fetch the household's linked tricounts.
  * RLS filters by the caller's household — no explicit household_id needed.

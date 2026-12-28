@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type Ref } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { Check } from "lucide-react"
 import { AmountInput } from "@/components/ui/amount-input"
 import { DatePicker } from "@/components/ui/date-picker"
@@ -20,30 +20,37 @@ export const TILES = 7
 interface ExpensePanelProps {
   form: ExpenseDraft
   categories: Category[]
+  amountRef: RefObject<HTMLInputElement | null>
   autoFocus?: boolean
-  amountRef?: Ref<HTMLInputElement>
-  onAmountEnter?: () => void
-  descriptionRef?: Ref<HTMLInputElement>
 }
 
 /**
  * The fields of an expense, and below them what saving does. The fields never move:
  * what depends on them comes after.
  */
-export function ExpensePanel({ form, categories, autoFocus, amountRef, onAmountEnter, descriptionRef }: ExpensePanelProps) {
+export function ExpensePanel({ form, categories, amountRef, autoFocus }: ExpensePanelProps) {
   const { draft, change, converted, effect, overflow, error, notice } = form
   const { baseCurrency, secondaryCurrency } = useCurrencies()
   const [picking, setPicking] = useState(false)
+  const descriptionRef = useRef<HTMLInputElement>(null)
 
   const tiles = categories.slice(0, TILES)
-  const other = tiles.some((c) => c.id === draft.categoryId) ? undefined : effect?.category
+  const other = effect && !tiles.some((c) => c.id === effect.categoryId) ? effect : null
 
   return (
     <>
       <Panel className="grid-cols-4">
         <div role="group" aria-label="Currency" className="grid gap-px text-xs">
           {[baseCurrency, secondaryCurrency].map((currency) => (
-            <Choice key={currency} on={draft.currency === currency} onClick={() => change({ currency })}>
+            <Choice
+              key={currency}
+              on={draft.currency === currency}
+              onClick={() => {
+                change({ currency })
+                // Often picked first, or halfway the amount: typing goes on.
+                amountRef.current?.focus()
+              }}
+            >
               {currency}
             </Choice>
           ))}
@@ -55,7 +62,7 @@ export function ExpensePanel({ form, categories, autoFocus, amountRef, onAmountE
             autoFocus={autoFocus}
             value={draft.amount}
             onChange={(amount) => change({ amount })}
-            onEnter={onAmountEnter}
+            onEnter={() => descriptionRef.current?.focus()}
             className="text-big"
           />
           {converted !== null && (
@@ -75,8 +82,8 @@ export function ExpensePanel({ form, categories, autoFocus, amountRef, onAmountE
             {category.icon}
           </Choice>
         ))}
-        <Choice on={other !== undefined} aria-label="Other category" onClick={() => setPicking(true)}>
-          {other?.icon ?? "…"}
+        <Choice on={other !== null} aria-label={other ? `Other category: ${other.name}` : "Other category"} onClick={() => setPicking(true)}>
+          {other?.icon || "…"}
         </Choice>
         <Field className="col-span-4">
           <input
@@ -99,7 +106,7 @@ export function ExpensePanel({ form, categories, autoFocus, amountRef, onAmountE
 
       {/* Keeps its height without a category, so that Save stays where it is. */}
       <div className="min-h-12 pt-1">
-        {effect && <Row title={effect.category.name} {...changeOf(effect.amounts)} />}
+        {effect && <Row title={effect.name} {...changeOf(effect.amounts)} />}
         {overflow && (
           <Row
             lead={
@@ -107,7 +114,7 @@ export function ExpensePanel({ form, categories, autoFocus, amountRef, onAmountE
                 {overflow.allowances.map((allowance) => (
                   <Choice
                     key={allowance.id}
-                    on={overflow.paidBy?.category.id === allowance.id}
+                    on={overflow.paidBy?.categoryId === allowance.id}
                     aria-label={allowance.name}
                     className="w-11"
                     onClick={() => overflow.pick(allowance.id)}
