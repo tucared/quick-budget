@@ -1,10 +1,11 @@
-import { deriveCapState, partitionSplitSiblings, round2 } from "./split-utils"
+import { convert, minus, sum, toCents, ZERO, type Cents } from "./money"
+import { partitionSplitSiblings } from "./split-utils"
 import type { Category, Expense } from "./types"
 
 /** What the person entered, as far as it decides the amounts. */
 export interface ExpenseEntry {
-  /** Without a sign, as the amount input gives it. NaN while it is empty. */
-  amount: number
+  /** Without a sign, as the amount input gives it. 0 while it is empty. */
+  amount: Cents
   currency: string
   categoryId: string
   applyCap: boolean
@@ -12,11 +13,13 @@ export interface ExpenseEntry {
   overflowCategoryId: string | null
 }
 
-/** One row to write. A type and not an interface, so it can be sent as Json. */
-export type ExpensePart = {
-  category_id: string
-  amount: number
-  converted_amount: number
+/** One row to write. */
+export interface ExpensePart {
+  categoryId: string
+  /** In the currency it was entered in. */
+  amount: Cents
+  /** In the base currency. */
+  converted: Cents
 }
 
 export interface ExpensePlan {
@@ -25,8 +28,8 @@ export interface ExpensePlan {
    * amount, category or exchange rate is missing.
    */
   parts: ExpensePart[]
-  /** Whether ticking Cap gives a split, so whether the checkbox is shown. */
-  canSplit: boolean
+  /** What an allowance pays above the cap, or would when Cap were on. Null when there is nothing above it. */
+  overflow: Cents | null
   /** Where the overflow goes: the picked allowance, or the first active one. */
   overflowCategoryId: string | null
 }
@@ -40,8 +43,8 @@ export interface OpenedExpense {
 }
 
 /**
- * What the Cap checkbox becomes when the person picks a category while editing:
- * ticked, or what it was on opening when they come back to the opened one.
+ * What the cap choice becomes when the person picks a category while editing:
+ * on, or what it was on opening when they come back to the opened one.
  */
 export function capAfterPicking(categoryId: string, opened: OpenedExpense): boolean {
   return categoryId === opened.entry.categoryId ? opened.entry.applyCap : true
@@ -56,10 +59,11 @@ export function openExpense(siblings: Expense[], categories: PlanCategory[]): Op
     const { primary, overflow } = partitionSplitSiblings({ siblings: [siblings[0], siblings[1]] }, flags)
     rows = [primary, overflow]
   }
+  const total = sum(rows.map((row) => toCents(row.amount)))
   return {
     rows,
     entry: {
-      amount: Math.abs(round2(rows.reduce((sum, row) => sum + Number(row.amount), 0))),
+      amount: total < 0 ? minus(ZERO, total) : total,
       currency: rows[0].currency,
       categoryId: rows[0].category_id,
       applyCap: rows.length === 2,
@@ -73,7 +77,7 @@ export function openExpense(siblings: Expense[], categories: PlanCategory[]): Op
  * save both use it, so both follow the same rules.
  *
  * An opened expense keeps its amounts exactly as stored while its amount,
- * currency, category, exchange rate and Cap box are what they were, even if the
+ * currency, category, exchange rate and cap choice are what they were, even if the
  * category's cap changed since: another allowance only moves the overflow.
  * Otherwise today's cap decides. `categories` holds the active ones only.
  */
@@ -90,37 +94,56 @@ export function planExpense(
     [opened?.entry.overflowCategoryId, ...allowances.map((c) => c.id)].includes(entry.overflowCategoryId)
   const overflowCategoryId = isPickable ? entry.overflowCategoryId : (allowances[0]?.id ?? null)
 
-  if (!(entry.amount > 0) || !entry.categoryId || exchangeRate === null) {
-    return { parts: [], canSplit: false, overflowCategoryId }
+  if (entry.amount <= 0 || !entry.categoryId || exchangeRate === null) {
+    return { parts: [], overflow: null, overflowCategoryId }
   }
 
-  // The forms can't show or enter a sign, so a refund keeps the one it has. No
-  // cap applies to it: deriveCapState never splits a negative amount.
+  // The forms can't show or enter a sign, so a refund keeps the one it has. No cap
+  // applies to it.
   const isRefund = opened !== undefined && Number(opened.rows[0].amount) < 0
-  const amount = isRefund ? -entry.amount : entry.amount
+  const amount = isRefund ? minus(ZERO, entry.amount) : entry.amount
 
   const stored = opened && isUntouched(entry, exchangeRate, opened) ? opened.rows.map(toPart) : null
 
   let split: ExpensePart[] | null = null
   if (stored?.length === 2 && overflowCategoryId) {
-    split = [stored[0], { ...stored[1], category_id: overflowCategoryId }]
-  } else if (overflowCategoryId) {
+    split = [stored[0], { ...stored[1], categoryId: overflowCategoryId }]
+  } else if (overflowCategoryId && !isRefund) {
     const category = categories.find((c) => c.id === entry.categoryId)
-    const cap = deriveCapState(category, amount, exchangeRate)
-    if (cap.exceedsCap) {
-      split = [
-        { category_id: entry.categoryId, amount: cap.primaryOriginal, converted_amount: cap.primaryBase },
-        { category_id: overflowCategoryId, amount: cap.overflowOriginal, converted_amount: cap.overflowBase },
-      ]
-    }
+    split = splitAtCap(category, amount, exchangeRate, overflowCategoryId)
   }
 
-  if (split && entry.applyCap) return { parts: split, canSplit: true, overflowCategoryId }
+  const overflow = split && split[1].converted
+  if (split && entry.applyCap) return { parts: split, overflow, overflowCategoryId }
   const single =
     stored?.length === 1
       ? stored
-      : [{ category_id: entry.categoryId, amount, converted_amount: round2(amount * exchangeRate) }]
-  return { parts: single, canSplit: split !== null, overflowCategoryId }
+      : [{ categoryId: entry.categoryId, amount, converted: convert(amount, exchangeRate) }]
+  return { parts: single, overflow, overflowCategoryId }
+}
+
+/**
+ * The cap in the capped category and the rest in an allowance, or null when there
+ * is nothing above the cap. The cap is in the base currency; the two amounts add up
+ * to what was entered. A rest that is no whole cent in either currency is no rest:
+ * the database refuses an expense of 0.
+ */
+function splitAtCap(
+  category: PlanCategory | undefined,
+  amount: Cents,
+  exchangeRate: number,
+  overflowCategoryId: string,
+): ExpensePart[] | null {
+  if (!category || category.exclude_from_budget_total || category.cap_amount === null) return null
+  const cap = toCents(category.cap_amount)
+  const capOriginal = convert(cap, 1 / exchangeRate)
+  const overflow = {
+    categoryId: overflowCategoryId,
+    amount: minus(amount, capOriginal),
+    converted: minus(convert(amount, exchangeRate), cap),
+  }
+  if (overflow.amount <= 0 || overflow.converted <= 0) return null
+  return [{ categoryId: category.id, amount: capOriginal, converted: cap }, overflow]
 }
 
 function isUntouched(entry: ExpenseEntry, exchangeRate: number, { rows, entry: before }: OpenedExpense) {
@@ -135,8 +158,8 @@ function isUntouched(entry: ExpenseEntry, exchangeRate: number, { rows, entry: b
 
 function toPart(row: Expense): ExpensePart {
   return {
-    category_id: row.category_id,
-    amount: Number(row.amount),
-    converted_amount: Number(row.converted_amount),
+    categoryId: row.category_id,
+    amount: toCents(row.amount),
+    converted: toCents(row.converted_amount),
   }
 }

@@ -1,33 +1,11 @@
 import { z } from "zod"
 import { isValidIsoDate } from "@/lib/date-utils"
+import { MAX_TYPED } from "@/lib/money"
 
-// Expense form validation schema
+// What an expense needs before it can be planned and saved. The amount is in cents.
 export const expenseSchema = z.object({
-  amount: z
-    .number({ message: "Amount must be a number" })
-    .positive("Amount must be greater than 0")
-    .max(9999999999.99, "Amount is too large"),
-
-  category_id: z
-    .string({ message: "Category is required" })
-    .uuid("Invalid category"),
-
-  is_cash: z.boolean(),
-
-  expense_date: z
-    .string({ message: "Date is required" })
-    .refine(isValidIsoDate, "Invalid date"),
-
-  description: z
-    .string()
-    .max(500, "Description is too long")
-    .optional(),
-
-  currency: z
-    .string()
-    .length(3, "Currency must be 3 characters")
-    .default("EUR")
-    .optional(),
+  amount: z.number().int().positive("Enter an amount").max(MAX_TYPED, "Amount is too large"),
+  categoryId: z.string().uuid("Pick a category"),
+  date: z.string().refine(isValidIsoDate, "Invalid date"),
+  description: z.string().max(500, "Description is too long"),
 })
-
-export type ExpenseFormValues = z.infer<typeof expenseSchema>

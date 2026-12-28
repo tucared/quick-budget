@@ -44,6 +44,10 @@ _Avoid_: Remaining budget, buffer
 Moving allocation between categories mid-month to match changed priorities. Between a shared category and an allowance, the monthly target moves by the same amount.
 _Avoid_: Transfer, reallocate
 
+**Add money**:
+Raising one category to a chosen amount left, from the unallocated pool, other categories, or both: a rebalance with one destination. In a month without a monthly target, the pool's place is taken by new money.
+_Avoid_: Cover, top up, add funds
+
 **Overspent**:
 A category whose month-to-date spending exceeds its allocation.
 _Avoid_: Over budget, exceeded

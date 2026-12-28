@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { capAfterPicking, openExpense, planExpense, type ExpenseEntry } from "./expense-plan"
+import { toCents, toDecimal } from "./money"
 import type { Expense } from "./types"
 
 const dining = { id: "dining", exclude_from_budget_total: false, cap_amount: 10 }
@@ -8,8 +9,11 @@ const one = { id: "allowance-1", exclude_from_budget_total: true, cap_amount: nu
 const two = { id: "allowance-2", exclude_from_budget_total: true, cap_amount: null }
 const active = [dining, groceries, one, two]
 
+// The amounts in these tests are written as people write them.
+const eur = toCents
+
 function entry(overrides: Partial<ExpenseEntry> = {}): ExpenseEntry {
-  return { amount: 25, currency: "EUR", categoryId: "dining", applyCap: true, overflowCategoryId: null, ...overrides }
+  return { amount: eur(25), currency: "EUR", categoryId: "dining", applyCap: true, overflowCategoryId: null, ...overrides }
 }
 
 function row(category_id: string, amount: number, overrides: Partial<Expense> = {}): Expense {
@@ -35,13 +39,13 @@ function row(category_id: string, amount: number, overrides: Partial<Expense> = 
 
 // [category, amount, converted amount] of each part: what gets written.
 const written = (plan: ReturnType<typeof planExpense>) =>
-  plan.parts.map((p) => [p.category_id, p.amount, p.converted_amount])
+  plan.parts.map((p) => [p.categoryId, toDecimal(p.amount), toDecimal(p.converted)])
 
 describe("planExpense for a new expense", () => {
   it("writes one expense under the cap, or without a cap", () => {
-    const underCap = planExpense(entry({ amount: 10 }), 1, active)
+    const underCap = planExpense(entry({ amount: eur(10) }), 1, active)
     expect(written(underCap)).toEqual([["dining", 10, 10]])
-    expect(underCap.canSplit).toBe(false)
+    expect(underCap.overflow).toBeNull()
     expect(written(planExpense(entry({ categoryId: "groceries" }), 1, active))).toEqual([["groceries", 25, 25]])
     expect(written(planExpense(entry({ categoryId: "allowance-1" }), 1, active))).toEqual([["allowance-1", 25, 25]])
   })
@@ -49,38 +53,53 @@ describe("planExpense for a new expense", () => {
   it("splits above the cap: the cap, and the rest in the picked allowance", () => {
     const plan = planExpense(entry({ overflowCategoryId: "allowance-2" }), 1, active)
     expect(written(plan)).toEqual([["dining", 10, 10], ["allowance-2", 15, 15]])
-    expect(plan.canSplit).toBe(true)
+    expect(plan.overflow).not.toBeNull()
   })
 
   it("keeps the first half at the cap and the sum at what was entered, in another currency", () => {
-    const { parts } = planExpense(entry({ amount: 55.55, currency: "BRL" }), 0.189, active)
-    expect(parts[0].converted_amount).toBe(10)
-    expect(parts[0].amount + parts[1].amount).toBeCloseTo(55.55, 10)
+    const { parts } = planExpense(entry({ amount: eur(55.55), currency: "BRL" }), 0.189, active)
+    expect(parts[0].converted).toBe(eur(10))
+    expect(parts[0].amount + parts[1].amount).toBe(eur(55.55))
   })
 
   it("writes one expense when Cap is not ticked, and still offers it", () => {
     const plan = planExpense(entry({ applyCap: false }), 1, active)
     expect(written(plan)).toEqual([["dining", 25, 25]])
-    expect(plan.canSplit).toBe(true)
+    expect(plan.overflow).not.toBeNull()
   })
 
   it("falls back to the first allowance when the remembered one is not active", () => {
     expect(planExpense(entry({ overflowCategoryId: "gone" }), 1, active).overflowCategoryId).toBe("allowance-1")
   })
 
+  it("has nothing to split when the rest is no whole cent in one of the currencies", () => {
+    // 2.00 is worth exactly the cap. A cent more is five in the base currency.
+    expect(planExpense(entry({ amount: eur(2), currency: "GBP" }), 5, active).overflow).toBeNull()
+    expect(written(planExpense(entry({ amount: eur(2.01), currency: "GBP" }), 5, active))).toEqual([
+      ["dining", 2, 10], ["allowance-1", 0.01, 0.05],
+    ])
+    // Worth 10.004: the rest rounds to 0.00, which the database refuses.
+    expect(planExpense(entry({ amount: eur(100.04), currency: "BRL" }), 0.1, active).overflow).toBeNull()
+  })
+
+  it("says what an allowance would pay, also when it doesn't", () => {
+    expect(planExpense(entry(), 1, active).overflow).toBe(eur(15))
+    expect(planExpense(entry({ applyCap: false }), 1, active).overflow).toBe(eur(15))
+  })
+
   it("can't split without an allowance", () => {
     const plan = planExpense(entry(), 1, [dining])
     expect(written(plan)).toEqual([["dining", 25, 25]])
-    expect(plan.canSplit).toBe(false)
+    expect(plan.overflow).toBeNull()
   })
 
   it("plans nothing while the amount, category or rate is missing", () => {
     for (const plan of [
-      planExpense(entry({ amount: NaN }), 1, active),
+      planExpense(entry({ amount: eur(0) }), 1, active),
       planExpense(entry({ categoryId: "" }), 1, active),
       planExpense(entry(), null, active),
     ]) {
-      expect(plan).toEqual({ parts: [], canSplit: false, overflowCategoryId: "allowance-1" })
+      expect(plan).toEqual({ parts: [], overflow: null, overflowCategoryId: "allowance-1" })
     }
   })
 })
@@ -94,7 +113,7 @@ describe("planExpense for an opened single expense", () => {
 
   it("starts from what is stored", () => {
     expect(opened.entry).toEqual({
-      amount: 20, currency: "BRL", categoryId: "dining", applyCap: false, overflowCategoryId: null,
+      amount: eur(20), currency: "BRL", categoryId: "dining", applyCap: false, overflowCategoryId: null,
     })
   })
 
@@ -120,7 +139,7 @@ describe("planExpense for an opened single expense", () => {
     const above = openExpense([row("dining", 25)], active)
     const plan = planExpense(above.entry, 1, active, above)
     expect(written(plan)).toEqual([["dining", 25, 25]])
-    expect(plan.canSplit).toBe(true)
+    expect(plan.overflow).not.toBeNull()
     expect(written(planExpense({ ...above.entry, applyCap: true }, 1, active, above))).toEqual([
       ["dining", 10, 10], ["allowance-1", 15, 15],
     ])
@@ -137,7 +156,7 @@ describe("planExpense for an opened split", () => {
   it("starts from what is stored, the capped half first", () => {
     expect(opened.rows.map((r) => r.id)).toEqual(["dining-row", "old-allowance-row"])
     expect(opened.entry).toEqual({
-      amount: 25, currency: "EUR", categoryId: "dining", applyCap: true, overflowCategoryId: "old-allowance",
+      amount: eur(25), currency: "EUR", categoryId: "dining", applyCap: true, overflowCategoryId: "old-allowance",
     })
   })
 
@@ -145,14 +164,14 @@ describe("planExpense for an opened split", () => {
     for (const categories of [active, noCap, [groceries, one, two], []]) {
       const plan = planExpense(opened.entry, 1, categories, opened)
       expect(written(plan)).toEqual(asStored)
-      expect(plan.canSplit).toBe(true)
+      expect(plan.overflow).not.toBeNull()
     }
   })
 
   it("recognizes the total when adding the halves is a fraction of a cent off", () => {
     // 10.1 + 20.2 is 30.299999999999997 in JavaScript.
     const cents = openExpense([row("dining", 10.1), row("allowance-1", 20.2)], active)
-    expect(written(planExpense({ ...cents.entry, amount: 30.3 }, 1, active, cents))).toEqual([
+    expect(written(planExpense({ ...cents.entry, amount: eur(30.3) }, 1, active, cents))).toEqual([
       ["dining", 10.1, 10.1], ["allowance-1", 20.2, 20.2],
     ])
   })
@@ -160,17 +179,17 @@ describe("planExpense for an opened split", () => {
   it("keeps offering Cap after it was unticked, so the stored split can come back", () => {
     const plan = planExpense({ ...opened.entry, applyCap: false }, 1, noCap, opened)
     expect(written(plan)).toEqual([["dining", 25, 25]])
-    expect(plan.canSplit).toBe(true)
+    expect(plan.overflow).not.toBeNull()
   })
 
   it("recalculates with today's cap, in its own allowance, when the amount or rate changed", () => {
-    expect(written(planExpense({ ...opened.entry, amount: 30 }, 1, active, opened))).toEqual([
+    expect(written(planExpense({ ...opened.entry, amount: eur(30) }, 1, active, opened))).toEqual([
       ["dining", 10, 10], ["old-allowance", 20, 20],
     ])
     expect(written(planExpense(opened.entry, 2, active, opened))).toEqual([
       ["dining", 5, 10], ["old-allowance", 20, 40],
     ])
-    expect(written(planExpense({ ...opened.entry, amount: 30 }, 1, [dining], opened))).toEqual([
+    expect(written(planExpense({ ...opened.entry, amount: eur(30) }, 1, [dining], opened))).toEqual([
       ["dining", 10, 10], ["old-allowance", 20, 20],
     ])
   })
@@ -180,16 +199,16 @@ describe("planExpense for an opened split", () => {
     for (const categories of [active, noCap, [groceries, one, two]]) {
       const plan = planExpense(moved, 1, categories, opened)
       expect(written(plan)).toEqual([["dining", 8, 8], ["allowance-2", 17, 17]])
-      expect(plan.canSplit).toBe(true)
+      expect(plan.overflow).not.toBeNull()
     }
-    expect(written(planExpense({ ...moved, amount: 30 }, 1, active, opened))).toEqual([
+    expect(written(planExpense({ ...moved, amount: eur(30) }, 1, active, opened))).toEqual([
       ["dining", 10, 10], ["allowance-2", 20, 20],
     ])
   })
 
   it("becomes one expense when it changes and today's cap is gone or unknown", () => {
     for (const categories of [noCap, [groceries, one, two]]) {
-      expect(written(planExpense({ ...opened.entry, amount: 30 }, 1, categories, opened))).toEqual([["dining", 30, 30]])
+      expect(written(planExpense({ ...opened.entry, amount: eur(30) }, 1, categories, opened))).toEqual([["dining", 30, 30]])
     }
   })
 })
@@ -198,11 +217,11 @@ describe("planExpense for a refund", () => {
   const opened = openExpense([row("dining", -25)], active)
 
   it("stays negative, and is never capped", () => {
-    expect(opened.entry.amount).toBe(25)
+    expect(opened.entry.amount).toBe(eur(25))
     for (const [amount, expected] of [[25, -25], [30, -30]]) {
-      const plan = planExpense({ ...opened.entry, amount, applyCap: true }, 1, active, opened)
+      const plan = planExpense({ ...opened.entry, amount: eur(amount), applyCap: true }, 1, active, opened)
       expect(written(plan)).toEqual([["dining", expected, expected]])
-      expect(plan.canSplit).toBe(false)
+      expect(plan.overflow).toBeNull()
     }
   })
 })

@@ -2,11 +2,13 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { RefreshCw, Link2, Unlink, AlertTriangle, Users, Check, Pause, Play, Globe } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Notice } from "@/components/ui/notice"
+import { Field, Panel } from "@/components/ui/panel"
+import { Row } from "@/components/ui/row"
+import { Sheet } from "@/components/ui/sheet"
 import type { TricountLink } from "@/lib/types"
-import { useCurrency } from "@/lib/contexts/user-context"
+import { formatExact, minus, ZERO, type Cents } from "@/lib/money"
 import {
   resolveMembers,
   type HouseholdUser,
@@ -18,7 +20,9 @@ import {
 import type { SyncResult } from "@/lib/tricount/sync"
 
 /** Per-link signed owe/owed totals (household base currency). Mirrors getTricountLinkBalances. */
-type LinkBalance = { paid: number; share: number }
+type LinkBalance = { paid: Cents; share: Cents }
+/** What is being changed about a link, in a sheet. */
+type Editing = { linkId: string; what: "members" | "timezone" | "unlink" }
 type LinkResult = { linkId: string; title: string; result?: SyncResult; error?: string }
 
 const EXCLUDE = "__exclude__"
@@ -58,8 +62,7 @@ export function TricountSyncClient({
   const [busy, setBusy] = useState<string | null>(null) // "add" | "all" | linkId | `map:${id}`
   const [error, setError] = useState<string | null>(null)
   const [results, setResults] = useState<Record<string, LinkResult>>({})
-  const [editing, setEditing] = useState<string | null>(null)
-  const [tzEditing, setTzEditing] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Editing | null>(null)
 
   async function refetchLinks() {
     const res = await fetch("/api/tricount/link")
@@ -155,6 +158,7 @@ export function TricountSyncClient({
         "Could not remove"
       )
       setLinks((prev) => prev.filter((l) => l.id !== linkId))
+      setEditing(null)
       // Deleting mirrored expenses changes the rest of the app.
       router.refresh()
     })
@@ -172,310 +176,199 @@ export function TricountSyncClient({
   function saveTimezone(linkId: string, timezone: string) {
     return run(`tz:${linkId}`, async () => {
       await patchLink(linkId, { timezone }, "Could not save timezone")
-      setTzEditing(null)
+      setEditing(null)
       // Re-sync so corrected calendar dates land immediately — content_hash
       // includes the date, so shifted entries re-reconcile their expense_date.
       await syncAfterSave(linkId, "Timezone saved")
     })
   }
 
+  const edited = links.find((link) => link.id === editing?.linkId)
+  const sheet = { error, onClose: () => { if (busy === null) setEditing(null) } }
+  function edit(next: Editing) {
+    setError(null)
+    setEditing(next)
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-sm font-medium">Tricount sync</h2>
-        <p className="text-xs text-muted-foreground">
-          Mirror what your household pays in one or more Tricounts into Quick Budget. An
-          entry counts in full when someone you assign to a household person (via the
-          people icon) paid it, and not at all when anyone else did. Income and
-          reimbursements don&apos;t count. Synced rows land in the{" "}
-          <span className="font-medium">Tricount</span> category, named after their tricount.
+    <>
+      {links.length === 0 && (
+        <p className="pb-4 text-xs text-muted-foreground">
+          Connect a Tricount to count what your household pays in it. What someone of your household paid counts in
+          full; what anyone else paid doesn&apos;t, nor do income and reimbursements.
         </p>
-      </div>
-
-      {/* Connected tricounts */}
-      {links.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium">Connected ({links.length})</span>
-            <Button onClick={syncAll} disabled={busy !== null} size="sm" className="gap-2">
-              <RefreshCw className={`h-4 w-4 ${busy === "all" ? "animate-spin" : ""}`} />
-              Sync all
-            </Button>
-          </div>
-
-          {links.map((link) => (
-            <LinkCard
-              key={link.id}
-              link={link}
-              householdUsers={householdUsers}
-              balance={linkBalances[link.id]}
-              result={results[link.id]}
-              busy={busy}
-              editing={editing === link.id}
-              tzEditing={tzEditing === link.id}
-              onToggleEdit={() => setEditing(editing === link.id ? null : link.id)}
-              onToggleTz={() => setTzEditing(tzEditing === link.id ? null : link.id)}
-              onSync={() => syncOne(link.id)}
-              onSetActive={(a) => setActive(link.id, a)}
-              onDisconnect={() => disconnect(link.id)}
-              onSaveMapping={(m) => saveMapping(link.id, m)}
-              onSaveTimezone={(tz) => saveTimezone(link.id, tz)}
-            />
-          ))}
-        </div>
       )}
 
-      {/* Add a tricount */}
-      <div className="space-y-3 border-t pt-4">
-        <label htmlFor="tricount-url" className="text-xs font-medium text-foreground">
-          {links.length > 0 ? "Add another tricount" : "Connect a tricount"}
-        </label>
-        <Input
-          id="tricount-url"
-          placeholder="https://tricount.com/…"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          inputMode="url"
-          autoComplete="off"
+      {links.map((link) => (
+        <LinkSection
+          key={link.id}
+          link={link}
+          householdUsers={householdUsers}
+          balance={linkBalances[link.id]}
+          result={results[link.id]}
+          busy={busy}
+          onEdit={(what) => edit({ linkId: link.id, what })}
+          onSync={() => syncOne(link.id)}
+          onSetActive={(active) => setActive(link.id, active)}
         />
-        <Button onClick={connect} disabled={!url.trim() || busy !== null} className="gap-2">
-          {busy === "add" ? (
-            <RefreshCw className="h-4 w-4 animate-spin" />
-          ) : (
-            <Link2 className="h-4 w-4" />
-          )}
-          Connect &amp; sync
+      ))}
+      {links.length > 1 && (
+        <Button variant="outline" className="mb-8 w-full" onClick={syncAll} disabled={busy !== null}>
+          {busy === "all" ? "Syncing…" : "Sync all"}
         </Button>
-      </div>
-
-      {error && (
-        <div className="flex items-start gap-2 text-xs text-destructive">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
       )}
-    </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void connect()
+        }}
+      >
+        <Panel className="mb-4">
+          <Field>
+            <input
+              className="h-12 w-full min-w-0 bg-transparent placeholder:text-muted-foreground"
+              placeholder="https://tricount.com/…"
+              aria-label={links.length > 0 ? "Link of another Tricount" : "Link of the Tricount"}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              inputMode="url"
+              autoComplete="off"
+            />
+          </Field>
+        </Panel>
+        <Button type="submit" className="w-full" disabled={!url.trim() || busy !== null}>
+          {busy === "add" ? "Connecting…" : links.length > 0 ? "Connect another" : "Connect"}
+        </Button>
+      </form>
+      {!editing && <Notice>{error}</Notice>}
+
+      {edited && editing?.what === "members" && (
+        <MappingEditor
+          {...sheet}
+          members={(edited.members ?? []) as unknown as RegistryMember[]}
+          householdUsers={householdUsers}
+          manual={(edited.member_map ?? {}) as MemberMap}
+          saving={busy !== null}
+          onSave={(map) => saveMapping(edited.id, map)}
+        />
+      )}
+      {edited && editing?.what === "timezone" && (
+        <TimezoneEditor
+          {...sheet}
+          current={edited.timezone}
+          saving={busy !== null}
+          onSave={(timezone) => saveTimezone(edited.id, timezone)}
+        />
+      )}
+      {edited && editing?.what === "unlink" && (
+        <Sheet
+          open
+          onOpenChange={(open) => !open && sheet.onClose()}
+          title={`Unlink ${edited.title || "this Tricount"}?`}
+          footer={
+            <>
+              <Button variant="outline" onClick={sheet.onClose} disabled={busy !== null}>Cancel</Button>
+              <Button onClick={() => disconnect(edited.id)} disabled={busy !== null}>
+                {busy ? "Unlinking…" : "Unlink & delete"}
+              </Button>
+            </>
+          }
+        >
+          <p className="py-2">
+            This also deletes every expense it brought in. To keep those of a finished Tricount, pause it instead.
+          </p>
+          <Notice>{error}</Notice>
+        </Sheet>
+      )}
+    </>
   )
 }
 
-function LinkCard({
+function LinkSection({
   link,
   householdUsers,
   balance,
   result,
   busy,
-  editing,
-  tzEditing,
-  onToggleEdit,
-  onToggleTz,
+  onEdit,
   onSync,
   onSetActive,
-  onDisconnect,
-  onSaveMapping,
-  onSaveTimezone,
 }: {
   link: TricountLink
   householdUsers: HouseholdUser[]
   balance?: LinkBalance
   result?: LinkResult
   busy: string | null
-  editing: boolean
-  tzEditing: boolean
-  onToggleEdit: () => void
-  onToggleTz: () => void
+  onEdit: (what: Editing["what"]) => void
   onSync: () => void
   onSetActive: (active: boolean) => void
-  onDisconnect: () => void
-  onSaveMapping: (m: MemberMap) => void
-  onSaveTimezone: (tz: string) => void
 }) {
-  const { format: fmt } = useCurrency()
   const paused = !link.is_active
-  const [confirmRemove, setConfirmRemove] = useState(false)
   const members = (link.members ?? []) as unknown as RegistryMember[]
-  const manual = (link.member_map ?? {}) as MemberMap
-  const { resolved } = resolveMembers(members, householdUsers, manual)
-  const mapped = resolved.filter((r) => r.status === "mapped").length
-  const excluded = resolved.filter((r) => r.status === "excluded").length
-  const needsMapping = resolved.filter((r) => r.status === "unset").length
-  // Net owe/owed = household cash paid − household share consumed (signed, in
-  // the household base currency, income included). Positive = you're owed,
-  // negative = you owe.
-  const net = balance ? Math.round((balance.paid - balance.share) * 100) / 100 : null
+  const { resolved } = resolveMembers(members, householdUsers, (link.member_map ?? {}) as MemberMap)
+  const undecided = resolved.filter((r) => r.status === "unset").length
+  // What the household paid minus its share of it, income included. Positive: you're owed.
+  const net = balance ? minus(balance.paid, balance.share) : null
+  // Nothing can change while something is being saved.
+  const unlessBusy = (action: () => void) => (busy === null ? action : undefined)
 
   return (
-    <div className={`rounded-md border bg-card p-3 space-y-3 ${paused ? "opacity-60" : ""}`}>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-sm font-medium truncate flex items-center gap-2">
-            <span className="truncate">{link.title || "Connected tricount"}</span>
-            {paused && (
-              <span className="shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                Paused
-              </span>
-            )}
-          </div>
-          <div className="text-xs text-muted-foreground truncate">
-            {link.last_synced_at
-              ? `Last synced ${new Date(link.last_synced_at).toLocaleString()}`
-              : "Not synced yet"}
-            {" · "}
-            {link.timezone}
-          </div>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {paused ? (
-            <Button onClick={() => onSetActive(true)} disabled={busy !== null} size="sm" className="gap-2">
-              {busy === link.id ? (
-                <RefreshCw className="h-4 w-4 animate-spin" />
-              ) : (
-                <Play className="h-4 w-4" />
-              )}
-              Resume
-            </Button>
-          ) : (
-            <>
-              <Button onClick={onSync} disabled={busy !== null} size="sm" className="gap-2">
-                <RefreshCw className={`h-4 w-4 ${busy === link.id ? "animate-spin" : ""}`} />
-                Sync
-              </Button>
-              <Button
-                onClick={() => onSetActive(false)}
-                disabled={busy !== null}
-                size="sm"
-                variant="ghost"
-                className="text-muted-foreground"
-                aria-label="Pause syncing"
-              >
-                <Pause className="h-4 w-4" />
-              </Button>
-            </>
-          )}
-          <Button
-            onClick={onToggleEdit}
-            disabled={busy !== null || members.length === 0 || paused}
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-muted-foreground"
-            aria-label="Edit member mapping"
-          >
-            <Users className="h-4 w-4" />
-          </Button>
-          <Button
-            onClick={onToggleTz}
-            disabled={busy !== null || paused}
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-muted-foreground"
-            aria-label="Edit timezone"
-          >
-            <Globe className="h-4 w-4" />
-          </Button>
-          <Button
-            onClick={() => setConfirmRemove((v) => !v)}
-            disabled={busy !== null}
-            size="sm"
-            variant="ghost"
-            className="text-muted-foreground"
-            aria-label="Remove tricount"
-          >
-            <Unlink className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+    <section className="mb-8">
+      <h2 className="flex items-baseline gap-2 pt-2">
+        <span className="min-w-0 truncate font-medium">{link.title || "Connected Tricount"}</span>
+        {paused && <span className="text-xs text-muted-foreground">paused</span>}
+      </h2>
+      <p className="pb-2 text-xs text-muted-foreground">
+        {link.last_synced_at ? `Synced ${new Date(link.last_synced_at).toLocaleString()}` : "Not synced yet"}
+      </p>
 
-      {confirmRemove && (
-        <div className="rounded-md border bg-muted/40 p-3 text-xs space-y-2">
-          <div className="font-medium">Unlink this tricount?</div>
-          <p className="text-muted-foreground">
-            This disconnects the tricount and deletes every expense it imported. To keep a
-            finished tricount&apos;s expenses as history, pause it instead.
-          </p>
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Button
-              onClick={() => { setConfirmRemove(false); onDisconnect() }}
-              disabled={busy !== null}
-              size="sm"
-              variant="destructive"
-            >
-              Unlink &amp; delete
-            </Button>
-            <Button onClick={() => setConfirmRemove(false)} disabled={busy !== null} size="sm" variant="ghost">
-              Cancel
-            </Button>
-          </div>
-        </div>
+      {net !== null && (
+        <Row
+          title={net === 0 ? "Settled up" : net < 0 ? "You owe" : "You're owed"}
+          note={`paid ${formatExact(balance!.paid)}, your share ${formatExact(balance!.share)}`}
+          amount={formatExact(net < 0 ? minus(ZERO, net) : net)}
+        />
       )}
-
-      {members.length > 0 && (
-        <div className="text-xs text-muted-foreground">
-          {mapped} mapped · {excluded} excluded
-          {needsMapping > 0 && (
-            <button
-              onClick={onToggleEdit}
-              className="ml-1 text-accent font-medium underline-offset-2 hover:underline"
-            >
-              · {needsMapping} need mapping
-            </button>
-          )}
-        </div>
+      {members.length > 0 && !paused && (
+        <Row
+          title="Member mapping"
+          amount={undecided > 0 ? `${undecided} to decide` : "Done"}
+          tone={undecided > 0 ? "ahead" : "neutral"}
+          onClick={unlessBusy(() => onEdit("members"))}
+        />
       )}
+      {!paused && <Row title="Timezone" aside={link.timezone} onClick={unlessBusy(() => onEdit("timezone"))} />}
+      <Row
+        title={paused ? "Resume syncing" : "Pause syncing"}
+        onClick={unlessBusy(() => onSetActive(paused))}
+      />
+      <Row title="Unlink" onClick={unlessBusy(() => onEdit("unlink"))} />
 
-      {net != null && (
-        <div className="rounded-md bg-muted/40 px-2.5 py-2 text-xs space-y-0.5">
-          <div className="text-muted-foreground">
-            You paid {fmt(balance!.paid)} · your share {fmt(balance!.share)}
-          </div>
-          <div className="font-medium text-foreground">
-            {Math.abs(net) < 0.005
-              ? "Settled up"
-              : net < 0
-                ? `You owe ${fmt(Math.abs(net))}`
-                : `You're owed ${fmt(net)}`}
-          </div>
-        </div>
+      {!paused && (
+        <Button variant="outline" className="mt-4 w-full" onClick={onSync} disabled={busy !== null}>
+          {busy === link.id ? "Syncing…" : "Sync now"}
+        </Button>
       )}
-
       {result?.result && (
-        <div className="text-xs text-muted-foreground flex items-center gap-2">
-          <Check className="h-3.5 w-3.5" />
-          {result.result.created} added · {result.result.updated} updated ·{" "}
-          {result.result.deleted} removed · {result.result.skipped} unchanged
-          {result.result.skippedForRate > 0 && (
-            <span className="text-[hsl(24,85%,42%)]">
-              · {result.result.skippedForRate} awaiting exchange rate (retried next sync)
-            </span>
-          )}
-        </div>
+        <p role="status" className="py-2 text-xs text-muted-foreground">
+          {result.result.created} added, {result.result.updated} updated, {result.result.deleted} removed,{" "}
+          {result.result.skipped} unchanged
+          {result.result.skippedForRate > 0 &&
+            `. ${result.result.skippedForRate} waiting for an exchange rate: the next sync tries again`}
+        </p>
       )}
-      {result?.error && (
-        <div className="text-xs text-destructive flex items-start gap-2">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-          {result.error}
-        </div>
-      )}
-
-      {editing && (
-        <MappingEditor
-          members={members}
-          householdUsers={householdUsers}
-          manual={manual}
-          saving={busy === `map:${link.id}`}
-          onCancel={onToggleEdit}
-          onSave={onSaveMapping}
-        />
-      )}
-
-      {tzEditing && (
-        <TimezoneEditor
-          current={link.timezone}
-          saving={busy === `tz:${link.id}`}
-          onCancel={onToggleTz}
-          onSave={onSaveTimezone}
-        />
-      )}
-    </div>
+      <Notice>{result?.error}</Notice>
+    </section>
   )
+}
+
+const SELECT = "h-12 min-w-0 flex-1 bg-transparent outline-hidden"
+
+interface EditorProps {
+  saving: boolean
+  error: string | null
+  onClose: () => void
 }
 
 function MappingEditor({
@@ -483,14 +376,13 @@ function MappingEditor({
   householdUsers,
   manual,
   saving,
-  onCancel,
+  error,
+  onClose,
   onSave,
-}: {
+}: EditorProps & {
   members: RegistryMember[]
   householdUsers: HouseholdUser[]
   manual: MemberMap
-  saving: boolean
-  onCancel: () => void
   onSave: (m: MemberMap) => void
 }) {
   const { resolved } = resolveMembers(members, householdUsers, manual)
@@ -523,38 +415,37 @@ function MappingEditor({
   }
 
   return (
-    <div className="border-t pt-3 space-y-2">
-      <div className="text-xs font-medium">Who is who?</div>
-      <div className="space-y-2">
+    <Sheet
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title="Member mapping"
+      footer={<Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save and sync"}</Button>}
+    >
+      <p className="pb-4 text-xs text-muted-foreground">
+        Who in this Tricount is of your household? What the others paid doesn&apos;t count.
+      </p>
+      <Panel>
         {members.map((m) => (
-          <div key={m.id} className="flex items-center justify-between gap-3">
-            <span className="text-sm truncate">{m.name}</span>
+          <Field key={m.id} className="gap-2">
+            <span className="max-w-[50%] shrink-0 truncate">{m.name}</span>
             <select
               value={draft[String(m.id)] ?? ""}
               onChange={(e) => change(String(m.id), e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs shrink-0"
+              className={`${SELECT} text-right`}
             >
-              <option value="">— Choose person —</option>
+              <option value="">Choose…</option>
               {householdUsers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.full_name || u.email}
                 </option>
               ))}
-              <option value={EXCLUDE}>Exclude (outsider)</option>
+              <option value={EXCLUDE}>Someone else</option>
             </select>
-          </div>
+          </Field>
         ))}
-      </div>
-      <div className="flex items-center gap-2 pt-1">
-        <Button onClick={save} disabled={saving} size="sm" className="gap-2">
-          {saving && <RefreshCw className="h-4 w-4 animate-spin" />}
-          Save &amp; re-sync
-        </Button>
-        <Button onClick={onCancel} disabled={saving} size="sm" variant="ghost">
-          Cancel
-        </Button>
-      </div>
-    </div>
+      </Panel>
+      <Notice>{error}</Notice>
+    </Sheet>
   )
 }
 
@@ -574,50 +465,46 @@ const TIME_ZONES: string[] = (() => {
 function TimezoneEditor({
   current,
   saving,
-  onCancel,
+  error,
+  onClose,
   onSave,
-}: {
-  current: string
-  saving: boolean
-  onCancel: () => void
-  onSave: (tz: string) => void
-}) {
+}: EditorProps & { current: string; onSave: (tz: string) => void }) {
   const [value, setValue] = useState(current)
   // Always include the current zone even if the runtime's list omits it.
   const zones = TIME_ZONES.includes(current) ? TIME_ZONES : [current, ...TIME_ZONES]
 
   return (
-    <div className="border-t pt-3 space-y-2">
-      <div className="text-xs font-medium">Timezone for dates</div>
-      <p className="text-xs text-muted-foreground">
-        Tricount records each expense&apos;s time in UTC. Pick the zone this tricount&apos;s
-        dates should follow so synced expenses land on the same day they show in Tricount.
+    <Sheet
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title="Timezone"
+      footer={
+        <Button onClick={() => onSave(value)} disabled={saving || value === current}>
+          {saving ? "Saving…" : "Save and sync"}
+        </Button>
+      }
+    >
+      <p className="pb-4 text-xs text-muted-foreground">
+        Tricount keeps the time of an expense in UTC. In the right timezone, an expense gets the same date here as
+        there.
       </p>
-      <select
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-      >
-        {zones.map((z) => (
-          <option key={z} value={z}>
-            {z}
-          </option>
-        ))}
-      </select>
-      <div className="flex items-center gap-2 pt-1">
-        <Button
-          onClick={() => onSave(value)}
-          disabled={saving || value === current}
-          size="sm"
-          className="gap-2"
-        >
-          {saving && <RefreshCw className="h-4 w-4 animate-spin" />}
-          Save &amp; re-sync
-        </Button>
-        <Button onClick={onCancel} disabled={saving} size="sm" variant="ghost">
-          Cancel
-        </Button>
-      </div>
-    </div>
+      <Panel>
+        <Field>
+          <select
+            aria-label="Timezone"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className={SELECT}
+          >
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </Panel>
+      <Notice>{error}</Notice>
+    </Sheet>
   )
 }

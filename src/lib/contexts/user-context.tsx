@@ -1,7 +1,6 @@
 "use client"
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
-import { formatCurrency } from "@/lib/currency"
+import { createContext, useContext, useState, type ReactNode } from "react"
 import type { UserData } from "@/lib/types"
 
 interface UserContextValue {
@@ -40,23 +39,8 @@ export function useUser() {
   return context
 }
 
-/**
- * Household-currency helpers bound to the current user's base/secondary
- * currency. `format` denominates an amount in the household's base currency
- * (what every `converted_amount`, allocation, and cap is stored in); pass an
- * explicit currency to `formatCurrency` directly when rendering an original
- * foreign amount instead. Defaults to EUR/BRL without a user.
- */
-export function useCurrency() {
+/** The household's base and secondary currency. Defaults to EUR/BRL without a user. */
+export function useCurrencies() {
   const { user } = useUser()
-  const baseCurrency = user?.baseCurrency ?? "EUR"
-  const secondaryCurrency = user?.secondaryCurrency ?? "BRL"
-  const format = useCallback(
-    (value: number, decimals: number = 2) => formatCurrency(value, decimals, baseCurrency),
-    [baseCurrency],
-  )
-  return useMemo(
-    () => ({ baseCurrency, secondaryCurrency, format }),
-    [baseCurrency, secondaryCurrency, format],
-  )
+  return { baseCurrency: user?.baseCurrency ?? "EUR", secondaryCurrency: user?.secondaryCurrency ?? "BRL" }
 }

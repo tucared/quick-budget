@@ -6,6 +6,7 @@ import {
   getTricountLinkBalances,
 } from "@/lib/server/data"
 import { TricountSyncClient } from "@/components/tricount-sync-client"
+import { Page, PageHeader } from "@/components/ui/page"
 
 export default async function SyncPage() {
   const [user, links, users, linkBalances] = await Promise.all([
@@ -20,12 +21,13 @@ export default async function SyncPage() {
   }
 
   return (
-    <main className="container mx-auto px-4 py-6 max-w-2xl">
+    <Page>
+      <PageHeader title="Tricount" backTo="/settings" />
       <TricountSyncClient
         initialLinks={links}
         householdUsers={users}
         linkBalances={linkBalances}
       />
-    </main>
+    </Page>
   )
 }

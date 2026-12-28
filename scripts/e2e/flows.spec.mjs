@@ -23,8 +23,8 @@ const test = base.extend({
       await page.getByRole("button", { name: "Use password instead" }).click()
       await page.getByLabel("Email").fill(USER.email)
       await page.getByLabel("Password").fill(USER.password)
-      await page.getByRole("button", { name: "Log In" }).click()
-      await expect(page.getByRole("button", { name: "Save Expense" })).toBeVisible({ timeout: 60_000 })
+      await page.getByRole("button", { name: "Sign in", exact: true }).click()
+      await expect(page.getByLabel("Amount", { exact: true })).toBeVisible({ timeout: 60_000 })
       const state = await page.context().storageState()
       await page.close()
       // Not the localStorage: the form remembers the last category and currency there.
@@ -61,16 +61,16 @@ const test = base.extend({
 
 async function addExpense(page, { digits, currency, category, description }) {
   await page.goto("/expenses")
-  await page.getByRole("button", { name: "Other", exact: true }).click()
-  await page.getByRole("option", { name: category }).click()
+  await page.getByRole("button", { name: "Other category" }).click()
+  await page.getByRole("checkbox", { name: category }).click()
   if (currency) await page.getByRole("button", { name: currency, exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(digits)
-  await page.getByPlaceholder("Expense description").fill(description)
-  await page.getByRole("button", { name: "Save Expense" }).click()
-  await expect(page.getByRole("button", { name: "Saved!" })).toBeVisible()
+  await page.getByLabel("Description").fill(description)
+  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Saved" })).toBeVisible()
 }
 
-const expenseCard = (page, description) => page.locator(".group", { hasText: description })
+const expenseRow = (page, description) => page.getByRole("button", { name: description })
 
 const savedRows = (db, description) =>
   ok(
@@ -83,13 +83,13 @@ const savedRows = (db, description) =>
 
 test("Sign in, and see this month's budget", async ({ page }) => {
   await page.goto("/budget")
-  await expect(page.getByText("Remaining this month")).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Left/ })).toBeVisible()
   await expect(page.getByRole("button", { name: /Groceries/ })).toBeVisible()
 })
 
 test("Expense in the base currency, in the list and in its category", async ({ page, db, description }) => {
   await addExpense(page, { digits: "1234", category: "Groceries", description })
-  await expect(expenseCard(page, description)).toContainText("€12,34")
+  await expect(expenseRow(page, description)).toContainText("12,34")
   expect(await savedRows(db, description)).toMatchObject([
     { amount: 12.34, currency: "EUR", converted_amount: 12.34, categories: { name: "Groceries" } },
   ])
@@ -105,9 +105,9 @@ test("Expense in the secondary currency is converted", async ({ page, db, descri
     return route.fulfill({ json: { base, rate: 0.2 } })
   })
   await addExpense(page, { digits: "5000", currency: "BRL", category: "Groceries", description })
-  const card = expenseCard(page, description)
-  await expect(card).toContainText("€10,00")
-  await expect(card).toContainText("R$50,00")
+  const row = expenseRow(page, description)
+  await expect(row).toContainText("10,00")
+  await expect(row).toContainText(/R\$\s50,00/)
   expect(await savedRows(db, description)).toMatchObject([{ amount: 50, currency: "BRL", converted_amount: 10 }])
 })
 
@@ -116,9 +116,9 @@ test("Expense above the cap overflows to an allowance", async ({ page, db, descr
   expect(cap, "the seeded cap of Dining Out").toBe(10)
 
   await addExpense(page, { digits: "2550", category: "Dining Out", description })
-  const card = expenseCard(page, description)
-  await expect(card).toContainText("€25,50")
-  await expect(card).toContainText("Allowance")
+  const row = expenseRow(page, description)
+  await expect(row).toContainText("25,50")
+  await expect(row).toContainText("Allowance")
 
   const [overflow, capped] = await savedRows(db, description)
   expect(capped).toMatchObject({ converted_amount: 10, categories: { name: "Dining Out" } })
@@ -130,7 +130,7 @@ test("Expense above the cap overflows to an allowance", async ({ page, db, descr
 // Money moves only in the current month, whose budget others on Dev are using. So
 // this prepares a month long ago, and sets the browser's clock to it. Not a
 // future one: the browser would take the session for expired.
-const rebalanceTest = test.extend({
+const addMoneyTest = test.extend({
   month: async ({ page, db }, provide) => {
     const month = `${randomInt(1950, 2000)}-${String(randomInt(1, 12)).padStart(2, "0")}`
     const budget_month = `${month}-01`
@@ -160,7 +160,7 @@ const rebalanceTest = test.extend({
   },
 })
 
-rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ page, month }) => {
+addMoneyTest("Adding money to an allowance lowers the monthly target", async ({ page, month }) => {
   const [year, number] = month.split("-").map(Number)
   await page.clock.setFixedTime(new Date(year, number - 1, 15, 12))
   // From the month after, because the server renders "current month" by its own clock.
@@ -168,20 +168,21 @@ rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ pa
   await page.getByRole("button", { name: "Previous month" }).click()
 
   const groceries = page.getByRole("button", { name: /Groceries/ })
-  // By its text: by name, the copy button on the card matches too.
-  const allowance = page.getByRole("button").filter({ hasText: "User One Allowance" })
-  await expect(groceries).toContainText("€100,00")
-  await expect(page.getByText("€0,00 of €150,00 spent")).toBeVisible()
+  const allowance = page.getByRole("button", { name: /User One Allowance/ })
+  const left = page.getByRole("button", { name: /^Left/ })
+  await expect(groceries).toContainText("100")
+  await expect(left).toContainText("150")
 
-  await allowance.getByTitle("Add funds to this category").click()
-  const dialog = page.getByRole("dialog", { name: "Add funds to User One Allowance" })
-  await dialog.getByRole("button", { name: /Groceries/ }).click()
-  await dialog.getByLabel("Amount input").fill("3000")
-  await dialog.getByRole("button", { name: "Next" }).click()
-  await dialog.getByRole("button", { name: "Confirm Transfer" }).click()
-  await expect(dialog).toBeHidden()
+  // From 50 left to 100, the first amount offered. The pool of 50 comes first:
+  // Groceries takes its place.
+  await allowance.click()
+  await page.getByRole("button", { name: "Add money" }).click()
+  const sheet = page.getByRole("dialog", { name: "Add money to User One Allowance" })
+  await sheet.getByRole("checkbox", { name: "Groceries" }).click()
+  await sheet.getByRole("button", { name: "Add 50,00" }).click()
+  await expect(sheet).toBeHidden()
 
-  await expect(groceries).toContainText("€70,00")
-  await expect(allowance).toContainText("€80,00")
-  await expect(page.getByText("€0,00 of €120,00 spent")).toBeVisible()
+  await expect(groceries).toContainText("50")
+  await expect(allowance).toContainText("100")
+  await expect(left).toContainText("100")
 })

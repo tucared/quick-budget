@@ -3,12 +3,15 @@
 import { useEffect, useState } from "react"
 import type { AuthPasskeyListResponse, PasskeyListItem } from "@supabase/supabase-js"
 import { format } from "date-fns"
-import { KeyRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Notice } from "@/components/ui/notice"
+import { Row } from "@/components/ui/row"
+import { Sheet } from "@/components/ui/sheet"
 import { classifyPasskeyError } from "@/lib/passkey-errors"
 import { usePasskeySupport } from "@/lib/hooks/use-passkey-support"
 import { createClient } from "@/lib/supabase"
 
+const nameOf = (passkey: PasskeyListItem) => passkey.friendly_name || "Passkey"
 const day = (iso: string) => format(new Date(iso), "d MMM yyyy")
 
 const fetchPasskeys = () => createClient().auth.passkey.list()
@@ -89,92 +92,52 @@ export function PasskeysClient() {
     }
   }
 
+  const removing = passkeys?.find((passkey) => passkey.id === confirming)
+
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-sm font-medium">Passkeys</h2>
-        <p className="text-xs text-muted-foreground">
-          Sign in with your fingerprint, face or screen lock instead of your password. Your
-          password keeps working.
-        </p>
-      </div>
+    <>
+      <p className="pb-4 text-xs text-muted-foreground">
+        Sign in with your fingerprint, face or screen lock instead of your password. Your password keeps working.
+      </p>
 
-      {error && (
-        <p role="alert" className="text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {passkeys?.length === 0 && <p className="pb-4">You have no passkey yet.</p>}
+      {passkeys?.map((passkey) => (
+        <Row
+          key={passkey.id}
+          title={nameOf(passkey)}
+          note={passkey.last_used_at ? `used ${day(passkey.last_used_at)}` : `added ${day(passkey.created_at)}`}
+          onClick={() => {
+            setError(null)
+            setConfirming(passkey.id)
+          }}
+        />
+      ))}
 
-      {passkeys?.length === 0 && (
-        <p className="text-xs text-muted-foreground">You have no passkey yet.</p>
-      )}
-
-      {passkeys && passkeys.length > 0 && (
-        <ul className="divide-y border-y">
-          {passkeys.map((passkey) => {
-            const name = passkey.friendly_name || "Passkey"
-            return (
-              <li key={passkey.id} className="py-3 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm truncate">{name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      Added {day(passkey.created_at)}
-                      {passkey.last_used_at && ` · Last used ${day(passkey.last_used_at)}`}
-                    </div>
-                  </div>
-                  {confirming !== passkey.id && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-muted-foreground"
-                      disabled={busy}
-                      aria-label={`Remove ${name}`}
-                      onClick={() => setConfirming(passkey.id)}
-                    >
-                      Remove
-                    </Button>
-                  )}
-                </div>
-                {confirming === passkey.id && (
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs text-muted-foreground">
-                      It will stop working here. Delete it from your password manager too.
-                    </p>
-                    <div className="flex gap-1 shrink-0">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy}
-                        onClick={() => setConfirming(null)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() => remove(passkey.id)}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
+      {!removing && <Notice>{error}</Notice>}
       {supported ? (
-        <Button onClick={add} disabled={busy || passkeys === null}>
-          <KeyRound />
+        <Button className="mt-4 w-full" onClick={add} disabled={busy || passkeys === null}>
           Add a passkey
         </Button>
       ) : (
-        <p className="text-xs text-muted-foreground">This browser doesn&apos;t support passkeys.</p>
+        <p className="py-2 text-xs text-muted-foreground">This browser doesn&apos;t support passkeys.</p>
       )}
-    </div>
+
+      {removing && (
+        <Sheet
+          open
+          onOpenChange={(open) => !open && !busy && setConfirming(null)}
+          title={nameOf(removing)}
+          footer={
+            <>
+              <Button variant="outline" disabled={busy} onClick={() => setConfirming(null)}>Cancel</Button>
+              <Button disabled={busy} onClick={() => remove(removing.id)}>{busy ? "Removing…" : "Remove"}</Button>
+            </>
+          }
+        >
+          <p className="py-2">Remove this passkey? It stops working here. Delete it from your password manager too.</p>
+          <Notice>{error}</Notice>
+        </Sheet>
+      )}
+    </>
   )
 }

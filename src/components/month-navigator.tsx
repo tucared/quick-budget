@@ -1,5 +1,6 @@
 "use client"
 
+import type { ReactNode } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { format, addMonths, subMonths } from "date-fns"
 import { ChevronLeft, ChevronRight } from "lucide-react"
@@ -9,9 +10,10 @@ import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
 
 interface MonthNavigatorProps {
   budgetMonth: string // yyyy-MM-dd format (first of month)
+  children?: ReactNode
 }
 
-export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
+export function MonthNavigator({ budgetMonth, children }: MonthNavigatorProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const current = parseLocalDate(budgetMonth)
@@ -26,27 +28,17 @@ export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
   }
 
   return (
-    <div className="flex items-center gap-1 sm:gap-2">
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => navigate(subMonths(current, 1))}
-        aria-label="Previous month"
-      >
-        <ChevronLeft className="h-5 w-5" />
+    <div className="-ml-3.5 flex h-12 items-center">
+      <Button variant="ghost" size="icon" onClick={() => navigate(subMonths(current, 1))} aria-label="Previous month">
+        <ChevronLeft />
       </Button>
-      <span className="text-lg font-semibold min-w-[150px] sm:min-w-[160px] text-center whitespace-nowrap">
-        {format(current, "MMMM yyyy")}
-      </span>
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={() => navigate(addMonths(current, 1))}
-        disabled={monthPrefix(budgetMonth) === monthPrefix(today)}
-        aria-label="Next month"
-      >
-        <ChevronRight className="h-5 w-5" />
-      </Button>
+      <h1 className="font-medium">{format(current, "MMMM yyyy")}</h1>
+      {monthPrefix(budgetMonth) < monthPrefix(today) && (
+        <Button variant="ghost" size="icon" onClick={() => navigate(addMonths(current, 1))} aria-label="Next month">
+          <ChevronRight />
+        </Button>
+      )}
+      <div className="ml-auto">{children}</div>
     </div>
   )
 }

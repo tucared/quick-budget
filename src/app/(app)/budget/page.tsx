@@ -2,13 +2,9 @@ import { Suspense } from "react"
 import { redirect } from "next/navigation"
 import { isValidIsoDate, monthPrefix } from "@/lib/date-utils"
 import { getToday } from "@/lib/server/today"
-import {
-  getServerUser,
-  getBudgetAndAllowanceSummary,
-  getMonthlyBudgetTarget,
-  getExpensesAndCategories,
-} from "@/lib/server/data"
+import { getServerUser, getBudgetRows, getMonthlyBudgetTarget, getExpensesAndCategories } from "@/lib/server/data"
 import { BudgetPageContent } from "@/components/budget-page-content"
+import { Page } from "@/components/ui/page"
 import { Skeleton } from "@/components/ui/skeleton"
 
 interface BudgetPageProps {
@@ -28,18 +24,18 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
   }
 
   return (
-    <main className="container mx-auto px-4 py-6 max-w-6xl">
+    <Page>
       <Suspense fallback={<BudgetPageSkeleton />}>
         <BudgetPageData budgetMonth={budgetMonth} />
       </Suspense>
-    </main>
+    </Page>
   )
 }
 
 async function BudgetPageData({ budgetMonth }: { budgetMonth: string }) {
-  const [user, { budgets, allowances }, target, { expenses, categories }] = await Promise.all([
+  const [user, rows, target, { expenses, categories }] = await Promise.all([
     getServerUser(),
-    getBudgetAndAllowanceSummary(budgetMonth),
+    getBudgetRows(budgetMonth),
     getMonthlyBudgetTarget(budgetMonth),
     getExpensesAndCategories({ mode: "monthly", month: budgetMonth }),
   ])
@@ -50,8 +46,7 @@ async function BudgetPageData({ budgetMonth }: { budgetMonth: string }) {
 
   return (
     <BudgetPageContent
-      initialBudgets={budgets}
-      initialAllowances={allowances}
+      initialRows={rows}
       initialTarget={target}
       initialExpenses={expenses}
       categories={categories}
@@ -61,21 +56,16 @@ async function BudgetPageData({ budgetMonth }: { budgetMonth: string }) {
   )
 }
 
+/** The page's own heights, so that nothing jumps when it is loaded. */
 function BudgetPageSkeleton() {
   return (
-    <div className="space-y-6">
-      <Skeleton className="h-8 w-40" />
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-24 w-full" />
-        ))}
-      </div>
-      <Skeleton className="h-8 w-32" />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {Array.from({ length: 2 }).map((_, i) => (
-          <Skeleton key={i} className="h-20 w-full" />
-        ))}
-      </div>
-    </div>
+    <>
+      <div className="flex h-12 items-center"><Skeleton className="h-5 w-32" /></div>
+      <div className="flex h-21 items-end justify-end pb-4"><Skeleton className="h-10 w-24" /></div>
+      <Skeleton className="mb-8 h-18 w-full" />
+      {Array.from({ length: 8 }, (_, i) => (
+        <div key={i} className="flex h-12 items-center"><Skeleton className="h-5 w-full" /></div>
+      ))}
+    </>
   )
 }

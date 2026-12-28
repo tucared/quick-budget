@@ -1,28 +1,21 @@
 "use client"
 
 import { useState } from "react"
-import { KeyRound } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { classifyPasskeyError } from "@/lib/passkey-errors"
 import { usePasskeySupport } from "@/lib/hooks/use-passkey-support"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { Notice } from "@/components/ui/notice"
+import { Field, Panel } from "@/components/ui/panel"
 
+const INPUT = "h-12 w-full min-w-0 bg-transparent"
 const NETWORK_ERROR = "Unable to reach the server. Check your connection."
 
 // Full-document navigation (not a soft router.replace): sends the freshly
 // set auth cookies in a top-level request and re-runs middleware with no
 // stale Router Cache, so the first post-login navigation lands on
 // /expenses instead of bouncing back to /login. Callers leave their button on
-// "Logging in…" until the document unloads (prevents a double submit).
+// "Signing in…" until the document unloads (prevents a double submit).
 function enterApp() {
   window.location.replace("/expenses")
 }
@@ -60,11 +53,11 @@ export default function LoginForm() {
           setError(NETWORK_ERROR)
           break
         case "rejected":
-          setError("This passkey wasn't accepted. Log in with your password.")
+          setError("This passkey wasn't accepted. Sign in with your password.")
           setPasswordChosen(true)
           break
         case "disabled":
-          setError("Passkeys aren't available here. Log in with your password.")
+          setError("Passkeys aren't available here. Sign in with your password.")
           setPasswordChosen(true)
           break
         default:
@@ -102,92 +95,63 @@ export default function LoginForm() {
     }
   }
 
-  const errorMessage = error && (
-    <div role="alert" className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-      {error}
-    </div>
+  const other = passkeySupported && (
+    <Button
+      variant="ghost"
+      className="w-full text-muted-foreground"
+      disabled={loading}
+      onClick={() => switchTo(showPassword ? "passkey" : "password")}
+    >
+      {showPassword ? "Use a passkey instead" : "Use password instead"}
+    </Button>
   )
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-md border-0 shadow-none bg-transparent">
-        <CardHeader className="text-center">
-          <CardTitle className="text-sm font-medium uppercase tracking-[0.15em]">Quick Budget</CardTitle>
-        </CardHeader>
-
-        {showPassword ? (
-          <form onSubmit={handlePasswordLogin}>
-            <CardContent className="space-y-4">
-              {errorMessage}
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  name="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  autoComplete="email"
-                  autoFocus
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  name="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  autoComplete="current-password"
-                />
-              </div>
-            </CardContent>
-            <CardFooter className="flex-col gap-2">
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? "Logging in..." : "Log In"}
-              </Button>
-              {passkeySupported && (
-                <Button
-                  type="button"
-                  variant="link"
-                  className="text-muted-foreground"
-                  disabled={loading}
-                  onClick={() => switchTo("passkey")}
-                >
-                  Use a passkey instead
-                </Button>
-              )}
-            </CardFooter>
-          </form>
-        ) : (
-          <CardContent className="space-y-4">
-            {errorMessage}
-            <div className="flex flex-col items-center gap-2">
-              <Button
-                type="button"
-                className="h-14 w-full text-base [&_svg]:size-5"
-                disabled={loading}
-                onClick={handlePasskeyLogin}
-              >
-                <KeyRound />
-                {loading ? "Logging in..." : "Sign in with passkey"}
-              </Button>
-              <Button
-                type="button"
-                variant="link"
-                className="text-muted-foreground"
-                disabled={loading}
-                onClick={() => switchTo("password")}
-              >
-                Use password instead
-              </Button>
-            </div>
-          </CardContent>
-        )}
-      </Card>
-    </div>
+    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-4">
+      <h1 className="pb-6 text-big">Quick Budget</h1>
+      <Notice>{error}</Notice>
+      {showPassword ? (
+        <form onSubmit={handlePasswordLogin}>
+          <Panel className="mb-4">
+            <Field className="gap-2">
+              <span className="w-24 shrink-0 text-muted-foreground">Email</span>
+              <input
+                name="email"
+                type="email"
+                className={INPUT}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                autoFocus
+              />
+            </Field>
+            <Field className="gap-2">
+              <span className="w-24 shrink-0 text-muted-foreground">Password</span>
+              <input
+                name="password"
+                type="password"
+                className={INPUT}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+              />
+            </Field>
+          </Panel>
+          <Button type="submit" className="mb-2 w-full" disabled={loading}>
+            {loading ? "Signing in…" : "Sign in"}
+          </Button>
+          {other}
+        </form>
+      ) : (
+        <>
+          <Button className="mb-2 w-full" disabled={loading} onClick={handlePasskeyLogin}>
+            {loading ? "Signing in…" : "Sign in with passkey"}
+          </Button>
+          {other}
+        </>
+      )}
+    </main>
   )
 }

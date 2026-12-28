@@ -1,44 +1,33 @@
 "use client"
 
-import { Fragment, useState, useCallback, useEffect } from "react"
-import { createClient } from "@/lib/supabase"
-import { Pencil } from "lucide-react"
-import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
-import {
-  fetchBudgetAndAllowanceSummary,
-  fetchMonthlyBudgetTarget,
-  fetchMonthlyExpenses,
-} from "@/lib/client/data"
-import { BudgetSummaryCard } from "@/components/budget-summary-card"
-import dynamic from "next/dynamic"
-
-const BudgetBurndownChartClient = dynamic(
-  () => import("@/components/budget-burndown-chart-client").then((mod) => mod.BudgetBurndownChartClient),
-  { ssr: false }
-)
-import { CategoryBudgetCard } from "@/components/category-budget-card"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { BudgetEditor } from "@/components/budget-editor"
+import { CategoryRow } from "@/components/category-row"
+import { CategorySheet } from "@/components/category-sheet"
 import { MonthNavigator } from "@/components/month-navigator"
-import { BudgetEditDialog } from "@/components/budget-edit-dialog"
-import { RebalanceDialog } from "@/components/rebalance-dialog"
-import { CategoryExpenseDialog } from "@/components/category-expense-dialog"
+import { TrendChart } from "@/components/trend-chart"
+import { BigNumber } from "@/components/ui/big-number"
 import { Button } from "@/components/ui/button"
-import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
-import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
-import { useKeptPage } from "@/lib/hooks/use-kept-page"
+import { Notice } from "@/components/ui/notice"
+import { budgetMonthOf } from "@/lib/budget-month"
+import { fetchBudgetRows, fetchMonthlyBudgetTarget, fetchMonthlyExpenses } from "@/lib/client/data"
 import { useToday } from "@/lib/contexts/today-context"
-import { useCurrency } from "@/lib/contexts/user-context"
 import { monthPrefix } from "@/lib/date-utils"
 import { getErrorMessage } from "@/lib/error-handler"
-import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
+import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
+import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
+import { useKeptPage } from "@/lib/hooks/use-kept-page"
+import { formatLeft, formatSpent } from "@/lib/money"
+import { createClient } from "@/lib/supabase"
+import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
 
 // All the page holds about one month, in one object: an update that comes late can
 // check there whether it still applies.
 interface MonthState {
   budgetMonth: string
   /** The server's array these amounts started from. */
-  initialBudgets: BudgetSummary[]
-  budgets: BudgetSummary[]
-  allowances: BudgetSummary[]
+  initialRows: BudgetSummary[]
+  rows: BudgetSummary[]
   target: MonthlyBudgetTarget | null
   expenses: ExpenseWithDetails[]
   /** Newer amounts are due: Next kept these, or a reload was asked for. */
@@ -47,25 +36,13 @@ interface MonthState {
   newestReload: symbol | null
   error: string
   editor: "closed" | "waiting" | "open"
-  rebalanceOpen: boolean
-  rebalanceDestId: string | null
-  selectedCategoryId: string | null
-  categoryExpenseDialogOpen: boolean
+  openCategoryId: string | null
 }
 
-const UNTOUCHED = {
-  newestReload: null,
-  error: "",
-  editor: "closed",
-  rebalanceOpen: false,
-  rebalanceDestId: null,
-  selectedCategoryId: null,
-  categoryExpenseDialogOpen: false,
-} as const
+const UNTOUCHED = { newestReload: null, error: "", editor: "closed", openCategoryId: null } as const
 
 interface BudgetPageContentProps {
-  initialBudgets: BudgetSummary[]
-  initialAllowances: BudgetSummary[]
+  initialRows: BudgetSummary[]
   initialTarget: MonthlyBudgetTarget | null
   initialExpenses: ExpenseWithDetails[]
   categories: Category[]
@@ -74,21 +51,19 @@ interface BudgetPageContentProps {
 }
 
 export function BudgetPageContent({
-  initialBudgets,
-  initialAllowances,
+  initialRows,
   initialTarget,
   initialExpenses,
   categories,
   householdId,
   budgetMonth,
 }: BudgetPageContentProps) {
-  const { baseCurrency } = useCurrency()
-  const kept = useKeptPage(initialBudgets)
+  const today = useToday()
+  const kept = useKeptPage(initialRows)
   const fromServer = {
     budgetMonth,
-    initialBudgets,
-    budgets: initialBudgets,
-    allowances: initialAllowances,
+    initialRows,
+    rows: initialRows,
     target: initialTarget,
     expenses: initialExpenses,
     stale: kept,
@@ -97,28 +72,23 @@ export function BudgetPageContent({
 
   // Other amounts than the ones held: another month, a refresh, or a page Next kept.
   // Take them while rendering, not in an effect: those run after the new month is on
-  // screen, and after the budget editor's own, which would copy the old month's
-  // amounts and save them under the new one.
+  // screen, and the budget editor would copy the old month's amounts and save them
+  // under the new one.
   if (state.budgetMonth !== budgetMonth) setState({ ...fromServer, ...UNTOUCHED })
-  else if (state.initialBudgets !== initialBudgets) {
+  else if (state.initialRows !== initialRows) {
     // Still stale after a refresh during a reload: that one can be the newer.
     setState({ ...state, ...fromServer, stale: state.stale || kept })
   }
 
-  const { budgets, allowances, target, expenses, stale, error, editor } = state
+  const { rows, target, expenses, stale, error, editor } = state
+  const month = useMemo(
+    () => budgetMonthOf(budgetMonth, today, { rows, target, categories, expenses }),
+    [budgetMonth, today, rows, target, categories, expenses]
+  )
 
   const update = useCallback((change: Partial<MonthState>) => {
     setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
   }, [budgetMonth])
-
-  const isCurrentMonth = monthPrefix(useToday()) === monthPrefix(budgetMonth)
-
-  // Money can only be moved in the current month, so only that needs empty rows.
-  const categoryRows =
-    isCurrentMonth && target && budgets.length === 0 ? emptySharedRows(categories, budgetMonth) : budgets
-  const selectedBudget = state.selectedCategoryId
-    ? ([...categoryRows, ...allowances].find((b) => b.category_id === state.selectedCategoryId) ?? null)
-    : null
 
   // One reload for everything, so that the newest answer is always complete.
   function reload() {
@@ -126,13 +96,13 @@ export function BudgetPageContent({
     update({ newestReload: id, stale: true, error: "" })
     const supabase = createClient()
     Promise.all([
-      fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
+      fetchBudgetRows(supabase, householdId, budgetMonth),
       fetchMonthlyBudgetTarget(supabase, householdId, budgetMonth),
       fetchMonthlyExpenses(supabase, householdId, budgetMonth),
-    ]).then(([summary, newTarget, newExpenses]) => {
-      const answer: Partial<MonthState> = summary.data && newExpenses.data && !newTarget.error
-        ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, stale: false }
-        : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error) }
+    ]).then(([newRows, newTarget, newExpenses]) => {
+      const answer: Partial<MonthState> = newRows.data && newExpenses.data && !newTarget.error
+        ? { rows: newRows.data, target: newTarget.data, expenses: newExpenses.data, stale: false }
+        : { error: getErrorMessage(newRows.error ?? newTarget.error ?? newExpenses.error) }
       setState((now) => {
         if (now.newestReload !== id) return now
         const editor = now.editor !== "waiting" ? now.editor : answer.error ? "closed" : "open"
@@ -147,7 +117,7 @@ export function BudgetPageContent({
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- it only marks the reload as asked for, the amounts come later
     if (kept) reload()
-  }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initialRows]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The editor copies the amounts and its Save writes them all, so it waits for the
   // newer ones. If their reload failed, opening the editor asks again.
@@ -160,152 +130,86 @@ export function BudgetPageContent({
     })
   }
 
-  const handleCategoryClick = useCallback((budget: BudgetSummary) => {
-    update({ selectedCategoryId: budget.category_id, categoryExpenseDialogOpen: true })
-  }, [update])
-
-  const handleAddFunds = useCallback((e: React.MouseEvent, budget: BudgetSummary) => {
-    e.stopPropagation()
-    update({ rebalanceDestId: budget.category_id, rebalanceOpen: true })
-  }, [update])
-
-  const isEmpty = budgets.length === 0 && !target
-  const waiting = editor === "waiting"
-
-  // Unallocated pool: target − sum of regular (non-allowance) allocations.
-  const targetSummary = target
-    ? { amount: Number(target.target_amount), unallocated: unallocatedPool(Number(target.target_amount), budgets) }
-    : undefined
-  const planned = targetSummary?.amount ?? budgets.reduce((sum, b) => sum + Number(b.allocated_amount), 0)
+  const isEmpty = rows.every((row) => row.exclude_from_budget_total) && !target
+  const editLabel = (label: string) => (editor === "waiting" ? "Loading…" : label)
+  const openCategory = [...month.shared, ...month.allowances].find((c) => c.id === state.openCategoryId)
+  const open = (id: string) => update({ openCategoryId: id })
 
   return (
     <>
-      {/* Header with month nav and action buttons */}
-      <div className="flex items-center justify-between gap-1 sm:gap-2 mb-6">
-        <MonthNavigator budgetMonth={budgetMonth} />
-        <div className="flex gap-2">
+      <MonthNavigator budgetMonth={budgetMonth}>
+        {!isEmpty && (
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            className="-mr-3 h-11 px-3 text-muted-foreground"
             onClick={openEditor}
-            disabled={waiting}
-            aria-label={waiting ? "Loading…" : isEmpty ? "Set Budget" : "Edit Budget"}
+            disabled={editor === "waiting"}
+            aria-label={editLabel("Edit budget")}
           >
-            <Pencil className="h-4 w-4 mr-1" />
-            {waiting ? "Loading…" : isEmpty ? "Set" : "Edit"}
+            {editLabel("Edit")}
           </Button>
-        </div>
-      </div>
+        )}
+      </MonthNavigator>
 
-      {error && (
-        <div className="mb-6 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {error}
-        </div>
-      )}
+      <Notice>{error}</Notice>
 
       {isEmpty ? (
-        <div className="text-center py-8 text-muted-foreground">
-          <p className="text-lg font-medium mb-2">No budget set for this month</p>
-          <p className="text-sm mb-4">
-            Set up your budget allocations to start tracking spending.
-          </p>
-          <Button onClick={openEditor} disabled={waiting}>{waiting ? "Loading…" : "Set Budget"}</Button>
+        <div className="space-y-4 py-8">
+          <p>No budget for this month yet.</p>
+          <Button className="w-full" onClick={openEditor} disabled={editor === "waiting"}>
+            {editLabel("Set budget")}
+          </Button>
         </div>
       ) : (
-        <div className="space-y-6">
-          {/* Total Budget Summary */}
-          <BudgetSummaryCard
-            budgets={budgets}
-            planned={planned}
-            hasTarget={!!target}
-            budgetMonth={budgetMonth}
-            baseCurrency={baseCurrency}
+        <>
+          <BigNumber
+            main={{ label: "Left", text: formatLeft(month.left), amount: month.left }}
+            // Above pace is for the chart to show, and the categories.
+            tone={month.tone === "over" ? "over" : "neutral"}
+            aside={[{ label: "Spent", text: formatSpent(month.spent), amount: month.spent }]}
           />
-
-          {/* Burndown Chart */}
-          <BudgetBurndownChartClient
-            budgets={budgets}
-            currentMonth={budgetMonth}
-            initialExpenses={expenses}
-            planned={planned}
-          />
-
-          {/* Category Budgets */}
-          <div>
-            <h3 className="text-xs font-medium text-muted-foreground mb-2">Categories</h3>
-            <div className="space-y-2">
-              {categoryRows.map((budget) => (
-                <CategoryBudgetCard
-                  key={budget.category_id}
-                  budget={budget}
-                  showHeader
-                  onClick={handleCategoryClick}
-                  onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
-                  baseCurrency={baseCurrency}
-                />
-              ))}
-            </div>
-          </div>
-
-          {/* Allowances */}
-          {allowances.length > 0 && (
-            <div>
-              <h3 className="text-xs font-medium text-muted-foreground mb-2">Allowances</h3>
-              <div className="space-y-2">
-                {allowances.map((allowance) => (
-                  <CategoryBudgetCard
-                    key={allowance.id}
-                    budget={allowance}
-                    showHeader
-                    copySpent
-                    onClick={handleCategoryClick}
-                    onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
-                    baseCurrency={baseCurrency}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+          <TrendChart month={month} />
+          {month.shared.map((category) => (
+            <CategoryRow key={category.id} category={category} onClick={() => open(category.id)} />
+          ))}
+        </>
       )}
 
-      {/* The key drops what the dialogs hold (step, picked category, expense being edited) with the month. */}
-      <Fragment key={budgetMonth}>
-        {/* Edit Budget Dialog */}
-        <BudgetEditDialog
-          open={editor === "open"}
-          onOpenChange={(open) => update({ editor: open ? "open" : "closed" })}
-          onSuccess={reload}
-          categories={categories}
+      {/* The space says it: allowances are outside the total. */}
+      {month.allowances.length > 0 && (
+        <section aria-label="Allowances" className="mt-6">
+          {month.allowances.map((category) => (
+            <CategoryRow key={category.id} category={category} onClick={() => open(category.id)} />
+          ))}
+        </section>
+      )}
+
+      {editor === "open" && (
+        <BudgetEditor
           householdId={householdId}
           budgetMonth={budgetMonth}
-          initialAllocations={[...budgets, ...allowances]}
-          initialTarget={target}
-        />
-
-        {/* Rebalance Dialog */}
-        <RebalanceDialog
-          open={state.rebalanceOpen}
-          onOpenChange={(open) => update(open ? { rebalanceOpen: true } : { rebalanceOpen: false, rebalanceDestId: null })}
-          onSuccess={reload}
-          budgets={[...categoryRows, ...allowances]}
-          householdId={householdId}
-          budgetMonth={budgetMonth}
-          initialDestId={state.rebalanceDestId}
-          target={targetSummary}
-        />
-
-        {/* Category Expense Detail Dialog */}
-        <CategoryExpenseDialog
-          open={state.categoryExpenseDialogOpen}
-          onOpenChange={(open) => update({ categoryExpenseDialogOpen: open })}
-          budget={selectedBudget}
-          budgetMonth={budgetMonth}
-          allExpenses={expenses}
           categories={categories}
+          rows={rows}
+          target={target}
+          onClose={() => update({ editor: "closed" })}
+          onSaved={() => {
+            update({ editor: "closed" })
+            reload()
+          }}
         />
-      </Fragment>
+      )}
+      {openCategory && (
+        <CategorySheet
+          key={openCategory.id}
+          category={openCategory}
+          month={month}
+          expenses={expenses}
+          categories={categories}
+          canAddMoney={monthPrefix(today) === monthPrefix(budgetMonth)}
+          onClose={() => update({ openCategoryId: null })}
+          onChanged={reload}
+        />
+      )}
     </>
   )
 }
-

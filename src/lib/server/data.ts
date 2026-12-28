@@ -1,7 +1,6 @@
 import { cache } from "react"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { format, subDays } from "date-fns"
-import { partitionBudgetSummary } from "@/lib/budget-utils"
+import { sum, toCents, type Cents } from "@/lib/money"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import { readLedger } from "@/lib/tricount/ledger"
 import type {
@@ -69,30 +68,26 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
 })
 
 /**
- * Server-side function to fetch budgets and allowances for a given month
- * in a single query. Rows are partitioned in JS by `exclude_from_budget_total`
- * so the budget_summary view is hit once per page load instead of twice.
+ * Server-side function to fetch a month's budget_summary. budgetMonthOf turns the
+ * rows into what the budget page shows.
  * RLS filters by the caller's household — no explicit household_id needed.
  *
  * Throws on error, unlike its neighbours: an empty month would prefill the
  * budget editor with zeros, and saving those deletes the month's allocations.
  */
-export async function getBudgetAndAllowanceSummary(
-  budgetMonth: string
-): Promise<{ budgets: BudgetSummary[]; allowances: BudgetSummary[] }> {
+export async function getBudgetRows(budgetMonth: string): Promise<BudgetSummary[]> {
   const supabase = await getSupabase()
 
   const { data, error } = await supabase
     .from("budget_summary")
     .select("*")
     .eq("budget_month", budgetMonth)
-    .order("category_name", { ascending: true })
 
   if (error) {
     throw new Error("Failed to fetch budget summary", { cause: error })
   }
 
-  return partitionBudgetSummary(data ?? [])
+  return data ?? []
 }
 
 /**
@@ -120,7 +115,8 @@ export async function getMonthlyBudgetTarget(
 }
 
 /**
- * Combined fetch: expenses + active categories in a single RPC round trip.
+ * Combined fetch: expenses + active categories in a single RPC round trip. The
+ * categories come in the household's order: keep it, every screen lists them so.
  *
  * Mode 'recent' returns the top N expenses ordered by date desc (for
  * /expenses); 'monthly' returns all expenses within the given month
@@ -243,16 +239,16 @@ async function getSyncedExpenseTitles(): Promise<Record<string, string> | null> 
   return result
 }
 
-/** Per-link signed owe/owed totals (paid & consumed, base currency) for the Sync tab. */
+/** Per-link signed owe/owed totals (paid & consumed, base currency) for Settings → Tricount. */
 export interface TricountLinkBalance {
-  paid: number
-  share: number
+  paid: Cents
+  share: Cents
 }
 
 /**
  * Per-link owe/owed totals across all months, in the base currency: for each link, the signed
  * sums of `paid_converted_amount` and `share_converted_amount` over its
- * reconciled entries (NORMAL + INCOME). The Sync tab renders the full breakdown
+ * reconciled entries (NORMAL + INCOME). That page shows the full breakdown
  * (you paid / your share / net). RLS scopes to the caller's household.
  */
 export async function getTricountLinkBalances(): Promise<Record<string, TricountLinkBalance>> {
@@ -265,49 +261,13 @@ export async function getTricountLinkBalances(): Promise<Record<string, Tricount
     return {}
   }
 
-  // Accumulate in integer cents to avoid float drift, then convert back.
-  const cents = new Map<string, { paid: number; share: number }>()
-  for (const r of data) {
-    const acc = cents.get(r.link_id) ?? { paid: 0, share: 0 }
-    acc.paid += Math.round(Number(r.paid_converted_amount) * 100)
-    acc.share += Math.round(Number(r.share_converted_amount) * 100)
-    cents.set(r.link_id, acc)
-  }
-
   const result: Record<string, TricountLinkBalance> = {}
-  for (const [linkId, acc] of cents) {
-    result[linkId] = { paid: acc.paid / 100, share: acc.share / 100 }
+  for (const row of data) {
+    const { paid, share } = result[row.link_id] ?? { paid: toCents(0), share: toCents(0) }
+    result[row.link_id] = {
+      paid: sum([paid, toCents(row.paid_converted_amount)]),
+      share: sum([share, toCents(row.share_converted_amount)]),
+    }
   }
   return result
-}
-
-/**
- * Compute the most-used category IDs from a set of recent expenses.
- * Counts active categories used within the last 30 days, ordered by
- * frequency. Runs in TypeScript on already-fetched data — no extra DB
- * round-trip.
- *
- * Note: if the caller passes fewer than 30 days' worth of expenses, the
- * result is based on whatever window those expenses cover.
- */
-export function computeTopCategoryIds(
-  expenses: ExpenseWithDetails[],
-  activeCategories: Category[],
-  limit = 7
-): string[] {
-  const activeIds = new Set(activeCategories.map((c) => c.id))
-  const cutoff = format(subDays(new Date(), 30), "yyyy-MM-dd")
-
-  const counts = new Map<string, number>()
-  for (const e of expenses) {
-    if (!e.category_id) continue
-    if (!activeIds.has(e.category_id)) continue
-    if (e.expense_date < cutoff) continue
-    counts.set(e.category_id, (counts.get(e.category_id) ?? 0) + 1)
-  }
-
-  return Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([id]) => id)
 }

@@ -1,12 +1,6 @@
-// Currency conversion utilities
+// Exchange rates. Converting an amount with one is in money.ts.
 
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout"
-
-// Currencies the user can pick when logging an expense. Order is preserved
-// for the EUR/BRL toggle. Add a new currency here AND in
-// FALLBACK_RATES_TO_EUR / CURRENCY_SYMBOLS below.
-export const SUPPORTED_CURRENCIES = ["EUR", "BRL"] as const
-export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number]
 
 const FALLBACK_RATES_TO_EUR: Record<string, number> = {
   EUR: 1.0,
@@ -65,59 +59,4 @@ export async function fetchConversionRate(
 /** What the person sees when an expense can't be saved for lack of a rate. */
 export function noRateMessage(fromCurrency: string, baseCurrency: string): string {
   return `Not saved: there is no exchange rate from ${fromCurrency} to ${baseCurrency}. Try again later, or enter the amount in ${baseCurrency}.`
-}
-
-// European number formatting utilities
-// Format: €120 000,99 (space as thousands separator, comma as decimal separator)
-
-// Currency symbol mapping
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  EUR: '€',
-  USD: '$',
-  GBP: '£',
-  BRL: 'R$',
-}
-
-/** Like toFixed, but an amount that rounds to zero has no minus sign. */
-function toFixedAmount(value: number, decimals: number): string {
-  const text = value.toFixed(decimals)
-  return Number(text) === 0 ? text.replace('-', '') : text
-}
-
-/**
- * Format a number with European style (space as thousands separator, comma as decimal)
- * @param value - The number to format
- * @param decimals - Number of decimal places (default: 2)
- * @returns Formatted number string (e.g., "120 000,99")
- */
-export function formatNumber(value: number, decimals: number = 2): string {
-  const parts = toFixedAmount(value, decimals).split('.')
-  const integerPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-  const decimalPart = parts[1]
-  return decimals > 0 ? `${integerPart},${decimalPart}` : integerPart
-}
-
-/**
- * An amount as a spreadsheet reads it: two decimals after a point, with no
- * currency symbol or thousands separator (e.g., "1234.50").
- */
-export function toPlainAmount(value: number): string {
-  return toFixedAmount(value, 2)
-}
-
-/**
- * Format a currency amount with European style
- * @param value - The amount to format
- * @param decimals - Number of decimal places (default: 2)
- * @param currency - The currency code (default: 'EUR')
- * @returns Formatted currency string (e.g., "€120 000,99" or "$120 000,99")
- */
-export function formatCurrency(
-  value: number,
-  decimals: number = 2,
-  currency: string = 'EUR'
-): string {
-  const symbol = CURRENCY_SYMBOLS[currency] || currency
-  const formatted = formatNumber(value, decimals)
-  return formatted.startsWith('-') ? `-${symbol}${formatted.slice(1)}` : `${symbol}${formatted}`
 }

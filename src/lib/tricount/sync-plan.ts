@@ -3,7 +3,7 @@
 // values to store. sync.ts looks up the rates and does the writes, in order.
 
 import type { Database } from "@/lib/database.types"
-import { round2 } from "@/lib/split-utils"
+import { cents, convert, toDecimal } from "@/lib/money"
 import {
   contentHash,
   mapReconcileEntry,
@@ -148,10 +148,10 @@ export function entryToSave({ entry, hash }: PlannedEntry, rate: number, baseCur
     p_entry_date: entry.entryDate,
     p_description: entry.description ?? undefined,
     p_currency: entry.currency,
-    p_paid_amount: round2(entry.paidCents / 100),
+    p_paid_amount: toDecimal(cents(entry.paidCents)),
     p_base_currency: baseCurrency,
     p_exchange_rate: rate,
-    p_paid_converted_amount: round2((entry.paidCents / 100) * rate),
-    p_share_converted_amount: round2((entry.shareCents / 100) * rate),
+    p_paid_converted_amount: toDecimal(convert(cents(entry.paidCents), rate)),
+    p_share_converted_amount: toDecimal(convert(cents(entry.shareCents), rate)),
   }
 }

@@ -5,7 +5,8 @@ import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
 import { ExpenseForm } from "@/components/expense-form"
-import { ExpenseListClient } from "@/components/expense-list-client"
+import { RecentExpenses } from "@/components/recent-expenses"
+import { Notice } from "@/components/ui/notice"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
 import { nextExpenseRows, startExpenseRows } from "@/lib/expense-rows"
@@ -14,18 +15,16 @@ import { createClient } from "@/lib/supabase"
 interface ExpensesPageClientProps {
   initialExpenses: ExpenseWithDetails[]
   initialCategories: Category[]
-  initialTopCategoryIds: string[]
 }
 
 export function ExpensesPageClient({
   initialExpenses,
   initialCategories,
-  initialTopCategoryIds,
 }: ExpensesPageClientProps) {
   const [{ rows, cursor }, dispatch] = useReducer(nextExpenseRows, initialExpenses, startExpenseRows)
-  // Bumped on every external realtime event so the inline ExpenseForm can
-  // refresh its budget preview without opening its own subscription.
-  const [externalRefreshSignal, setExternalRefreshSignal] = useState(0)
+  // Counts what changed here or elsewhere, so that the form loads what is left again
+  // without a subscription of its own.
+  const [refreshSignal, setRefreshSignal] = useState(0)
 
   // Set while the list may be old because its reload failed.
   const [reloadError, setReloadError] = useState("")
@@ -78,17 +77,19 @@ export function ExpensesPageClient({
   // Realtime, which may not be connected yet. save_expense refuses synced expenses.
   const handleExpenseSaved = useCallback((saved: Expense[]) => {
     dispatch({ type: "changed", rows: saved.map((row) => ({ ...row, syncedFrom: null })) })
+    setRefreshSignal((n) => n + 1)
   }, [])
 
   const handleExpenseDeleted = useCallback((ids: string[]) => {
     dispatch({ type: "deleted", ids })
+    setRefreshSignal((n) => n + 1)
   }, [])
 
   // Handle realtime events: other members' changes, and an echo of our own
   const handleRealtimeEvent = useCallback((event: ExpenseChangeEvent) => {
     if (event.type === "DELETE") dispatch({ type: "deleted", ids: [(event.old as Expense).id] })
     else dispatch({ type: "changed", rows: [event.new as Expense] })
-    setExternalRefreshSignal((n) => n + 1)
+    setRefreshSignal((n) => n + 1)
   }, [])
 
   useExpenseSubscription(handleRealtimeEvent)
@@ -106,30 +107,19 @@ export function ExpensesPageClient({
 
   return (
     <>
-      {/* Expense Form */}
-      <div className="mb-6">
-        <ExpenseForm
-          onExpenseSaved={handleExpenseSaved}
-          initialCategories={initialCategories}
-          initialTopCategoryIds={initialTopCategoryIds}
-          externalRefreshSignal={externalRefreshSignal}
-        />
-      </div>
-
-      {reloadError && (
-        <div className="mb-3 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {reloadError}
-        </div>
-      )}
-
-      {/* Recent Expenses List */}
-      <ExpenseListClient
+      <ExpenseForm
+        onExpenseSaved={handleExpenseSaved}
+        initialCategories={initialCategories}
+        refreshSignal={refreshSignal}
+      />
+      <Notice>{reloadError}</Notice>
+      <RecentExpenses
         expenses={rows}
         categories={initialCategories}
         hasMore={cursor !== null}
         onLoadMore={handleLoadMore}
-        onExpenseUpdated={handleExpenseSaved}
-        onExpenseDeleted={handleExpenseDeleted}
+        onSaved={handleExpenseSaved}
+        onDeleted={handleExpenseDeleted}
       />
     </>
   )
