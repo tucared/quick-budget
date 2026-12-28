@@ -175,10 +175,10 @@ rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ pa
 
   await allowance.getByTitle("Add funds to this category").click()
   const dialog = page.getByRole("dialog", { name: "Add funds to User One Allowance" })
+  await dialog.getByRole("button", { name: "Other", exact: true }).click()
+  await dialog.getByLabel("Amount input").fill("8000")
   await dialog.getByRole("button", { name: /Groceries/ }).click()
-  await dialog.getByLabel("Amount input").fill("3000")
-  await dialog.getByRole("button", { name: "Next" }).click()
-  await dialog.getByRole("button", { name: "Confirm Transfer" }).click()
+  await dialog.getByRole("button", { name: "Add €30,00" }).click()
   await expect(dialog).toBeHidden()
 
   await expect(groceries).toContainText("€70,00")

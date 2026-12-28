@@ -177,10 +177,11 @@ function CategoryBudgetCardImpl({
           {onAddFunds && (
             <button
               onClick={(e) => onAddFunds(e, budget)}
-              className="shrink-0 flex items-center gap-1 text-xs text-accent hover:text-accent/80 font-medium px-1.5 py-0.5 rounded hover:bg-accent/10 transition-colors"
+              // The negative margins make it finger-sized without making the card taller.
+              className="shrink-0 -my-3 -mr-2.5 min-h-11 min-w-11 flex items-center justify-center gap-1 text-xs text-accent hover:text-accent/80 font-medium px-2.5 transition-colors"
               title="Add funds to this category"
             >
-              <Plus className="h-3 w-3" />
+              <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add funds</span>
             </button>
           )}

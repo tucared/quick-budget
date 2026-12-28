@@ -8,11 +8,8 @@ const pace = (spent: number, rest: Partial<PaceInput> = {}) =>
 describe("budgetPace: thresholds", () => {
   it.each([
     [0, "On track"],
-    [74.99, "On track"],
-    [75, "Almost there"],
-    [94.99, "Almost there"],
-    [95, "Nearly exhausted"],
-    [99.99, "Nearly exhausted"],
+    [75, "On track"],
+    [99.99, "On track"],
     [100, "Fully used"],
     [100.01, "Overspent"],
     [150, "Overspent"],
@@ -29,11 +26,16 @@ describe("budgetPace: today's pace", () => {
     [36, "On track"],
     [37, "Above pace"],
     [80, "Above pace"],
-    [96, "Nearly exhausted"],
+    [96, "Above pace"],
     [100, "Fully used"],
     [120, "Overspent"],
   ])("%s of 100 spent on day 10 of 30: %s", (spent, label) => {
     expect(pace(spent, { today }).label).toBe(label)
+  })
+
+  it("is on track with nearly all of it spent on the last days", () => {
+    expect(pace(98, { today: "2026-06-29" }).label).toBe("On track")
+    expect(pace(98, { today: "2026-06-26" }).label).toBe("Above pace")
   })
 
   it("compares with the days of the budget month", () => {
@@ -45,8 +47,7 @@ describe("budgetPace: today's pace", () => {
 
   it("has no pace in a past or future month, nor in the same month of another year", () => {
     for (const other of ["2026-05-31", "2026-07-01", "2025-06-01"]) {
-      expect(pace(60, { today: other }).label).toBe("On track")
-      expect(pace(80, { today: other }).label).toBe("Almost there")
+      expect(pace(99, { today: other }).label).toBe("On track")
     }
   })
 })

@@ -1,218 +1,79 @@
 "use client"
 
 import { useMemo } from "react"
-import { format, getDaysInMonth } from "date-fns"
-import { formatCurrency } from "@/lib/currency"
+import { Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts"
+import { Card, CardContent } from "@/components/ui/card"
+import { budgetPace, PACE_STYLES } from "@/lib/budget-pace"
+import { burndown } from "@/lib/burndown"
 import { useToday } from "@/lib/contexts/today-context"
-import { useCurrency } from "@/lib/contexts/user-context"
-import { parseLocalDate } from "@/lib/date-utils"
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-  ReferenceArea,
-} from "recharts"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import type { BudgetSummary, Expense } from "@/lib/types"
-
-interface BurndownDataPoint {
-  date: string // "Jan 1", "Jan 2", etc.
-  dateKey: string // "2026-01-01" for sorting
-  planned: number // Linear burndown of the planned amount to zero
-  actual: number | null // Actual remaining budget (planned - spent), null for future dates
-}
-
-interface WeekendRange {
-  start: string // Date label for start of weekend
-  end: string // Date label for end of weekend
-}
 
 interface BudgetBurndownChartClientProps {
   budgets: BudgetSummary[]
-  currentMonth: string // "2026-01-01" format
-  initialExpenses: Expense[]
+  budgetMonth: string // "2026-01-01" format
+  expenses: Expense[]
   /** The monthly target, or without one the sum of the allocations. */
   planned: number
 }
 
-export function BudgetBurndownChartClient({
-  budgets,
-  currentMonth,
-  initialExpenses,
-  planned,
-}: BudgetBurndownChartClientProps) {
-  const { baseCurrency } = useCurrency()
+/** Shows the trend, not amounts: those are on the summary card, whose color it shares. */
+export function BudgetBurndownChartClient({ budgets, budgetMonth, expenses, planned }: BudgetBurndownChartClientProps) {
   const today = useToday()
-  // expenses come from parent (kept live via parent's subscription)
-  const expenses = initialExpenses
 
-  const chartData = useMemo(() => {
-    if (budgets.length === 0) {
-      return { data: [], weekends: [] }
-    }
+  const { days, steps, weekends } = useMemo(() => {
+    const shared = new Set(budgets.map((b) => b.category_id))
+    return burndown(expenses.filter((e) => shared.has(e.category_id)), planned, budgetMonth, today)
+  }, [budgets, expenses, planned, budgetMonth, today])
 
-    // Get set of category IDs from budgets prop (these are the categories we're tracking)
-    const budgetCategoryIds = new Set(budgets.map((b) => b.category_id))
+  if (budgets.length === 0) return null
 
-    // Filter expenses to only include expenses from budgeted categories
-    const filteredExpenses = expenses.filter((e) => e.category_id && budgetCategoryIds.has(e.category_id))
+  const spent = budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0)
+  const { status } = budgetPace({ planned, spent, budgetMonth, today })
 
-    const currentDate = parseLocalDate(currentMonth)
-    const daysInMonth = getDaysInMonth(currentDate)
-
-    // Group expenses by date and calculate cumulative totals
-    const expensesByDate = new Map<string, number>()
-    filteredExpenses.forEach((expense) => {
-      const current = expensesByDate.get(expense.expense_date) || 0
-      expensesByDate.set(expense.expense_date, current + expense.converted_amount)
-    })
-
-    // Build data points for each day of the month
-    const data: BurndownDataPoint[] = []
-    const weekends: WeekendRange[] = []
-    let cumulativeActual = 0
-    let weekendStart: string | null = null
-
-    for (let day = 1; day <= daysInMonth; day++) {
-      const date = new Date(
-        currentDate.getFullYear(),
-        currentDate.getMonth(),
-        day
-      )
-      const dateKey = format(date, "yyyy-MM-dd")
-      const dateLabel = format(date, "MMM d")
-      const dayOfWeek = date.getDay() // 0 = Sunday, 6 = Saturday
-
-      // Track weekend ranges
-      if (dayOfWeek === 6 || dayOfWeek === 0) {
-        // Saturday or Sunday
-        if (!weekendStart) {
-          weekendStart = dateLabel
-        }
-      } else {
-        if (weekendStart) {
-          // End of weekend, save the range
-          weekends.push({
-            start: weekendStart,
-            end: data[data.length - 1]?.date || weekendStart,
-          })
-          weekendStart = null
-        }
-      }
-
-      // Add daily expenses to cumulative total
-      const dailyExpenses = expensesByDate.get(dateKey) || 0
-      cumulativeActual += dailyExpenses
-
-      // Linear burndown of the planned amount → 0 at month-end.
-      const plannedRemaining = planned - (planned / daysInMonth) * day
-
-      // Actual remaining (planned − cumulative spent), only up to today.
-      const actualRemaining = planned - cumulativeActual
-
-      data.push({
-        date: dateLabel,
-        dateKey,
-        planned: Math.round(plannedRemaining * 100) / 100,
-        actual: dateKey <= today ? Math.round(actualRemaining * 100) / 100 : null,
-      })
-    }
-
-    // Close any open weekend at end of month
-    if (weekendStart) {
-      weekends.push({
-        start: weekendStart,
-        end: data[data.length - 1]?.date || weekendStart,
-      })
-    }
-
-    return { data, weekends }
-  }, [budgets, expenses, currentMonth, planned, today])
-
-  if (budgets.length === 0) {
-    return null
-  }
-
-  // Determine line color based on whether we're over budget
-  // In a burndown chart, over budget means remaining budget went negative
-  const latestActual = chartData.data
-    .filter((d) => d.actual !== null)
-    .slice(-1)[0]?.actual ?? 0
-  const isOverBudget = latestActual < 0
-  const actualLineColor = isOverBudget
-    ? "var(--destructive)"
-    : "hsl(160 40% 35%)" // muted teal
+  const weekendLabels = new Map(
+    weekends.map(({ from, to }) => [(from + to) / 2, to - from === 1 ? `${to}` : `${from + 1} ${to}`])
+  )
 
   return (
     <Card>
-      <CardHeader className="pb-3">
-        <CardTitle>Budget Burndown</CardTitle>
-      </CardHeader>
-      <CardContent className="pt-0 pb-4">
-        <div className="w-full h-[300px]">
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart
-              data={chartData.data}
-              margin={{ top: 5, right: 10, left: 0, bottom: 5 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-              {/* Weekend overlays */}
-              {chartData.weekends.map((weekend, idx) => (
-                <ReferenceArea
-                  key={idx}
-                  x1={weekend.start}
-                  x2={weekend.end}
-                  fill="var(--muted)"
-                  fillOpacity={0.5}
-                />
+      <CardContent className="pt-4 pb-2">
+        <h3 className="text-xs font-medium text-muted-foreground mb-3">Remaining by day</h3>
+        <div
+          role="img"
+          aria-label="What remains by day, against an even spread over the month"
+          className={`h-[132px] ${PACE_STYLES[status].text}`}
+        >
+          <ResponsiveContainer width="100%" height={132}>
+            <LineChart data={steps} margin={{ top: 2, right: 1, left: 1, bottom: 0 }} accessibilityLayer={false}>
+              {weekends.map(({ from, to }) => (
+                <ReferenceArea key={from} x1={from} x2={to} fill="var(--muted)" fillOpacity={0.6} />
               ))}
               <XAxis
-                dataKey="date"
-                tick={{ fontSize: 11 }}
+                dataKey="x"
+                type="number"
+                domain={[0, days]}
+                ticks={[...weekendLabels.keys()]}
+                tickFormatter={(x: number) => weekendLabels.get(x) ?? ""}
+                interval={0}
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                interval="preserveStartEnd"
+                axisLine={false}
+                height={22}
               />
-              <YAxis
-                tick={{ fontSize: 11 }}
-                tickLine={false}
-                axisLine={{ stroke: "var(--border)" }}
-                tickFormatter={(value) => formatCurrency(value, 0, baseCurrency)}
-                width={60}
-                domain={[(min: number) => Math.min(0, min), planned]}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "var(--card)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "8px",
-                }}
-                formatter={(value, name) => [typeof value === "number" ? formatCurrency(value, 2, baseCurrency) : "", name]}
-                labelStyle={{ color: "var(--foreground)" }}
-              />
-              <Legend />
-              <Line
-                type="monotone"
-                dataKey="planned"
+              <YAxis hide type="number" domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(planned, max)]} />
+              <ReferenceLine y={0} stroke="var(--border)" />
+              <ReferenceLine
+                segment={[{ x: 0, y: planned }, { x: days, y: 0 }]}
                 stroke="var(--muted-foreground)"
                 strokeDasharray="5 5"
-                strokeWidth={2}
-                dot={false}
-                name="Planned"
               />
               <Line
-                type="monotone"
-                dataKey="actual"
-                stroke={actualLineColor}
+                type="stepAfter"
+                dataKey="remaining"
+                stroke="currentColor"
                 strokeWidth={2}
                 dot={false}
-                name="Actual"
-                connectNulls={false}
+                isAnimationActive={false}
               />
             </LineChart>
           </ResponsiveContainer>
