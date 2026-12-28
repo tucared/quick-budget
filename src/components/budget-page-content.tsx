@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { createClient } from "@/lib/supabase"
 import { Pencil } from "lucide-react"
 import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
@@ -12,18 +12,16 @@ import {
 import { BudgetSummaryCard } from "@/components/budget-summary-card"
 import dynamic from "next/dynamic"
 
-const BudgetBurndownChartClient = dynamic(
-  () => import("@/components/budget-burndown-chart-client").then((mod) => mod.BudgetBurndownChartClient),
-  { ssr: false }
-)
+const BurndownChart = dynamic(() => import("@/components/burndown-chart").then((mod) => mod.BurndownChart), { ssr: false })
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { MonthNavigator } from "@/components/month-navigator"
 import { BudgetEditDialog } from "@/components/budget-edit-dialog"
-import { AddFundsDialog } from "@/components/add-funds-dialog"
-import { CategoryExpenseDialog } from "@/components/category-expense-dialog"
+import { AddFundsView } from "@/components/add-funds-view"
+import { CategoryView } from "@/components/category-view"
 import { Button } from "@/components/ui/button"
 import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
+import { useBudgetView } from "@/lib/hooks/use-budget-view"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
 import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
@@ -47,20 +45,12 @@ interface MonthState {
   newestReload: symbol | null
   error: string
   editor: "closed" | "waiting" | "open"
-  addFundsOpen: boolean
-  addFundsToId: string | null
-  selectedCategoryId: string | null
-  categoryExpenseDialogOpen: boolean
 }
 
 const UNTOUCHED = {
   newestReload: null,
   error: "",
   editor: "closed",
-  addFundsOpen: false,
-  addFundsToId: null,
-  selectedCategoryId: null,
-  categoryExpenseDialogOpen: false,
 } as const
 
 interface BudgetPageContentProps {
@@ -83,6 +73,7 @@ export function BudgetPageContent({
   budgetMonth,
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
+  const { view, open, back } = useBudgetView()
   const kept = useKeptPage(initialBudgets)
   const fromServer = {
     budgetMonth,
@@ -117,7 +108,8 @@ export function BudgetPageContent({
   const categoryRows =
     isCurrentMonth && target && budgets.length === 0 ? emptySharedRows(categories, budgetMonth) : budgets
   const allRows = [...categoryRows, ...allowances]
-  const rowOf = (categoryId: string | null) => allRows.find((b) => b.category_id === categoryId) ?? null
+  // Undefined on the month itself, and for a category that is no longer in it.
+  const viewed = view.name === "month" ? undefined : allRows.find((b) => b.category_id === view.categoryId)
 
   // One reload for everything, so that the newest answer is always complete.
   function reload() {
@@ -160,13 +152,13 @@ export function BudgetPageContent({
   }
 
   const handleCategoryClick = useCallback((budget: BudgetSummary) => {
-    update({ selectedCategoryId: budget.category_id, categoryExpenseDialogOpen: true })
-  }, [update])
+    open("category", budget.category_id!)
+  }, [open])
 
   const handleAddFunds = useCallback((e: React.MouseEvent, budget: BudgetSummary) => {
     e.stopPropagation()
-    update({ addFundsToId: budget.category_id, addFundsOpen: true })
-  }, [update])
+    open("add-funds", budget.category_id!)
+  }, [open])
 
   const isEmpty = budgets.length === 0 && !target
   const waiting = editor === "waiting"
@@ -176,6 +168,45 @@ export function BudgetPageContent({
     ? { amount: Number(target.target_amount), unallocated: unallocatedPool(Number(target.target_amount), budgets) }
     : undefined
   const planned = targetSummary?.amount ?? budgets.reduce((sum, b) => sum + Number(b.allocated_amount), 0)
+
+  const errorBox = error && (
+    <div className="mb-6 p-3 text-sm text-destructive bg-destructive/10 rounded-md">{error}</div>
+  )
+
+  if (viewed && view.name === "add-funds" && isCurrentMonth) {
+    return (
+      <div className="max-w-2xl mx-auto">
+        {errorBox}
+        <AddFundsView
+          key={viewed.category_id}
+          dest={viewed}
+          month={{ budgets: allRows, target: targetSummary }}
+          householdId={householdId}
+          budgetMonth={budgetMonth}
+          onMoving={() => update({ stale: true })}
+          onMoved={reload}
+          onBack={back}
+        />
+      </div>
+    )
+  }
+
+  if (viewed) {
+    return (
+      <div className="max-w-2xl mx-auto">
+        {errorBox}
+        <CategoryView
+          key={viewed.category_id}
+          budget={viewed}
+          budgetMonth={budgetMonth}
+          allExpenses={expenses}
+          categories={categories}
+          onBack={back}
+          onAddFunds={isCurrentMonth ? () => open("add-funds", viewed.category_id!) : undefined}
+        />
+      </div>
+    )
+  }
 
   return (
     <>
@@ -196,11 +227,7 @@ export function BudgetPageContent({
         </div>
       </div>
 
-      {error && (
-        <div className="mb-6 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {error}
-        </div>
-      )}
+      {errorBox}
 
       {isEmpty ? (
         <div className="text-center py-8 text-muted-foreground">
@@ -222,7 +249,7 @@ export function BudgetPageContent({
           />
 
           {/* Burndown Chart */}
-          <BudgetBurndownChartClient
+          <BurndownChart
             budgets={budgets}
             budgetMonth={budgetMonth}
             expenses={expenses}
@@ -268,42 +295,18 @@ export function BudgetPageContent({
         </div>
       )}
 
-      {/* The key drops what the dialogs hold (step, picked category, expense being edited) with the month. */}
-      <Fragment key={budgetMonth}>
-        {/* Edit Budget Dialog */}
-        <BudgetEditDialog
-          open={editor === "open"}
-          onOpenChange={(open) => update({ editor: open ? "open" : "closed" })}
-          onSuccess={reload}
-          categories={categories}
-          householdId={householdId}
-          budgetMonth={budgetMonth}
-          initialAllocations={[...budgets, ...allowances]}
-          initialTarget={target}
-        />
-
-        {/* Add Funds Dialog */}
-        <AddFundsDialog
-          open={state.addFundsOpen}
-          onOpenChange={(open) => update({ addFundsOpen: open })}
-          onMoved={reload}
-          dest={rowOf(state.addFundsToId)}
-          month={{ budgets: allRows, target: targetSummary }}
-          householdId={householdId}
-          budgetMonth={budgetMonth}
-        />
-
-        {/* Category Expense Detail Dialog */}
-        <CategoryExpenseDialog
-          open={state.categoryExpenseDialogOpen}
-          onOpenChange={(open) => update({ categoryExpenseDialogOpen: open })}
-          budget={rowOf(state.selectedCategoryId)}
-          budgetMonth={budgetMonth}
-          allExpenses={expenses}
-          categories={categories}
-        />
-      </Fragment>
+      {/* The key drops what the editor holds with the month. */}
+      <BudgetEditDialog
+        key={budgetMonth}
+        open={editor === "open"}
+        onOpenChange={(open) => update({ editor: open ? "open" : "closed" })}
+        onSuccess={reload}
+        categories={categories}
+        householdId={householdId}
+        budgetMonth={budgetMonth}
+        initialAllocations={[...budgets, ...allowances]}
+        initialTarget={target}
+      />
     </>
   )
 }
-

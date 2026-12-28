@@ -13,7 +13,7 @@ export interface PaceInput {
   today: string
 }
 
-type PaceStatus = "unplanned" | "over" | "fully_used" | "ahead" | "on_track"
+type PaceStatus = "unplanned" | "over" | "ahead" | "on_track"
 
 interface BudgetPace {
   /** In the currency, exact to the cent. Negative when overspent. */
@@ -21,8 +21,13 @@ interface BudgetPace {
   /** Null without a plan: there is nothing to take a percentage of. */
   percentage: number | null
   status: PaceStatus
-  /** Null when nothing is planned or spent. */
-  label: string | null
+  /** Null in another month than the current one, and without a plan. */
+  pace: {
+    /** What an even spread would have used by the end of today. */
+    percentage: number
+    /** How much more is spent than that, in the currency. Negative when it is less. */
+    above: number
+  } | null
 }
 
 /**
@@ -38,38 +43,27 @@ export function budgetPace({ planned, spent, budgetMonth, today }: PaceInput): B
   const remainingCents = plannedCents - spentCents
   const percentage = plannedCents > 0 ? (spentCents / plannedCents) * 100 : null
 
-  const status = statusOf(remainingCents, percentage, idealPercentage(budgetMonth, today))
-  return { remaining: remainingCents / 100, percentage, status, label: LABELS[status] }
+  const monthUsed = plannedCents > 0 ? shareOfMonth(budgetMonth, today) : null
+  const aboveCents = monthUsed === null ? 0 : spentCents - Math.round(plannedCents * monthUsed)
+  return {
+    remaining: remainingCents / 100,
+    percentage,
+    status: remainingCents < 0 ? "over" : percentage === null ? "unplanned" : aboveCents > 0 ? "ahead" : "on_track",
+    pace: monthUsed === null ? null : { percentage: monthUsed * 100, above: aboveCents / 100 },
+  }
 }
 
-function statusOf(remainingCents: number, percentage: number | null, ideal: number | null): PaceStatus {
-  if (remainingCents < 0) return "over"
-  if (percentage === null) return "unplanned"
-  if (remainingCents === 0) return "fully_used"
-  if (ideal !== null && percentage > ideal * 1.1) return "ahead"
-  return "on_track"
-}
-
-/** What an even spread would have used by the end of today. Null in another month. */
-function idealPercentage(budgetMonth: string, today: string): number | null {
+/** How much of the month is over at the end of today. Null in another month. */
+function shareOfMonth(budgetMonth: string, today: string): number | null {
   if (monthPrefix(today) !== monthPrefix(budgetMonth)) return null
-  return (Number(today.slice(8)) / getDaysInMonth(parseLocalDate(budgetMonth))) * 100
+  return Number(today.slice(8)) / getDaysInMonth(parseLocalDate(budgetMonth))
 }
 
-const LABELS: Record<PaceStatus, string | null> = {
-  unplanned: null,
-  over: "Overspent",
-  fully_used: "Fully used",
-  ahead: "Above pace",
-  on_track: "On track",
-}
+interface PaceStyle { bg: string; border: string; text: string; indicator: string }
 
-const NEUTRAL = { bg: "bg-secondary", border: "border-border", text: "text-muted-foreground", indicator: "bg-[hsl(30,5%,65%)]" }
-
-export const PACE_STYLES: Record<PaceStatus, typeof NEUTRAL> = {
-  unplanned: NEUTRAL,
+export const PACE_STYLES: Record<PaceStatus, PaceStyle> = {
+  unplanned: { bg: "bg-secondary", border: "border-border", text: "text-muted-foreground", indicator: "bg-[hsl(30,5%,65%)]" },
   over: { bg: "bg-[hsl(4,40%,96%)]", border: "border-[hsl(4,40%,80%)]", text: "text-[hsl(4,60%,44%)]", indicator: "bg-[hsl(4,60%,44%)]" },
-  fully_used: NEUTRAL,
   ahead: { bg: "bg-[hsl(36,40%,94%)]", border: "border-[hsl(36,30%,78%)]", text: "text-[hsl(24,85%,42%)]", indicator: "bg-[hsl(24,85%,42%)]" },
   on_track: { bg: "bg-[hsl(160,25%,95%)]", border: "border-[hsl(160,20%,80%)]", text: "text-[hsl(160,40%,35%)]", indicator: "bg-[hsl(160,40%,35%)]" },
 }

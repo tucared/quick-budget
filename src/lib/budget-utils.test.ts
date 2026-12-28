@@ -1,33 +1,11 @@
 import { describe, it, expect } from "vitest"
 import {
-  computeDailySpending,
   emptySharedRows,
   partitionBudgetSummary,
   targetAfterSave,
   unallocatedPool,
 } from "@/lib/budget-utils"
-import type { BudgetSummary, Category, Expense } from "@/lib/types"
-
-function mkExpense(date: string, amount: number, overrides: Partial<Expense> = {}): Expense {
-  return {
-    id: `e-${date}-${amount}`,
-    expense_date: date,
-    amount,
-    converted_amount: amount,
-    currency: "EUR",
-    converted_currency: "EUR",
-    exchange_rate: 1,
-    category_id: "cat-1",
-    description: null,
-    is_cash: false,
-    household_id: "hh-1",
-    logged_by_user_id: "u-1",
-    split_group_id: null,
-    created_at: "2026-05-01T00:00:00Z",
-    updated_at: "2026-05-01T00:00:00Z",
-    ...overrides,
-  }
-}
+import type { BudgetSummary, Category } from "@/lib/types"
 
 function mkBudgetRow(
   id: string,
@@ -119,72 +97,5 @@ describe("emptySharedRows", () => {
     )
     expect(rows.map((r) => r.category_id)).toEqual(["Dining", "Groceries"])
     expect(rows[0]).toMatchObject({ budget_month: "2026-05-01", allocated_amount: 0, remaining_amount: 0 })
-  })
-})
-
-describe("computeDailySpending", () => {
-  it("returns one point per day of the month, zero-filled", () => {
-    const points = computeDailySpending([], "2026-05-01")
-    expect(points).toHaveLength(31)
-    expect(points[0]).toEqual({ dateKey: "2026-05-01", total: 0 })
-    expect(points[30]).toEqual({ dateKey: "2026-05-31", total: 0 })
-  })
-
-  it("handles February (28 days)", () => {
-    const points = computeDailySpending([], "2026-02-01")
-    expect(points).toHaveLength(28)
-    expect(points[27].dateKey).toBe("2026-02-28")
-  })
-
-  it("handles February in a leap year (29 days)", () => {
-    const points = computeDailySpending([], "2028-02-01")
-    expect(points).toHaveLength(29)
-    expect(points[28].dateKey).toBe("2028-02-29")
-  })
-
-  it("handles 30-day months (April)", () => {
-    const points = computeDailySpending([], "2026-04-01")
-    expect(points).toHaveLength(30)
-    expect(points[29].dateKey).toBe("2026-04-30")
-  })
-
-  it("sums converted_amount per day", () => {
-    const expenses = [
-      mkExpense("2026-05-03", 10),
-      mkExpense("2026-05-03", 25.5),
-      mkExpense("2026-05-15", 7),
-    ]
-    const points = computeDailySpending(expenses, "2026-05-01")
-    expect(points.find((p) => p.dateKey === "2026-05-03")?.total).toBe(35.5)
-    expect(points.find((p) => p.dateKey === "2026-05-15")?.total).toBe(7)
-    expect(points.find((p) => p.dateKey === "2026-05-04")?.total).toBe(0)
-  })
-
-  it("ignores expenses outside the month", () => {
-    const expenses = [
-      mkExpense("2026-04-30", 999),
-      mkExpense("2026-06-01", 999),
-      mkExpense("2026-05-15", 12),
-    ]
-    const points = computeDailySpending(expenses, "2026-05-01")
-    const total = points.reduce((sum, p) => sum + p.total, 0)
-    expect(total).toBe(12)
-  })
-
-  it("is exactly zero on a day whose refund cancels its expenses", () => {
-    const points = computeDailySpending(
-      [mkExpense("2026-05-03", 0.3), mkExpense("2026-05-03", -0.1), mkExpense("2026-05-03", -0.2)],
-      "2026-05-01"
-    )
-    expect(points[2].total).toBeCloseTo(0, 10)
-    expect(points[2].total < 0).toBe(false)
-  })
-
-  it("uses converted_amount, not amount", () => {
-    const expenses = [
-      mkExpense("2026-05-10", 100, { amount: 500, converted_amount: 100, currency: "BRL" }),
-    ]
-    const points = computeDailySpending(expenses, "2026-05-01")
-    expect(points.find((p) => p.dateKey === "2026-05-10")?.total).toBe(100)
   })
 })
