@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import type { Category, ExpenseWithDetails, SplitGroup } from "./types"
-import { deriveCapState, groupSplitSiblings, partitionSplitSiblings, isSplitGroupItem, round2 } from "./split-utils"
+import { deriveCapState, groupSplitSiblings, partitionSplitSiblings, isSplitGroupItem, round2, wholeExpense } from "./split-utils"
 import { isSplitGroup } from "./types"
 
 function makeCategory(overrides: Partial<Category> = {}): Category {
@@ -300,5 +300,21 @@ describe("isSplitGroupItem", () => {
     const group: SplitGroup = { splitGroupId: "g1", siblings: [exp, exp] }
     expect(isSplitGroupItem(exp)).toBe(false)
     expect(isSplitGroupItem(group)).toBe(true)
+  })
+})
+
+describe("wholeExpense", () => {
+  const half = (id: string, split_group_id: string | null) => ({ id, split_group_id })
+  const rows = [half("a", null), half("b", "s"), half("c", "s"), half("d", "t")]
+
+  it("gives both halves of a split, from either", () => {
+    expect(wholeExpense("a", rows)).toEqual([rows[0]])
+    expect(wholeExpense("b", rows)).toEqual([rows[1], rows[2]])
+    expect(wholeExpense("c", rows)).toEqual([rows[1], rows[2]])
+  })
+
+  it("gives nothing for half a split, or an unknown expense", () => {
+    expect(wholeExpense("d", rows)).toBeNull()
+    expect(wholeExpense("e", rows)).toBeNull()
   })
 })

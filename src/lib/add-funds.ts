@@ -1,20 +1,22 @@
 import type { BudgetSummary } from "@/lib/types"
 
-/** The unallocated pool, or in a month without a target new money. */
-export const POOL = "pool"
+/** The unallocated pool, as a source. */
+export const UNALLOCATED = "unallocated"
+/** Money that comes from nowhere in the app: it raises the total. */
+export const NEW_MONEY = "new-money"
 
-/** One month's money. All amounts below are in whole cents. */
 export interface FundsMonth {
-  /** Shared categories and allowances. */
+  /** The shared categories. */
   budgets: BudgetSummary[]
-  /** In the currency, as the page holds it. Undefined in a month without a target. */
-  target?: { amount: number; unallocated: number }
+  /** The unallocated pool, in the currency. Null in a month without a target. */
+  unallocated: number | null
 }
 
+/** All amounts are in whole cents. */
 export interface FundsSource {
-  /** A category's id, or POOL. */
+  /** A category's id, UNALLOCATED or NEW_MONEY. */
   id: string
-  /** Null for the pool. */
+  /** Null when it isn't a category. */
   budget: BudgetSummary | null
   /** Null for new money: as much as is asked. */
   available: number | null
@@ -23,7 +25,7 @@ export interface FundsSource {
 }
 
 export interface FundsPlan {
-  /** All that can be picked: the pool first, then the categories with most left. */
+  /** All that can be picked: first what isn't a category, then the categories with most left. */
   sources: FundsSource[]
   /** The ids of those that give something, in the order they were picked. */
   picked: string[]
@@ -53,22 +55,14 @@ export function planFunds(month: FundsMonth, dest: BudgetSummary, goal: number, 
   const offered = offeredSources(month, dest)
   const needed = Math.max(goal - leftOf(dest), 0)
 
-  // Money for an allowance lowers the target by as much, unless it comes from
-  // another allowance. Allocations may exceed the target, so it can run out first.
-  const lowersTarget = (source: { budget: BudgetSummary | null }) =>
-    !!month.target && !!dest.exclude_from_budget_total && !source.budget?.exclude_from_budget_total
-  let targetLeft = toCents(month.target?.amount ?? 0)
-
   const gives = new Map<string, number>()
   let missing = needed
   for (const id of picked) {
     const source = offered.find((s) => s.id === id)
-    if (!source) continue
-    const amount = Math.min(missing, source.available ?? missing, lowersTarget(source) ? targetLeft : missing)
-    if (amount <= 0) continue
+    if (!source || missing === 0) continue
+    const amount = Math.min(missing, source.available ?? missing)
     gives.set(id, amount)
     missing -= amount
-    if (lowersTarget(source)) targetLeft -= amount
   }
 
   return {
@@ -79,16 +73,18 @@ export function planFunds(month: FundsMonth, dest: BudgetSummary, goal: number, 
   }
 }
 
-function offeredSources({ budgets, target }: FundsMonth, dest: BudgetSummary) {
+function offeredSources({ budgets, unallocated }: FundsMonth, dest: BudgetSummary) {
+  const newMoney = { id: NEW_MONEY, budget: null, available: null }
+  // An allowance stands on its own: nothing moves between it and another category.
+  if (dest.exclude_from_budget_total) return [newMoney]
+
+  const pool = { id: UNALLOCATED, budget: null, available: toCents(unallocated) }
   const categories = budgets
     .filter((b) => b.category_id !== dest.category_id)
     // After a refund more is left than was allocated, and only the allocation can move.
     .map((b) => ({ id: b.category_id!, budget: b, available: Math.min(leftOf(b), toCents(b.allocated_amount)) }))
-    .filter((source) => source.available > 0)
     .sort((a, b) => b.available - a.available)
-
-  const pool = target ? toCents(target.unallocated) : null
-  return pool === null || pool > 0 ? [{ id: POOL, budget: null, available: pool }, ...categories] : categories
+  return [unallocated === null ? newMoney : pool, ...categories].filter((s) => s.available === null || s.available > 0)
 }
 
 /**

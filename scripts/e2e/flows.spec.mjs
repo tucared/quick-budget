@@ -136,7 +136,7 @@ const rebalanceTest = test.extend({
     const month = `${randomInt(1950, 2000)}-${String(randomInt(1, 12)).padStart(2, "0")}`
     const budget_month = `${month}-01`
     const categories = await ok(
-      db.from("categories").select("id, name, household_id").in("name", ["Groceries", "User One Allowance"])
+      db.from("categories").select("id, name, household_id").in("name", ["Groceries", "Dining Out", "User One Allowance"])
     )
     const [{ household_id }] = categories
     const id = (name) => categories.find((c) => c.name === name).id
@@ -146,6 +146,7 @@ const rebalanceTest = test.extend({
         p_budget_month: budget_month,
         p_allocations: [
           { category_id: id("Groceries"), amount: 100 },
+          { category_id: id("Dining Out"), amount: 20 },
           { category_id: id("User One Allowance"), amount: 50 },
         ],
         p_target_amount: 150,
@@ -161,7 +162,7 @@ const rebalanceTest = test.extend({
   },
 })
 
-rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ page, month }) => {
+rebalanceTest("Adding funds from the pool and a category, and to an allowance on its own", async ({ page, month }) => {
   const [year, number] = month.split("-").map(Number)
   await page.clock.setFixedTime(new Date(year, number - 1, 15, 12))
   // From the month after, because the server renders "current month" by its own clock.
@@ -174,15 +175,27 @@ rebalanceTest("Rebalance to an allowance lowers the monthly target", async ({ pa
   await expect(groceries).toContainText("€100,00")
   await expect(page.getByText("€0,00 of €150,00 spent")).toBeVisible()
 
+  const addFunds = page.getByRole("heading", { name: "Add funds" })
+  const dining = page.getByRole("button", { name: /Dining Out/ })
+  await dining.getByTitle("Add funds to this category").click()
+  await expect(addFunds).toBeVisible()
+  await expect(page.getByRole("button", { name: /Allowance/ })).toBeHidden()
+  await page.getByRole("button", { name: "Other", exact: true }).click()
+  await page.getByLabel("Amount input").fill("6000")
+  // The pool of 30 is picked already, and gives all it has.
+  await expect(page.getByRole("button", { name: "€10,00 missing, pick another source" })).toBeDisabled()
+  await page.getByRole("button", { name: /Groceries/ }).click()
+  await page.getByRole("button", { name: "Add €40,00" }).click()
+  await expect(addFunds).toBeHidden()
+  await expect(groceries).toContainText("€90,00")
+  await expect(dining).toContainText("€60,00")
+
   await allowance.getByTitle("Add funds to this category").click()
-  await expect(page.getByRole("heading", { name: "Add funds" })).toBeVisible()
   await page.getByRole("button", { name: "Other", exact: true }).click()
   await page.getByLabel("Amount input").fill("8000")
-  await page.getByRole("button", { name: /Groceries/ }).click()
   await page.getByRole("button", { name: "Add €30,00" }).click()
-  await expect(page.getByRole("heading", { name: "Add funds" })).toBeHidden()
-
-  await expect(groceries).toContainText("€70,00")
+  await expect(addFunds).toBeHidden()
   await expect(allowance).toContainText("€80,00")
-  await expect(page.getByText("€0,00 of €120,00 spent")).toBeVisible()
+  await expect(groceries).toContainText("€90,00")
+  await expect(page.getByText("€0,00 of €150,00 spent")).toBeVisible()
 })

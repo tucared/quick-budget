@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { leftAfterChoices, pickSource, planFunds, POOL, type FundsMonth } from "@/lib/add-funds"
+import { leftAfterChoices, pickSource, planFunds, NEW_MONEY, UNALLOCATED as POOL, type FundsMonth } from "@/lib/add-funds"
 import type { BudgetSummary } from "@/lib/types"
 
 const row = (id: string, left: number, more: Partial<BudgetSummary> = {}) =>
@@ -8,10 +8,10 @@ const row = (id: string, left: number, more: Partial<BudgetSummary> = {}) =>
     allocated_amount: Math.max(left, 0), remaining_amount: left, ...more,
   }) as BudgetSummary
 const gifts = row("gifts", -23.5)
-const mine = row("mine", 72, { exclude_from_budget_total: true })
+const mine = row("mine", -5, { exclude_from_budget_total: true })
 const month: FundsMonth = {
-  budgets: [gifts, row("trips", 0), row("groceries", 267.44), mine],
-  target: { amount: 1000, unallocated: 40 },
+  budgets: [gifts, row("trips", 0), row("home", 72), row("groceries", 267.44)],
+  unallocated: 40,
 }
 
 const plan = (goal: number, picked: string[], dest = gifts, of = month) => planFunds(of, dest, goal, picked)
@@ -21,13 +21,13 @@ describe("the sources offered", () => {
   const offered = (of: FundsMonth) => plan(0, [], gifts, of).sources.map((s) => [s.id, s.available])
 
   it("are the pool, then what has most left, without the category itself", () => {
-    expect(offered(month)).toEqual([[POOL, 4000], ["groceries", 26744], ["mine", 7200]])
+    expect(offered(month)).toEqual([[POOL, 4000], ["groceries", 26744], ["home", 7200]])
   })
 
   it("have no pool when everything is allocated, and new money without a target", () => {
-    expect(offered({ ...month, target: { amount: 1000, unallocated: 0 } })[0][0]).toBe("groceries")
-    expect(offered({ ...month, target: { amount: 1000, unallocated: -5 } })[0][0]).toBe("groceries")
-    expect(offered({ budgets: month.budgets })[0]).toEqual([POOL, null])
+    expect(offered({ ...month, unallocated: 0 })[0][0]).toBe("groceries")
+    expect(offered({ ...month, unallocated: -5 })[0][0]).toBe("groceries")
+    expect(offered({ ...month, unallocated: null })[0]).toEqual([NEW_MONEY, null])
   })
 
   it("give no more than was allocated, when a refund left more than that", () => {
@@ -56,18 +56,13 @@ describe("planFunds", () => {
   })
 
   it("asks everything of new money", () => {
-    expect(gives(plan(5000, [POOL], gifts, { budgets: month.budgets }))).toEqual([[POOL, 7350]])
+    expect(gives(plan(5000, [POOL, NEW_MONEY], gifts, { ...month, unallocated: null }))).toEqual([[NEW_MONEY, 7350]])
   })
 
-  it("moves no more than the target to an allowance, whatever the sources add up to", () => {
-    const other = row("other", 0, { exclude_from_budget_total: true })
-    const over = { budgets: [row("a", 80), row("b", 80), mine, other], target: { amount: 100, unallocated: -60 } }
-    const short = plan(15000, ["a", "b"], other, over)
-    expect(gives(short)).toEqual([["a", 8000], ["b", 2000]])
-    expect(short.missing).toBe(5000)
-    // Another allowance is outside the target, and so is a shared category that gets money.
-    expect(plan(15000, ["a", "b", "mine"], other, over).missing).toBe(0)
-    expect(plan(15000, ["a", "b"], row("c", 0), over).missing).toBe(0)
+  it("gives an allowance only new money, also in a month with a target", () => {
+    const allowance = plan(5000, [POOL, NEW_MONEY], mine)
+    expect(allowance.sources.map((s) => s.id)).toEqual([NEW_MONEY])
+    expect(gives(allowance)).toEqual([[NEW_MONEY, 5500]])
   })
 })
 
@@ -89,6 +84,6 @@ describe("pickSource", () => {
   })
 
   it("drops a picked one, and keeps the order of the others", () => {
-    expect(pickSource(plan(20000, ["mine", POOL, "groceries"]), POOL)).toEqual(["mine", "groceries"])
+    expect(pickSource(plan(20000, ["home", POOL, "groceries"]), POOL)).toEqual(["home", "groceries"])
   })
 })

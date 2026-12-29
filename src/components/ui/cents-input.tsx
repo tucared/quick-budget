@@ -17,6 +17,8 @@ interface CentsInputProps {
   value: number
   onChange: (cents: number) => void
   placeholder?: string
+  /** What the amount is, for screen readers. */
+  label?: string
   className?: string
   autoFocus?: boolean
 }
@@ -29,6 +31,7 @@ export function CentsInput({
   value,
   onChange,
   placeholder = "0,00",
+  label = "Amount input",
   className,
   autoFocus,
 }: CentsInputProps) {
@@ -73,7 +76,7 @@ export function CentsInput({
         onKeyDown={handleKeyDown}
         autoFocus={autoFocus}
         className="absolute inset-0 opacity-0 w-full cursor-text"
-        aria-label="Amount input"
+        aria-label={label}
       />
       <span
         className={cn(

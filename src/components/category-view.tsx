@@ -1,14 +1,13 @@
 "use client"
 
-import { useCallback, useMemo, useRef, useState, useEffect } from "react"
+import { useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 import { Plus } from "lucide-react"
-import type { BudgetSummary, Expense, ExpenseWithDetails, Category } from "@/lib/types"
+import type { BudgetSummary, ExpenseWithDetails, Category } from "@/lib/types"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { Button } from "@/components/ui/button"
 import { ExpenseCard } from "@/components/expense-card"
 import { ExpenseDay } from "@/components/expense-day"
-import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { ViewHeader } from "@/components/view-header"
 import { useCurrency } from "@/lib/contexts/user-context"
@@ -18,18 +17,18 @@ const BurndownChart = dynamic(() => import("@/components/burndown-chart").then((
 interface CategoryViewProps {
   budget: BudgetSummary
   budgetMonth: string
-  /** All of the month: the other half of a split is in another category. */
+  /** All of the month. */
   allExpenses: ExpenseWithDetails[]
   categories: Category[]
   onBack: () => void
   /** Undefined when money can't move: in another month than the current one. */
   onAddFunds?: () => void
+  onEditExpense: (id: string) => void
 }
 
 /** One category in one month: the same card, chart and expenses as elsewhere. */
-export function CategoryView({ budget, budgetMonth, allExpenses, categories, onBack, onAddFunds }: CategoryViewProps) {
+export function CategoryView({ budget, budgetMonth, allExpenses, categories, onBack, onAddFunds, onEditExpense }: CategoryViewProps) {
   const { baseCurrency } = useCurrency()
-  const [editingExpenses, setEditingExpenses] = useState<Expense[] | null>(null)
 
   // IDs deleted here stay hidden until the parent's reload finishes. The hook hides a
   // row while its delete runs, and shows it again if that fails.
@@ -42,24 +41,6 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
     handleCardClick,
     handleDelete,
   } = useExpenseDelete((ids) => setDeletedIds((prev) => new Set([...prev, ...ids])))
-
-  // Latest-allExpenses ref so handleEdit's identity stays stable across renders.
-  const allExpensesRef = useRef(allExpenses)
-  useEffect(() => { allExpensesRef.current = allExpenses }, [allExpenses])
-
-  const handleEdit = useCallback((expenseId: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    const exp = allExpensesRef.current.find((ex) => ex.id === expenseId)
-    if (!exp) return
-    if (exp.split_group_id) {
-      const siblings = allExpensesRef.current.filter(
-        (ex) => ex.split_group_id === exp.split_group_id,
-      )
-      setEditingExpenses(siblings.length >= 2 ? siblings.slice(0, 2) : [exp])
-    } else {
-      setEditingExpenses([exp])
-    }
-  }, [])
 
   const category = categories.find((c) => c.id === budget.category_id)
   const days = useMemo(() => {
@@ -111,7 +92,7 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
                   showSplitBadge
                   importedFrom={expense.syncedFrom}
                   onCardClick={handleCardClick}
-                  onEdit={handleEdit}
+                  onEdit={onEditExpense}
                   onDelete={(_id, e) => handleDelete(expense, e)}
                 />
               ))}
@@ -119,13 +100,6 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
           ))}
         </div>
       </div>
-
-      <EditExpenseDialog
-        open={editingExpenses !== null}
-        onOpenChange={(open) => { if (!open) setEditingExpenses(null) }}
-        siblings={editingExpenses}
-        categories={categories}
-      />
     </>
   )
 }

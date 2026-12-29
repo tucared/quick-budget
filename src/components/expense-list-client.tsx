@@ -1,26 +1,26 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Search, X } from "lucide-react"
-import type { Expense, ExpenseListItem, ExpenseWithDetails, Category } from "@/lib/types"
+import type { ExpenseListItem, ExpenseWithDetails, Category } from "@/lib/types"
 import { isSplitGroup } from "@/lib/types"
 import { groupSplitSiblings, partitionSplitSiblings } from "@/lib/split-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
 import { ExpenseDay } from "@/components/expense-day"
-import { EditExpenseDialog } from "@/components/edit-expense-dialog"
 import { Input } from "@/components/ui/input"
 import { EXPENSE_COLUMNS, withSyncedFrom } from "@/lib/client/data"
 import { createClient } from "@/lib/supabase"
-import { getErrorMessage } from "@/lib/error-handler"
 
 interface ExpenseListClientProps {
   expenses: ExpenseWithDetails[]
   categories: Category[]
   hasMore: boolean
   onLoadMore: () => Promise<void>
-  onExpenseUpdated?: (updated: Expense[]) => void
-  onExpenseDeleted?: (ids: string[]) => void
+  onEdit: (id: string) => void
+  onDeleted: (ids: string[]) => void
+  /** Changes with every change to an expense: open search results are then fetched again. */
+  refreshSignal: number
 }
 
 const SEARCH_LIMIT = 50
@@ -36,8 +36,9 @@ export function ExpenseListClient({
   categories: categoryList,
   hasMore,
   onLoadMore,
-  onExpenseUpdated,
-  onExpenseDeleted,
+  onEdit,
+  onDeleted,
+  refreshSignal,
 }: ExpenseListClientProps) {
   const categories = useMemo(() => {
     const map = new Map<string, Category>()
@@ -52,32 +53,14 @@ export function ExpenseListClient({
     return map
   }, [categoryList])
 
-  const [editingExpenses, setEditingExpenses] = useState<ExpenseWithDetails[] | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchInput, setSearchInput] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
-  // Bumped after an edit or delete, so open search results are fetched again.
-  const [searchRefresh, setSearchRefresh] = useState(0)
   const [searchData, setSearchData] = useState<{ query: string; results: ExpenseWithDetails[] } | null>(null)
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   const loadMoreRef = useRef(onLoadMore)
   useEffect(() => { loadMoreRef.current = onLoadMore }, [onLoadMore])
-
-  // Latest-pool ref so handleEdit stays referentially stable across renders
-  // (otherwise every change to `expenses` would invalidate the memoized
-  // ExpenseCard children). Updated inside an effect — refs must not be
-  // written during render per react-hooks/refs.
-  const editPoolRef = useRef<ExpenseWithDetails[]>(expenses)
-
-  const handleSaved = useCallback((updated: Expense[]) => {
-    onExpenseUpdated?.(updated)
-    setSearchRefresh((n) => n + 1)
-  }, [onExpenseUpdated])
-  const handleDeleted = useCallback((ids: string[]) => {
-    onExpenseDeleted?.(ids)
-    setSearchRefresh((n) => n + 1)
-  }, [onExpenseDeleted])
 
   const closeSearch = () => {
     setSearchInput("")
@@ -91,8 +74,7 @@ export function ExpenseListClient({
     handleCardClick,
     handleDelete,
     clearDeletingId,
-    setDeleteError: setActionError,
-  } = useExpenseDelete(handleDeleted)
+  } = useExpenseDelete(onDeleted)
 
   // Debounce raw input → committed search query
   useEffect(() => {
@@ -143,44 +125,12 @@ export function ExpenseListClient({
       })
 
     return () => { cancelled = true }
-  }, [searchQuery, categoryList, searchRefresh])
+  }, [searchQuery, categoryList, refreshSignal])
 
   // Derived search-mode flags — avoid storing redundant state.
   const isSearchMode = searchQuery !== ""
   const resultsForCurrentQuery = searchData?.query === searchQuery ? searchData.results : null
   const searching = isSearchMode && resultsForCurrentQuery === null
-
-  // Keep the lookup pool current without rebuilding handleEdit's identity.
-  useEffect(() => {
-    editPoolRef.current = resultsForCurrentQuery ?? expenses
-  }, [resultsForCurrentQuery, expenses])
-
-  const handleEdit = useCallback(async (expenseId: string, e: React.MouseEvent) => {
-    e.stopPropagation()
-    const exp = editPoolRef.current.find((ex) => ex.id === expenseId)
-    if (!exp) return
-    if (!exp.split_group_id) {
-      setEditingExpenses([exp])
-      return
-    }
-    let siblings = editPoolRef.current.filter(
-      (ex) => ex.split_group_id === exp.split_group_id,
-    )
-    if (siblings.length < 2) {
-      // The other half isn't on screen: a search by category finds only one,
-      // and a page can end between them. Never edit half a split.
-      const { data, error } = await createClient()
-        .from("expenses")
-        .select("*")
-        .eq("split_group_id", exp.split_group_id)
-      if (error) {
-        setActionError(getErrorMessage(error))
-        return
-      }
-      siblings = data ?? []
-    }
-    setEditingExpenses(siblings.length >= 2 ? siblings.slice(0, 2) : [exp])
-  }, [setActionError])
 
   // Infinite scroll: trigger onLoadMore when sentinel enters viewport.
   // Disabled while searching — search owns its own result set. Observed again when
@@ -326,7 +276,7 @@ export function ExpenseListClient({
                     isShowingDelete={showingDeleteId === primary.id}
                     isDeleting={isAnyDeleting}
                     onCardClick={handleCardClick}
-                    onEdit={handleEdit}
+                    onEdit={onEdit}
                     onDelete={(_id, e) => handleDelete(primary, e)}
                   />
                 )
@@ -340,7 +290,7 @@ export function ExpenseListClient({
                   isDeleting={deletingIds.has(item.id)}
                   importedFrom={item.syncedFrom}
                   onCardClick={handleCardClick}
-                  onEdit={handleEdit}
+                  onEdit={onEdit}
                   onDelete={(_id, e) => handleDelete(item, e)}
                 />
               )
@@ -358,15 +308,6 @@ export function ExpenseListClient({
           </button>
         </div>
       )}
-
-      <EditExpenseDialog
-        open={editingExpenses !== null}
-        onOpenChange={(open) => { if (!open) setEditingExpenses(null) }}
-        siblings={editingExpenses}
-        categories={categoryList}
-        onSaved={handleSaved}
-        onDeleted={handleDeleted}
-      />
     </div>
   )
 }
