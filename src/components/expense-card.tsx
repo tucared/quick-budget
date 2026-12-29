@@ -29,7 +29,7 @@ interface ExpenseCardProps {
    *  name and suppress edit/delete (managed on the Sync tab). */
   importedFrom?: string | null
   onCardClick: (id: string) => void
-  onEdit?: (id: string, e: React.MouseEvent) => void
+  onEdit?: (id: string) => void
   onDelete: (id: string, e: React.MouseEvent) => void
 }
 
@@ -124,7 +124,7 @@ function ExpenseCardImpl({
                   >
                     {onEdit && (
                       <button
-                        onClick={(e) => onEdit(expense.id, e)}
+                        onClick={(e) => { e.stopPropagation(); onEdit(expense.id) }}
                         className="p-1.5 hover:bg-accent rounded-md text-muted-foreground hover:text-foreground"
                         aria-label="Edit expense"
                       >
@@ -158,7 +158,7 @@ interface SplitExpenseCardProps {
   isShowingDelete: boolean
   isDeleting: boolean
   onCardClick: (id: string) => void
-  onEdit?: (id: string, e: React.MouseEvent) => void
+  onEdit?: (id: string) => void
   onDelete: (id: string, e: React.MouseEvent) => void
 }
 
@@ -234,7 +234,7 @@ function SplitExpenseCardImpl({
               >
                 {onEdit && (
                   <button
-                    onClick={(e) => onEdit(primary.id, e)}
+                    onClick={(e) => { e.stopPropagation(); onEdit(primary.id) }}
                     className="p-1.5 hover:bg-accent rounded-md text-muted-foreground hover:text-foreground"
                     aria-label="Edit split expense"
                   >

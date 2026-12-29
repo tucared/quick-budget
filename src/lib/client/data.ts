@@ -100,6 +100,17 @@ export async function fetchExpensesById(
   return { data: data && withSyncedFrom(data), error }
 }
 
+/** The rows of one expense: two for a split. None when it no longer exists. */
+export async function fetchWholeExpense(
+  supabase: SupabaseClient,
+  id: string
+): Promise<{ data: Expense[] | null; error: unknown }> {
+  const { data, error } = await supabase.from("expenses").select("*").eq("id", id)
+  const group = data?.[0]?.split_group_id
+  if (!group) return { data, error }
+  return supabase.from("expenses").select("*").eq("split_group_id", group).limit(2)
+}
+
 export async function fetchMonthlyExpenses(
   supabase: SupabaseClient,
   householdId: string,

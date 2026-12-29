@@ -1,4 +1,4 @@
-import type { Category, ExpenseListItem, ExpenseWithDetails, SplitGroup } from "./types"
+import type { Category, Expense, ExpenseListItem, ExpenseWithDetails, SplitGroup } from "./types"
 import { isSplitGroup } from "./types"
 
 export const isSplitGroupItem = isSplitGroup
@@ -160,4 +160,17 @@ export function partitionSplitSiblings<T extends PartitionableRow>(
   return Number(a.converted_amount) >= Number(b.converted_amount)
     ? { primary: a, overflow: b }
     : { primary: b, overflow: a }
+}
+
+/**
+ * The rows of one expense among those at hand: two for a split. Null when it isn't
+ * among them, or only one half of it is: a search by category finds only one, and a
+ * page can end between them. Never edit half a split.
+ */
+export function wholeExpense<T extends Pick<Expense, "id" | "split_group_id">>(id: string, rows: T[]): T[] | null {
+  const row = rows.find((r) => r.id === id)
+  if (!row) return null
+  if (!row.split_group_id) return [row]
+  const halves = rows.filter((r) => r.split_group_id === row.split_group_id)
+  return halves.length >= 2 ? halves.slice(0, 2) : null
 }

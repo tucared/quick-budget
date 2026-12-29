@@ -1,13 +1,23 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { Plus } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
 import type { BudgetSummary } from "@/lib/types"
-import { leftAfterChoices, leftOf, pickSource, planFunds, POOL, type FundsMonth, type FundsSource } from "@/lib/add-funds"
+import {
+  leftAfterChoices,
+  leftOf,
+  NEW_MONEY,
+  pickSource,
+  planFunds,
+  UNALLOCATED,
+  type FundsMonth,
+  type FundsSource,
+} from "@/lib/add-funds"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
+import { ViewFooter } from "@/components/view-footer"
 import { ViewHeader } from "@/components/view-header"
 import { Button } from "@/components/ui/button"
 import { CentsInput } from "@/components/ui/cents-input"
@@ -19,13 +29,13 @@ interface AddFundsViewProps {
   householdId: string
   budgetMonth: string
   /** Money is about to move: the amounts on the page are no longer the newest. */
-  onMoving: () => void
+  onSaving: () => void
   /** Money moved, or at least some of it: load the month again. */
-  onMoved: () => void
+  onSaved: () => void
   onBack: () => void
 }
 
-export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, onMoved, onBack }: AddFundsViewProps) {
+export function AddFundsView({ dest, month, householdId, budgetMonth, onSaving, onSaved, onBack }: AddFundsViewProps) {
   const { format, baseCurrency } = useCurrency()
   const fmt = (cents: number) => format(cents / 100)
   const left = leftOf(dest)
@@ -34,23 +44,16 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, 
   const [choices] = useState(() => leftAfterChoices(left))
   const [goal, setGoal] = useState(choices[0])
   const [isOther, setIsOther] = useState(false)
-  const [picked, setPicked] = useState([POOL])
+  const [picked, setPicked] = useState([UNALLOCATED, NEW_MONEY])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
-
-  // The phone's Back can close it while saving. Then it must not go back once more.
-  const isShown = useRef(false)
-  useEffect(() => {
-    isShown.current = true
-    return () => { isShown.current = false }
-  }, [])
 
   const plan = planFunds(month, dest, goal, picked)
 
   async function save() {
     setSaving(true)
     setError("")
-    onMoving()
+    onSaving()
     const supabase = createClient()
     const common = { p_household_id: householdId, p_budget_month: budgetMonth }
 
@@ -60,23 +63,23 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, 
       const p_amount = plan.sources.find((s) => s.id === id)!.gives / 100
       const to = { ...common, p_category_id: dest.category_id!, p_amount }
       const { error: failed } =
-        id !== POOL
-          ? await supabase.rpc("rebalance_budget", {
-              ...common, p_source_category_id: id, p_dest_category_id: dest.category_id!, p_amount,
-            })
-          : month.target
+        id === NEW_MONEY
+          ? await supabase.rpc("top_up_budget", to)
+          : id === UNALLOCATED
             ? await supabase.rpc("allocate_from_unallocated", to)
-            : await supabase.rpc("top_up_budget", to)
+            : await supabase.rpc("rebalance_budget", {
+                ...common, p_source_category_id: id, p_dest_category_id: dest.category_id!, p_amount,
+              })
       if (failed) {
         setError(getErrorMessage(failed))
         setSaving(false)
-        onMoved()
+        onSaved()
         return
       }
     }
 
-    onMoved()
-    if (isShown.current) onBack()
+    onSaved()
+    onBack()
   }
 
   return (
@@ -119,30 +122,28 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, 
           {isOther && <CentsInput value={goal} onChange={setGoal} className="mt-2" autoFocus />}
         </div>
 
-        <div>
-          <h3 className="text-xs font-medium text-muted-foreground mb-2">Take from</h3>
-          <div className="space-y-2">
-            {plan.sources.map((source) => (
-              <SourceButton
-                key={source.id}
-                source={source}
-                poolName={month.target ? "Unallocated pool" : "New money"}
-                fmt={fmt}
-                disabled={saving}
-                onClick={() => setPicked(pickSource(plan, source.id))}
-              />
-            ))}
-            {plan.sources.length === 0 && (
-              <p className="text-sm text-muted-foreground py-4 text-center">No category has money left.</p>
-            )}
+        {/* An allowance has nothing to choose from. */}
+        {!dest.exclude_from_budget_total && (
+          <div>
+            <h3 className="text-xs font-medium text-muted-foreground mb-2">Take from</h3>
+            <div className="space-y-2">
+              {plan.sources.map((source) => (
+                <SourceButton
+                  key={source.id}
+                  source={source}
+                  fmt={fmt}
+                  disabled={saving}
+                  onClick={() => setPicked(pickSource(plan, source.id))}
+                />
+              ))}
+              {plan.sources.length === 0 && (
+                <p className="text-sm text-muted-foreground py-4 text-center">No category has money left.</p>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* Above the tab bar, or above the keyboard: Safari keeps the page as high as without one. */}
-        <div
-          className="sticky bg-background py-3"
-          style={{ bottom: "max(3.5rem, calc(100dvh - var(--visible-vh, 100dvh)))" }}
-        >
+        <ViewFooter>
           <Button className="w-full h-11 text-base font-semibold" onClick={save} disabled={saving || plan.needed === 0 || plan.missing > 0}>
             {saving
               ? "Adding…"
@@ -152,7 +153,7 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, 
                   ? `${fmt(plan.missing)} missing, pick ${plan.picked.length > 0 ? "another" : "a"} source`
                   : `Add ${fmt(plan.needed)}`}
           </Button>
-        </div>
+        </ViewFooter>
       </div>
     </>
   )
@@ -160,13 +161,12 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onMoving, 
 
 interface SourceButtonProps {
   source: FundsSource
-  poolName: string
   fmt: (cents: number) => string
   disabled: boolean
   onClick: () => void
 }
 
-function SourceButton({ source: { budget, available, gives }, poolName, fmt, disabled, onClick }: SourceButtonProps) {
+function SourceButton({ source: { id, budget, available, gives }, fmt, disabled, onClick }: SourceButtonProps) {
   const isPicked = gives > 0
   const look = isPicked
     ? "border-foreground bg-secondary"
@@ -183,7 +183,7 @@ function SourceButton({ source: { budget, available, gives }, poolName, fmt, dis
         <span className="w-5 shrink-0 flex justify-center text-base">
           {budget ? budget.category_icon : <Plus className="h-4 w-4 text-muted-foreground" />}
         </span>
-        <span className="font-medium truncate">{budget ? budget.category_name : poolName}</span>
+        <span className="font-medium truncate">{budget ? budget.category_name : id === UNALLOCATED ? "Unallocated pool" : "New money"}</span>
       </span>
       {available !== null && (
         <span className="shrink-0">

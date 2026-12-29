@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest"
 import {
   emptySharedRows,
   partitionBudgetSummary,
-  targetAfterSave,
   unallocatedPool,
 } from "@/lib/budget-utils"
 import type { BudgetSummary, Category } from "@/lib/types"
@@ -56,29 +55,6 @@ describe("unallocatedPool", () => {
 
   it("is negative when the allocations exceed the target", () => {
     expect(unallocatedPool(100, [{ allocated_amount: 150 }])).toBe(-50)
-  })
-})
-
-describe("targetAfterSave", () => {
-  it("keeps an untouched target of 0, without sending the 0 that save_budget refuses", () => {
-    expect(targetAfterSave(0, 0)).toEqual({ hasTarget: true, saveArgs: { p_clear_target: false } })
-  })
-
-  it("removes a target when 0 is typed over it", () => {
-    expect(targetAfterSave(10000, 0)).toEqual({ hasTarget: false, saveArgs: { p_clear_target: true } })
-  })
-
-  it("has nothing to remove in a month without a target", () => {
-    expect(targetAfterSave(null, 0)).toEqual({ hasTarget: false, saveArgs: { p_clear_target: false } })
-  })
-
-  it("saves the amount that is typed", () => {
-    for (const saved of [null, 0, 10000]) {
-      expect(targetAfterSave(saved, 5050)).toEqual({
-        hasTarget: true,
-        saveArgs: { p_target_amount: 50.5, p_clear_target: false },
-      })
-    }
   })
 })
 

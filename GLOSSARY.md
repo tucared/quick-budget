@@ -25,7 +25,7 @@ A category whose allocation counts toward the household's monthly budget ("our s
 _Avoid_: Regular category, joint category
 
 **Allowance**:
-A category belonging to one member for personal spending, kept outside the monthly budget total.
+A category belonging to one member for personal spending, kept outside the monthly budget total. It stands on its own: no money moves between it and another category.
 _Avoid_: Personal category, pocket money
 
 **Allocation**:
@@ -41,7 +41,7 @@ The part of the monthly target not yet assigned to any shared category.
 _Avoid_: Remaining budget, buffer
 
 **Rebalance**:
-Moving allocation between categories mid-month to match changed priorities. Between a shared category and an allowance, the monthly target moves by the same amount.
+Moving allocation between shared categories mid-month to match changed priorities. The monthly target stays the same.
 _Avoid_: Transfer, reallocate
 
 **Overspent**:

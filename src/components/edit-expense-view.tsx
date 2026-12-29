@@ -16,68 +16,60 @@ import { CategoryTileSelector, buildCategoryOptions } from "@/components/categor
 import { AmountInputWithCurrency } from "@/components/amount-input-with-currency"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { ViewFooter } from "@/components/view-footer"
+import { ViewHeader } from "@/components/view-header"
+import { fetchWholeExpense } from "@/lib/client/data"
+import { wholeExpense } from "@/lib/split-utils"
 
-interface EditExpenseDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /**
-   * One or two expense rows. A single row means a regular expense; two rows
-   * with a shared split_group_id mean a split. The dialog edits the whole
-   * group as a unit.
-   */
-  siblings: Expense[] | null
+interface EditExpenseViewProps {
+  /** One half is enough: a split is edited as a unit. */
+  expenseId: string
+  /** The expenses the page has. What isn't among them is fetched. */
+  known: Expense[]
   categories: Category[]
-  onSaved?: (updated: Expense[]) => void
-  onDeleted?: (ids: string[]) => void
+  onBack: () => void
+  onSaved: (updated: Expense[]) => void
+  onDeleted: (ids: string[]) => void
 }
 
-export function EditExpenseDialog({
-  open,
-  onOpenChange,
-  siblings,
-  categories,
-  onSaved,
-  onDeleted,
-}: EditExpenseDialogProps) {
-  if (!siblings || siblings.length === 0) return null
+export function EditExpenseView({ expenseId, known, onBack, ...form }: EditExpenseViewProps) {
+  // Kept as they were on opening: a change from elsewhere must not reset what is being typed.
+  const [siblings, setSiblings] = useState(() => wholeExpense(expenseId, known))
+  const [error, setError] = useState("")
 
-  const keyParts = siblings.map((s) => s.id + s.updated_at).join("|")
+  const isKnown = siblings !== null
+  useEffect(() => {
+    if (isKnown) return
+    let cancelled = false
+    fetchWholeExpense(createClient(), expenseId).then(({ data, error: failed }) => {
+      if (cancelled) return
+      if (data?.length) setSiblings(data)
+      else setError(failed ? getErrorMessage(failed) : "This expense no longer exists")
+    })
+    return () => { cancelled = true }
+  }, [isKnown, expenseId])
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <EditExpenseForm
-          key={keyParts}
-          siblings={siblings}
-          categories={categories}
-          onOpenChange={onOpenChange}
-          onSaved={onSaved}
-          onDeleted={onDeleted}
-        />
-      </DialogContent>
-    </Dialog>
+    <>
+      <ViewHeader title={siblings?.length === 2 ? "Edit split expense" : "Edit expense"} onBack={onBack} />
+      {error && <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">{error}</div>}
+      {siblings && <EditExpenseForm siblings={siblings} onBack={onBack} {...form} />}
+    </>
   )
 }
 
 interface EditExpenseFormProps {
   siblings: Expense[]
   categories: Category[]
-  onOpenChange: (open: boolean) => void
-  onSaved?: (updated: Expense[]) => void
-  onDeleted?: (ids: string[]) => void
+  onBack: () => void
+  onSaved: (updated: Expense[]) => void
+  onDeleted: (ids: string[]) => void
 }
 
 function EditExpenseForm({
   siblings,
   categories,
-  onOpenChange,
+  onBack,
   onSaved,
   onDeleted,
 }: EditExpenseFormProps) {
@@ -119,7 +111,7 @@ function EditExpenseForm({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   // Non-blocking notice shown when a save had to use a static fallback
-  // exchange rate (rate API down). The save still goes through; the dialog
+  // exchange rate (rate API down). The save still goes through; the form
   // stays open so the warning is actually seen.
   const [rateWarning, setRateWarning] = useState("")
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
@@ -344,8 +336,8 @@ function EditExpenseForm({
         p_description: data.description || undefined,
       })
       if (saveError) throw saveError
-      onSaved?.(saved)
-      if (wasSplit && parts.length === 1) onDeleted?.([opened.rows[1].id])
+      onSaved(saved)
+      if (wasSplit && parts.length === 1) onDeleted([opened.rows[1].id])
 
       // Remember the chosen allowance for the next split entry, unless this split
       // stays in a deactivated one: that would replace a preference that works.
@@ -362,11 +354,11 @@ function EditExpenseForm({
 
       setSaving(false)
       if (usedFallbackRate) {
-        // The save went through, but with an approximate rate — keep the
-        // dialog open so the notice is seen rather than closing silently.
+        // The save went through, but with an approximate rate: stay, so that the
+        // notice is seen.
         setRateWarning("Saved with an approximate exchange rate — live rate unavailable")
       } else {
-        onOpenChange(false)
+        onBack()
       }
     } catch (err) {
       setError(getErrorMessage(err))
@@ -375,186 +367,175 @@ function EditExpenseForm({
   }
 
   return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{wasSplit ? "Edit Split Expense" : "Edit Expense"}</DialogTitle>
-      </DialogHeader>
+    <div className="space-y-3">
+      {error && (
+        <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+          {error}
+        </div>
+      )}
 
-      <div className="space-y-4">
-        {error && (
-          <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-            {error}
-          </div>
+      {rateWarning && (
+        <div className="px-2.5 py-2 bg-[hsl(36,40%,94%)] border border-[hsl(36,30%,78%)] rounded-md text-xs text-[hsl(24,85%,42%)]">
+          {rateWarning}
+        </div>
+      )}
+
+      {/* Amount with currency toggle */}
+      <div>
+        <AmountInputWithCurrency
+          centsRaw={centsRaw}
+          onCentsChange={setCentsRaw}
+          currency={currency}
+          onCurrencyChange={setCurrency}
+          baseCurrency={baseCurrency}
+          secondaryCurrency={secondaryCurrency}
+          error={!!formErrors.amount}
+        />
+        {formErrors.amount && (
+          <p className="text-sm text-destructive mt-1">{formErrors.amount}</p>
         )}
-
-        {rateWarning && (
-          <div className="px-2.5 py-2 bg-[hsl(36,40%,94%)] border border-[hsl(36,30%,78%)] rounded-md text-xs text-[hsl(24,85%,42%)]">
-            {rateWarning}
-          </div>
-        )}
-
-        {/* Amount with currency toggle */}
-        <div>
-          <AmountInputWithCurrency
-            centsRaw={centsRaw}
-            onCentsChange={setCentsRaw}
-            currency={currency}
-            onCurrencyChange={setCurrency}
-            baseCurrency={baseCurrency}
-            secondaryCurrency={secondaryCurrency}
-            error={!!formErrors.amount}
-          />
-          {formErrors.amount && (
-            <p className="text-sm text-destructive mt-1">{formErrors.amount}</p>
-          )}
-        </div>
-
-        {/* Category */}
-        <div className="space-y-1.5" aria-label="Category">
-          <CategoryTileSelector
-            categories={categories}
-            topCategoryIds={topCategoryIds}
-            value={categoryId}
-            onValueChange={setCategoryId}
-            allOptions={categoryOptions}
-          />
-          {formErrors.category_id && (
-            <p className="text-sm text-destructive">{formErrors.category_id}</p>
-          )}
-        </div>
-
-        {/* Budget status preview — same inline treatment as the expense form.
-            The capped category bar carries the inline "Cap" checkbox (surfaces
-            when the amount exceeds the category's cap and there's an allowance
-            to overflow into); the overflow allowance bar carries the per-
-            allowance icon buttons and the (€) fraction shows each slice. Bars
-            are rebased to drop this expense's own existing contribution so the
-            preview reflects the edit, not a double-count. */}
-        {categoryId && (
-          <div className="space-y-2">
-            <CategoryBudgetCard
-              budget={rebasedPrimaryBudget}
-              compact
-              showFraction={isSplit}
-              categoryName={selectedCategoryObj?.name}
-              categoryIcon={selectedCategoryObj?.icon}
-              trailing={
-                plan.canSplit ? (
-                  <label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={applyCap}
-                      onChange={(e) => setApplyCap(e.target.checked)}
-                      className="h-4 w-4 rounded border-input accent-primary"
-                    />
-                    Cap
-                  </label>
-                ) : undefined
-              }
-              additionalAmount={debouncedPrimaryAmount}
-              loading={loadingBudget}
-              baseCurrency={baseCurrency}
-            />
-            {isSplit && (
-              <CategoryBudgetCard
-                budget={rebasedOverflowBudget}
-                compact
-                showFraction
-                categoryName={effectiveOverflowCategoryObj?.name}
-                categoryIcon={effectiveOverflowCategoryObj?.icon}
-                trailing={
-                  allowanceCategories.some((a) => a.id !== effectiveOverflowCategoryId) ? (
-                    <div className="flex gap-1">
-                      {allowanceCategories.map((a) => {
-                        const active = a.id === effectiveOverflowCategoryId
-                        return (
-                          <button
-                            type="button"
-                            key={a.id}
-                            onClick={() => setSelectedOverflowId(a.id)}
-                            className={`h-6 w-6 rounded text-sm border flex items-center justify-center transition-colors ${
-                              active
-                                ? "bg-primary text-primary-foreground border-primary"
-                                : "bg-background border-border hover:border-foreground"
-                            }`}
-                            aria-label={`Send overflow to ${a.name}`}
-                            aria-pressed={active}
-                          >
-                            {a.icon}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : undefined
-                }
-                additionalAmount={debouncedOverflowAmount}
-                baseCurrency={baseCurrency}
-              />
-            )}
-          </div>
-        )}
-
-        {/* Date + Cash */}
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="flex-1">
-              <DatePicker
-                date={dateAsObject}
-                onDateChange={(date) => {
-                  if (date) {
-                    setExpenseDate(format(date, 'yyyy-MM-dd'))
-                  }
-                }}
-                placeholder="Select expense date"
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={isCash}
-                onChange={(e) => setIsCash(e.target.checked)}
-                className="h-4 w-4 rounded border-input accent-primary"
-              />
-              Cash
-            </label>
-          </div>
-          {formErrors.expense_date && (
-            <p className="text-sm text-destructive mt-1">{formErrors.expense_date}</p>
-          )}
-        </div>
-
-        {/* Description */}
-        <div>
-          <Textarea
-            placeholder="Expense description"
-            rows={1}
-            className="min-h-0 resize-none overflow-hidden"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            onInput={(e) => {
-              const el = e.currentTarget
-              el.style.height = "auto"
-              el.style.height = `${el.scrollHeight}px`
-            }}
-          />
-          {formErrors.description && (
-            <p className="text-sm text-destructive">{formErrors.description}</p>
-          )}
-        </div>
       </div>
 
-      <DialogFooter>
+      {/* Category */}
+      <div className="space-y-1.5" aria-label="Category">
+        <CategoryTileSelector
+          categories={categories}
+          topCategoryIds={topCategoryIds}
+          value={categoryId}
+          onValueChange={setCategoryId}
+          allOptions={categoryOptions}
+        />
+        {formErrors.category_id && (
+          <p className="text-sm text-destructive">{formErrors.category_id}</p>
+        )}
+      </div>
+
+      {/* Budget status preview — same inline treatment as the expense form.
+          The capped category bar carries the inline "Cap" checkbox (surfaces
+          when the amount exceeds the category's cap and there's an allowance
+          to overflow into); the overflow allowance bar carries the per-
+          allowance icon buttons and the (€) fraction shows each slice. Bars
+          are rebased to drop this expense's own existing contribution so the
+          preview reflects the edit, not a double-count. */}
+      {categoryId && (
+        <div className="space-y-2">
+          <CategoryBudgetCard
+            budget={rebasedPrimaryBudget}
+            compact
+            showFraction={isSplit}
+            categoryName={selectedCategoryObj?.name}
+            categoryIcon={selectedCategoryObj?.icon}
+            trailing={
+              plan.canSplit ? (
+                <label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={applyCap}
+                    onChange={(e) => setApplyCap(e.target.checked)}
+                    className="h-4 w-4 rounded border-input accent-primary"
+                  />
+                  Cap
+                </label>
+              ) : undefined
+            }
+            additionalAmount={debouncedPrimaryAmount}
+            loading={loadingBudget}
+            baseCurrency={baseCurrency}
+          />
+          {isSplit && (
+            <CategoryBudgetCard
+              budget={rebasedOverflowBudget}
+              compact
+              showFraction
+              categoryName={effectiveOverflowCategoryObj?.name}
+              categoryIcon={effectiveOverflowCategoryObj?.icon}
+              trailing={
+                allowanceCategories.some((a) => a.id !== effectiveOverflowCategoryId) ? (
+                  <div className="flex gap-1">
+                    {allowanceCategories.map((a) => {
+                      const active = a.id === effectiveOverflowCategoryId
+                      return (
+                        <button
+                          type="button"
+                          key={a.id}
+                          onClick={() => setSelectedOverflowId(a.id)}
+                          className={`h-6 w-6 rounded text-sm border flex items-center justify-center transition-colors ${
+                            active
+                              ? "bg-primary text-primary-foreground border-primary"
+                              : "bg-background border-border hover:border-foreground"
+                          }`}
+                          aria-label={`Send overflow to ${a.name}`}
+                          aria-pressed={active}
+                        >
+                          {a.icon}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : undefined
+              }
+              additionalAmount={debouncedOverflowAmount}
+              baseCurrency={baseCurrency}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Description */}
+      <div>
+        <Textarea
+          placeholder="Expense description"
+          rows={1}
+          className="min-h-0 resize-none overflow-hidden"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onInput={(e) => {
+            const el = e.currentTarget
+            el.style.height = "auto"
+            el.style.height = `${el.scrollHeight}px`
+          }}
+        />
+        {formErrors.description && (
+          <p className="text-sm text-destructive">{formErrors.description}</p>
+        )}
+      </div>
+
+      {/* Date + Cash */}
+      <div>
+        <div className="flex items-center gap-3">
+          <div className="flex-1">
+            <DatePicker
+              date={dateAsObject}
+              onDateChange={(date) => {
+                if (date) {
+                  setExpenseDate(format(date, 'yyyy-MM-dd'))
+                }
+              }}
+              placeholder="Select expense date"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={isCash}
+              onChange={(e) => setIsCash(e.target.checked)}
+              className="h-4 w-4 rounded border-input accent-primary"
+            />
+            Cash
+          </label>
+        </div>
+        {formErrors.expense_date && (
+          <p className="text-sm text-destructive mt-1">{formErrors.expense_date}</p>
+        )}
+      </div>
+
+      <ViewFooter>
         {/* Saved, but kept open for the rate notice. This form still holds the
             rows as they were, so a second save would split them again. */}
-        <Button variant="outline" onClick={() => onOpenChange(false)}>
-          {rateWarning ? "Close" : "Cancel"}
+        <Button className="w-full h-11 text-base font-semibold" onClick={rateWarning ? onBack : handleSave} disabled={saving}>
+          {rateWarning ? "Done" : saving ? "Saving…" : "Save changes"}
         </Button>
-        {!rateWarning && (
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? "Saving..." : "Save Changes"}
-          </Button>
-        )}
-      </DialogFooter>
-    </>
+      </ViewFooter>
+    </div>
   )
 }

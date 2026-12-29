@@ -4,6 +4,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
+import { usePageView } from "@/lib/hooks/use-page-view"
+import { EditExpenseView } from "@/components/edit-expense-view"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
@@ -23,9 +25,10 @@ export function ExpensesPageClient({
   initialTopCategoryIds,
 }: ExpensesPageClientProps) {
   const [{ rows, cursor }, dispatch] = useReducer(nextExpenseRows, initialExpenses, startExpenseRows)
-  // Bumped on every external realtime event so the inline ExpenseForm can
-  // refresh its budget preview without opening its own subscription.
-  const [externalRefreshSignal, setExternalRefreshSignal] = useState(0)
+  const { view, open, back } = usePageView()
+  // Bumped on every change to an expense, here or elsewhere: the form refreshes its
+  // budget preview, and the list its search results.
+  const [refreshSignal, setRefreshSignal] = useState(0)
 
   // Set while the list may be old because its reload failed.
   const [reloadError, setReloadError] = useState("")
@@ -78,17 +81,21 @@ export function ExpensesPageClient({
   // Realtime, which may not be connected yet. save_expense refuses synced expenses.
   const handleExpenseSaved = useCallback((saved: Expense[]) => {
     dispatch({ type: "changed", rows: saved.map((row) => ({ ...row, syncedFrom: null })) })
+    setRefreshSignal((n) => n + 1)
   }, [])
 
   const handleExpenseDeleted = useCallback((ids: string[]) => {
     dispatch({ type: "deleted", ids })
+    setRefreshSignal((n) => n + 1)
   }, [])
+
+  const handleEdit = useCallback((id: string) => open("expense", id), [open])
 
   // Handle realtime events: other members' changes, and an echo of our own
   const handleRealtimeEvent = useCallback((event: ExpenseChangeEvent) => {
     if (event.type === "DELETE") dispatch({ type: "deleted", ids: [(event.old as Expense).id] })
     else dispatch({ type: "changed", rows: [event.new as Expense] })
-    setExternalRefreshSignal((n) => n + 1)
+    setRefreshSignal((n) => n + 1)
   }, [])
 
   useExpenseSubscription(handleRealtimeEvent)
@@ -106,31 +113,47 @@ export function ExpensesPageClient({
 
   return (
     <>
-      {/* Expense Form */}
-      <div className="mb-6">
-        <ExpenseForm
-          onExpenseSaved={handleExpenseSaved}
-          initialCategories={initialCategories}
-          initialTopCategoryIds={initialTopCategoryIds}
-          externalRefreshSignal={externalRefreshSignal}
+      {view?.name === "expense" && (
+        <EditExpenseView
+          key={view.id}
+          expenseId={view.id}
+          known={rows}
+          categories={initialCategories}
+          onBack={back}
+          onSaved={handleExpenseSaved}
+          onDeleted={handleExpenseDeleted}
         />
-      </div>
-
-      {reloadError && (
-        <div className="mb-3 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
-          {reloadError}
-        </div>
       )}
 
-      {/* Recent Expenses List */}
-      <ExpenseListClient
-        expenses={rows}
-        categories={initialCategories}
-        hasMore={cursor !== null}
-        onLoadMore={handleLoadMore}
-        onExpenseUpdated={handleExpenseSaved}
-        onExpenseDeleted={handleExpenseDeleted}
-      />
+      {/* Hidden, not gone: what is typed in the form, the pages loaded and the search stay. */}
+      <div hidden={view?.name === "expense"}>
+        {/* Expense Form */}
+        <div className="mb-6">
+          <ExpenseForm
+            onExpenseSaved={handleExpenseSaved}
+            initialCategories={initialCategories}
+            initialTopCategoryIds={initialTopCategoryIds}
+            externalRefreshSignal={refreshSignal}
+          />
+        </div>
+
+        {reloadError && (
+          <div className="mb-3 p-3 text-sm text-destructive bg-destructive/10 rounded-md">
+            {reloadError}
+          </div>
+        )}
+
+        {/* Recent Expenses List */}
+        <ExpenseListClient
+          expenses={rows}
+          categories={initialCategories}
+          hasMore={cursor !== null}
+          onLoadMore={handleLoadMore}
+          onEdit={handleEdit}
+          onDeleted={handleExpenseDeleted}
+          refreshSignal={refreshSignal}
+        />
+      </div>
     </>
   )
 }
