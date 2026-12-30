@@ -92,7 +92,6 @@ export function PasskeysClient() {
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-sm font-medium">Passkeys</h2>
         <p className="text-xs text-muted-foreground">
           Sign in with your fingerprint, face or screen lock instead of your password. Your
           password keeps working.

@@ -201,7 +201,7 @@ export async function runSyncAll(
       const result = await runSync(supabase, { householdId: opts.householdId, baseCurrency, link })
       out.push({ linkId: link.id, title: result.title, result })
     } catch (e) {
-      // Raw detail stays server-side; the Settings tab gets a laundered message
+      // Raw detail stays server-side; the Tricount page gets a laundered message
       // (a UserFacingSyncError keeps its own text).
       console.error(`Tricount sync failed for link ${link.id}:`, e)
       out.push({

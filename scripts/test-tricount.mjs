@@ -1,10 +1,10 @@
 // A throwaway Tricount with fake data, to test the sync without anyone's real one.
 //
-//   node scripts/test-tricount.mjs create   prints the link to connect on the Settings tab
+//   node scripts/test-tricount.mjs create   prints the link to connect in Settings → Tricount
 //   node scripts/test-tricount.mjs change   edits, adds and deletes entries: sync again
 //   node scripts/test-tricount.mjs delete   when done
 //
-// On the Settings tab, map "tricount participant" (Ana here: Tricount doesn't let the
+// In Settings → Tricount, map "tricount participant" (Ana here: Tricount doesn't let the
 // creator be renamed) to User One, Ben to User Two, and exclude Friend.
 // Tricount has no official API: https://github.com/elrandar/tricount-api/blob/main/API.md
 import { generateKeyPairSync, randomUUID } from "node:crypto"
