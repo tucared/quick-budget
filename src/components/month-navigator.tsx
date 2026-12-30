@@ -4,7 +4,7 @@ import { format, addMonths, subMonths } from "date-fns"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useToday } from "@/lib/contexts/today-context"
-import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
+import { nextMonthString, parseLocalDate } from "@/lib/date-utils"
 
 interface MonthNavigatorProps {
   budgetMonth: string // yyyy-MM-dd format (first of month)
@@ -34,7 +34,7 @@ export function MonthNavigator({ budgetMonth, onNavigate }: MonthNavigatorProps)
         variant="ghost"
         size="icon"
         onClick={() => navigate(addMonths(current, 1))}
-        disabled={monthPrefix(budgetMonth) === monthPrefix(today)}
+        disabled={budgetMonth >= nextMonthString(today)}
         aria-label="Next month"
       >
         <ChevronRight className="h-5 w-5" />

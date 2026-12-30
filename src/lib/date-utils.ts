@@ -16,7 +16,7 @@ export function parseLocalDate(dateStr: string): Date {
 }
 
 /**
- * Given a "yyyy-MM-01" budget-month string, return the first day of the
+ * Given a "yyyy-MM-dd" string, such as a budget month or today, return the first day of the
  * following month as "yyyy-MM-01". Pure string arithmetic — no Date object,
  * no timezone exposure.
  */
