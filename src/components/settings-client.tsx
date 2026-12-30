@@ -17,10 +17,10 @@ export function SettingsClient({ householdId }: { householdId: string }) {
       <button type="button" className={ROW} onClick={() => open("template")}>
         <RowContent icon={LayoutTemplate} label="Budget template" />
       </button>
-      <Link href="/settings/tricount" className={ROW}>
+      <Link href="/settings/tricount" prefetch className={ROW}>
         <RowContent icon={RefreshCw} label="Tricount" />
       </Link>
-      <Link href="/passkeys" className={ROW}>
+      <Link href="/passkeys" prefetch className={ROW}>
         <RowContent icon={KeyRound} label="Passkeys" />
       </Link>
     </div>

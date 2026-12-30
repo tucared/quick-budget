@@ -140,6 +140,8 @@ export default function AppLayoutClient({
                 <Link
                   key={href}
                   href={href}
+                  // The list holds no amounts, so it can be fetched ahead.
+                  prefetch={href === "/settings" || undefined}
                   className={`flex-1 flex flex-col items-center gap-0.5 py-2 text-[11px] transition-colors ${
                     isActive
                       ? "text-accent font-medium"
