@@ -4,6 +4,7 @@ import {
   emptySharedRows,
   partitionBudgetSummary,
   unallocatedPool,
+  withoutSpending,
 } from "@/lib/budget-utils"
 import type { BudgetSummary, Category } from "@/lib/types"
 
@@ -95,5 +96,22 @@ describe("addSpending", () => {
     expect(addSpending([], expense, "2026-05-01", categories)).toMatchObject([
       { category_id: "food", budget_month: "2026-05-01", allocated_amount: 0, spent_amount: 0.2, remaining_amount: -0.2 },
     ])
+  })
+})
+
+describe("withoutSpending", () => {
+  const row = mkBudgetRow("1", false, { spent_amount: 30.3, remaining_amount: 69.7 })
+  const expense = { category_id: "cat-1", converted_amount: 10.1, expense_date: "2026-05-31" }
+
+  it("takes an expense of the category and month out, to the cent", () => {
+    expect(withoutSpending(row, [expense])).toMatchObject({ spent_amount: 20.2, remaining_amount: 79.8 })
+  })
+
+  it("leaves another category's and another month's row as it is", () => {
+    const others = [
+      { ...expense, category_id: "cat-2" },
+      { ...expense, expense_date: "2026-06-01" },
+    ]
+    expect(withoutSpending(row, others)).toEqual(row)
   })
 })

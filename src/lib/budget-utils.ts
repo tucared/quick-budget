@@ -106,3 +106,21 @@ export function addSpending(
     }
   })
 }
+
+/**
+ * A `budget_summary` row without what these expenses add to it, for the preview
+ * of an expense being edited, which the row already counts.
+ */
+export function withoutSpending(
+  row: BudgetSummary,
+  expenses: { category_id: string; converted_amount: number; expense_date: string }[]
+): BudgetSummary {
+  const own = expenses
+    .filter((e) => e.category_id === row.category_id && e.expense_date.slice(0, 7) === row.budget_month?.slice(0, 7))
+    .reduce((sum, e) => sum + toCents(e.converted_amount), 0)
+  return {
+    ...row,
+    spent_amount: (toCents(row.spent_amount) - own) / 100,
+    remaining_amount: (toCents(row.remaining_amount) + own) / 100,
+  }
+}
