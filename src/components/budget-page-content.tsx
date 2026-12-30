@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useCallback, useEffect, type ReactNode } from "react"
+import { useState, useCallback, useEffect, useOptimistic, useTransition, type ReactNode } from "react"
+import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase"
 import { Pencil } from "lucide-react"
 import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
@@ -10,9 +11,7 @@ import {
   fetchMonthlyExpenses,
 } from "@/lib/client/data"
 import { BudgetSummaryCard } from "@/components/budget-summary-card"
-import dynamic from "next/dynamic"
-
-const BurndownChart = dynamic(() => import("@/components/burndown-chart").then((mod) => mod.BurndownChart), { ssr: false })
+import { BurndownChart } from "@/components/burndown-chart"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { MonthNavigator } from "@/components/month-navigator"
 import { EditBudgetView } from "@/components/edit-budget-view"
@@ -100,6 +99,20 @@ export function BudgetPageContent({
   const update = useCallback((change: Partial<MonthState>) => {
     setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
   }, [budgetMonth])
+
+  // The month's name changes at the tap, before its amounts are here. Until then the
+  // old ones are dimmed, and can't be tapped.
+  const router = useRouter()
+  const [isLoadingMonth, startLoadingMonth] = useTransition()
+  const [shownMonth, setShownMonth] = useOptimistic(budgetMonth)
+  function goToMonth(month: string) {
+    startLoadingMonth(() => {
+      setShownMonth(month)
+      // Always explicit: without it the server picks the month, and it doesn't always
+      // know the device's time zone.
+      router.push(`/budget?month=${monthPrefix(month)}`)
+    })
+  }
 
   const isCurrentMonth = monthPrefix(useToday()) === monthPrefix(budgetMonth)
 
@@ -232,12 +245,13 @@ export function BudgetPageContent({
     <>
       {/* Header with month nav and action buttons */}
       <div className="flex items-center justify-between gap-1 sm:gap-2 mb-6">
-        <MonthNavigator budgetMonth={budgetMonth} />
+        <MonthNavigator budgetMonth={shownMonth} onNavigate={goToMonth} />
         <div className="flex gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={openEditor}
+            disabled={isLoadingMonth}
             aria-label={isEmpty ? "Set Budget" : "Edit Budget"}
           >
             <Pencil className="h-4 w-4 mr-1" />
@@ -246,63 +260,45 @@ export function BudgetPageContent({
         </div>
       </div>
 
-      {errorBox}
+      <div inert={isLoadingMonth} className={`transition-opacity ${isLoadingMonth ? "opacity-50" : ""}`}>
+        {errorBox}
 
-      {isEmpty ? (
-        <div className="text-center py-8 text-muted-foreground">
-          <p className="text-lg font-medium mb-2">No budget set for this month</p>
-          <p className="text-sm mb-4">
-            Set up your budget allocations to start tracking spending.
-          </p>
-          <Button onClick={openEditor}>Set Budget</Button>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {/* Total Budget Summary */}
-          <BudgetSummaryCard
-            budgets={budgets}
-            planned={planned}
-            hasTarget={!!target}
-            budgetMonth={budgetMonth}
-            baseCurrency={baseCurrency}
-          />
-
-          {/* Burndown Chart */}
-          <BurndownChart
-            budgets={budgets}
-            budgetMonth={budgetMonth}
-            expenses={expenses}
-            planned={planned}
-          />
-
-          {/* Category Budgets */}
-          <div>
-            <h3 className="text-xs font-medium text-muted-foreground mb-2">Categories</h3>
-            <div className="space-y-2">
-              {categoryRows.map((budget) => (
-                <CategoryBudgetCard
-                  key={budget.category_id}
-                  budget={budget}
-                  showHeader
-                  onClick={handleCategoryClick}
-                  onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
-                  baseCurrency={baseCurrency}
-                />
-              ))}
-            </div>
+        {isEmpty ? (
+          <div className="text-center py-8 text-muted-foreground">
+            <p className="text-lg font-medium mb-2">No budget set for this month</p>
+            <p className="text-sm mb-4">
+              Set up your budget allocations to start tracking spending.
+            </p>
+            <Button onClick={openEditor}>Set Budget</Button>
           </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Total Budget Summary */}
+            <BudgetSummaryCard
+              budgets={budgets}
+              planned={planned}
+              hasTarget={!!target}
+              budgetMonth={budgetMonth}
+              baseCurrency={baseCurrency}
+            />
 
-          {/* Allowances */}
-          {allowances.length > 0 && (
+            {/* Burndown Chart */}
+            <BurndownChart
+              budgets={budgets}
+              budgetMonth={budgetMonth}
+              expenses={expenses}
+              planned={planned}
+            />
+
+            {/* Category Budgets */}
             <div>
-              <h3 className="text-xs font-medium text-muted-foreground mb-2">Allowances</h3>
+              <h3 className="text-xs font-medium text-muted-foreground mb-2">Categories</h3>
               <div className="space-y-2">
-                {allowances.map((allowance) => (
+                {categoryRows.map((budget) => (
                   <CategoryBudgetCard
-                    key={allowance.id}
-                    budget={allowance}
+                    key={budget.category_id}
+                    budget={budget}
                     showHeader
-                    copySpent
                     onClick={handleCategoryClick}
                     onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
                     baseCurrency={baseCurrency}
@@ -310,9 +306,29 @@ export function BudgetPageContent({
                 ))}
               </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Allowances */}
+            {allowances.length > 0 && (
+              <div>
+                <h3 className="text-xs font-medium text-muted-foreground mb-2">Allowances</h3>
+                <div className="space-y-2">
+                  {allowances.map((allowance) => (
+                    <CategoryBudgetCard
+                      key={allowance.id}
+                      budget={allowance}
+                      showHeader
+                      copySpent
+                      onClick={handleCategoryClick}
+                      onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
+                      baseCurrency={baseCurrency}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </>
   )
 }

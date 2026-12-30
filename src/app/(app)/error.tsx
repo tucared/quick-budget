@@ -17,7 +17,7 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
+    <div className="flex min-h-full items-center justify-center p-4">
       <Card className="w-full max-w-md p-6">
         <div className="space-y-4 text-center">
           <div className="space-y-2">

@@ -1,6 +1,5 @@
 "use client"
 
-import { useRouter } from "next/navigation"
 import { format, addMonths, subMonths } from "date-fns"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -9,18 +8,14 @@ import { monthPrefix, parseLocalDate } from "@/lib/date-utils"
 
 interface MonthNavigatorProps {
   budgetMonth: string // yyyy-MM-dd format (first of month)
+  onNavigate: (budgetMonth: string) => void
 }
 
-export function MonthNavigator({ budgetMonth }: MonthNavigatorProps) {
-  const router = useRouter()
+export function MonthNavigator({ budgetMonth, onNavigate }: MonthNavigatorProps) {
   const current = parseLocalDate(budgetMonth)
   const today = useToday()
 
-  function navigate(date: Date) {
-    // Always explicit: without it the server picks the month, and it doesn't always
-    // know the device's time zone.
-    router.push(`/budget?month=${format(date, "yyyy-MM")}`)
-  }
+  const navigate = (date: Date) => onNavigate(format(date, "yyyy-MM-dd"))
 
   return (
     <div className="flex items-center gap-1 sm:gap-2">

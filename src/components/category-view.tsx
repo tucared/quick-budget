@@ -1,18 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import dynamic from "next/dynamic"
 import { Plus } from "lucide-react"
 import type { BudgetSummary, ExpenseWithDetails, Category } from "@/lib/types"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { Button } from "@/components/ui/button"
+import { BurndownChart } from "@/components/burndown-chart"
 import { ExpenseCard } from "@/components/expense-card"
 import { ExpenseDay } from "@/components/expense-day"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { ViewHeader } from "@/components/view-header"
 import { useCurrency } from "@/lib/contexts/user-context"
-
-const BurndownChart = dynamic(() => import("@/components/burndown-chart").then((mod) => mod.BurndownChart), { ssr: false })
 
 interface CategoryViewProps {
   budget: BudgetSummary

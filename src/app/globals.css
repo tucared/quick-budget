@@ -4,7 +4,6 @@
 @custom-variant dark (&:is(.dark *));
 
 html {
-  scrollbar-gutter: stable;
   touch-action: pan-x pan-y;
 }
 
@@ -87,5 +86,9 @@ html {
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* A phone has no hover: this is what shows that a tap was felt. */
+  :is(a, button, [role="button"]):active:not(:has(:is(a, button):active)) {
+    opacity: 0.6;
   }
 }

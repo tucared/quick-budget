@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Search, X } from "lucide-react"
 import type { ExpenseListItem, ExpenseWithDetails, Category } from "@/lib/types"
+import { getScroller } from "@/lib/app-shell"
 import { isSplitGroup } from "@/lib/types"
 import { groupSplitSiblings, partitionSplitSiblings } from "@/lib/split-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
@@ -147,7 +148,7 @@ export function ExpenseListClient({
           loadMoreRef.current()
         }
       },
-      { rootMargin: "200px" }
+      { root: getScroller(), rootMargin: "200px" }
     )
     observer.observe(node)
     return () => observer.disconnect()

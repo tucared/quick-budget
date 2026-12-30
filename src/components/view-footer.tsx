@@ -1,14 +1,19 @@
-import type { ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
+import { createPortal } from "react-dom"
+import { FOOTER_ID } from "@/lib/app-shell"
 
-/** The main button of a view: always in sight, above the tab bar or the keyboard. */
+const never = () => () => {}
+
+/** The main button of a view, in a bar of the app's frame: always in the same place, and never over the content. */
 export function ViewFooter({ children }: { children: ReactNode }) {
+  const bar = useSyncExternalStore(never, () => document.getElementById(FOOTER_ID), () => null)
   return (
-    <div
-      className="sticky bg-background py-3"
-      // Safari keeps the page as high with the keyboard as without it.
-      style={{ bottom: "max(3.5rem, calc(100dvh - var(--visible-vh, 100dvh)))" }}
-    >
-      {children}
-    </div>
+    bar &&
+    createPortal(
+      <div className="border-t">
+        <div className="max-w-2xl mx-auto px-4 py-3">{children}</div>
+      </div>,
+      bar
+    )
   )
 }

@@ -1,10 +1,9 @@
 "use client"
 
 import { useMemo } from "react"
-import { Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts"
 import { Card, CardContent } from "@/components/ui/card"
 import { budgetPace, PACE_STYLES } from "@/lib/budget-pace"
-import { burndown } from "@/lib/burndown"
+import { burndown, smoothPath } from "@/lib/burndown"
 import { useToday } from "@/lib/contexts/today-context"
 import type { BudgetSummary, Expense } from "@/lib/types"
 
@@ -31,9 +30,12 @@ export function BurndownChart({ budgets, budgetMonth, expenses, planned }: Burnd
   const spent = budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0)
   const { status } = budgetPace({ planned, spent, budgetMonth, today })
 
-  const weekendLabels = new Map(
-    weekends.map(({ from, to }) => [(from + to) / 2, to - from === 1 ? `${to}` : `${from + 1} ${to}`])
-  )
+  // The drawing is stretched over the card, with a day as the unit across. So nothing
+  // needs to be measured first, and what must not stretch along is outside it.
+  const amounts = points.map((p) => p.remaining)
+  const top = Math.max(planned, ...amounts)
+  const height = top - Math.min(0, ...amounts)
+  const down = (amount: number) => ((top - amount) / height) * 100
 
   return (
     <Card>
@@ -42,42 +44,31 @@ export function BurndownChart({ budgets, budgetMonth, expenses, planned }: Burnd
         <div
           role="img"
           aria-label="What remains by day, against an even spread over the month"
-          className={`h-[132px] ${PACE_STYLES[status].text}`}
+          className={PACE_STYLES[status].text}
         >
-          <ResponsiveContainer width="100%" height={132}>
-            <LineChart data={points} margin={{ top: 2, right: 1, left: 1, bottom: 0 }} accessibilityLayer={false}>
-              {weekends.map(({ from, to }) => (
-                <ReferenceArea key={from} x1={from} x2={to} fill="var(--muted)" fillOpacity={0.6} />
-              ))}
-              <XAxis
-                dataKey="x"
-                type="number"
-                domain={[0, days]}
-                ticks={[...weekendLabels.keys()]}
-                tickFormatter={(x: number) => weekendLabels.get(x) ?? ""}
-                interval={0}
-                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                tickLine={false}
-                axisLine={false}
-                height={22}
-              />
-              <YAxis hide type="number" domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(planned, max)]} />
-              <ReferenceLine y={0} stroke="var(--border)" />
-              <ReferenceLine
-                segment={[{ x: 0, y: planned }, { x: days, y: 0 }]}
-                stroke="var(--muted-foreground)"
-                strokeDasharray="5 5"
-              />
-              <Line
-                type="monotone"
-                dataKey="remaining"
-                stroke="currentColor"
-                strokeWidth={2}
-                dot={false}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          <svg
+            viewBox={`0 0 ${days} 100`}
+            preserveAspectRatio="none"
+            className="block w-full h-[110px] overflow-visible *:[vector-effect:non-scaling-stroke]"
+          >
+            {weekends.map(({ from, to }) => (
+              <rect key={from} x={from} width={to - from} height={100} fill="var(--muted)" fillOpacity={0.6} />
+            ))}
+            <path d={`M0,${down(0)}H${days}`} stroke="var(--border)" />
+            <path d={`M0,${down(planned)}L${days},${down(0)}`} stroke="var(--muted-foreground)" strokeDasharray="5 5" />
+            <path d={smoothPath(amounts.map(down))} fill="none" stroke="currentColor" strokeWidth={2} />
+          </svg>
+          <div className="relative h-[22px] text-[11px] leading-[22px] text-muted-foreground">
+            {weekends.map(({ from, to }) => (
+              <span
+                key={from}
+                className="absolute -translate-x-1/2 whitespace-nowrap"
+                style={{ left: `${((from + to) / 2 / days) * 100}%` }}
+              >
+                {to - from === 1 ? to : `${from + 1} ${to}`}
+              </span>
+            ))}
+          </div>
         </div>
       </CardContent>
     </Card>
