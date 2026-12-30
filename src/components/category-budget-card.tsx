@@ -62,16 +62,8 @@ function CategoryBudgetCardImpl({
 }: CategoryBudgetCardProps) {
   const today = useToday()
 
-  if (loading) {
-    return (
-      <div className="px-2.5 py-2 bg-muted/50 rounded-md text-xs text-muted-foreground">
-        Loading budget status...
-      </div>
-    )
-  }
-
-  if (!budget) {
-    // Compact variant (expense form / editing one): keep the same row shape
+  if (loading || !budget) {
+    // Compact variant (expense form / editing one), also while loading: the same shape
     // as a normal bar — name, fraction, and `trailing` (the Cap checkbox or
     // overflow-allowance picker) all still need to render here, otherwise a
     // month with no allocation silently drops the checkbox and the cap split
@@ -91,11 +83,19 @@ function CategoryBudgetCardImpl({
             </span>
             <div className="flex items-center gap-2 shrink-0">
               {trailing}
-              <span className="text-xs text-muted-foreground">No budget set</span>
+              {loading ? (
+                // As wide and high as a figure, so nothing moves when it comes.
+                <span className="w-16 text-xs">
+                  <span className="sr-only">Loading budget</span>
+                  <span aria-hidden className="inline-block h-2 w-full rounded-full bg-border" />
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">No budget set</span>
+              )}
             </div>
           </div>
           <div className="h-1 bg-border rounded-full overflow-hidden">
-            <div className="h-full w-full bg-muted-foreground/25" />
+            {!loading && <div className="h-full w-full bg-muted-foreground/25" />}
           </div>
         </div>
       )

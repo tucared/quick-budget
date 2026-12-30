@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react"
-import type { ExpenseWithDetails, Category, Expense } from "@/lib/types"
+import type { ExpenseWithDetails, Category, Expense, BudgetSummary } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
 import { usePageView } from "@/lib/hooks/use-page-view"
@@ -21,12 +21,14 @@ interface ExpensesPageClientProps {
   initialExpenses: ExpenseWithDetails[]
   initialCategories: Category[]
   initialTopCategoryIds: string[]
+  initialBudgets: { month: string; rows: BudgetSummary[] } | null
 }
 
 export function ExpensesPageClient({
   initialExpenses,
   initialCategories,
   initialTopCategoryIds,
+  initialBudgets,
 }: ExpensesPageClientProps) {
   const [state, dispatch] = useReducer(
     nextExpenseRows,
@@ -145,6 +147,7 @@ export function ExpensesPageClient({
             onExpenseSaved={handleExpenseSaved}
             initialCategories={initialCategories}
             initialTopCategoryIds={initialTopCategoryIds}
+            initialBudgets={initialBudgets}
             externalRefreshSignal={refreshSignal}
           />
         </div>
