@@ -623,11 +623,14 @@ GRANT EXECUTE ON FUNCTION public.unlink_tricount(UUID) TO authenticated;
 -- SAVE BUDGET TEMPLATE
 -- ============================================================================
 -- Stores the household's budget template: an amount on each category listed
--- (0 removes it) and the monthly target on the household (NULL removes it).
+-- (0 removes it) and the monthly target on the household. As in save_budget, the
+-- target is cleared, set, or left untouched: a form that never had one must not
+-- remove what the other member has set since.
 CREATE OR REPLACE FUNCTION public.save_budget_template(
   p_household_id UUID,
   p_amounts JSONB,  -- array of {"category_id": uuid, "amount": decimal}
-  p_target_amount DECIMAL(12, 2) DEFAULT NULL
+  p_target_amount DECIMAL(12, 2) DEFAULT NULL,
+  p_clear_target BOOLEAN DEFAULT FALSE
 )
 RETURNS VOID
 LANGUAGE plpgsql
@@ -668,15 +671,17 @@ BEGIN
   WHERE c.id = (elem->>'category_id')::UUID
     AND c.household_id = p_household_id;
 
-  UPDATE households
-  SET template_target_amount = p_target_amount
-  WHERE id = p_household_id;
+  IF p_clear_target OR p_target_amount IS NOT NULL THEN
+    UPDATE households
+    SET template_target_amount = CASE WHEN p_clear_target THEN NULL ELSE p_target_amount END
+    WHERE id = p_household_id;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Household not found';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Household not found';
+    END IF;
   END IF;
 END;
 $$;
 
-REVOKE EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) TO authenticated;

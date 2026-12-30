@@ -41,6 +41,8 @@ export function EditTemplateView({ householdId, onBack }: EditTemplateViewProps)
 }
 
 function TemplateForm({ template, householdId, onBack }: EditTemplateViewProps & { template: BudgetTemplate }) {
+  // Without one, 0 says nothing: the other member may have set one since.
+  const [hadTarget] = useState(template.targetAmount !== null)
   const [targetCents, setTargetCents] = useState(() => toCents(template.targetAmount))
   const [cents, setCents] = useState<Record<string, number>>(() =>
     Object.fromEntries(template.categories.map((c) => [c.id, toCents(c.template_amount)]))
@@ -54,7 +56,7 @@ function TemplateForm({ template, householdId, onBack }: EditTemplateViewProps &
     const { error: failed } = await createClient().rpc("save_budget_template", {
       p_household_id: householdId,
       p_amounts: template.categories.map((c) => ({ category_id: c.id, amount: cents[c.id] / 100 })),
-      ...(targetCents > 0 && { p_target_amount: targetCents / 100 }),
+      ...(targetCents > 0 ? { p_target_amount: targetCents / 100 } : { p_clear_target: hadTarget }),
     })
     if (failed) {
       setError(getErrorMessage(failed))
