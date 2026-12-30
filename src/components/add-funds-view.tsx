@@ -5,6 +5,7 @@ import { Plus } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
+import { useSaveError } from "@/lib/hooks/use-save-error"
 import type { BudgetSummary } from "@/lib/types"
 import {
   leftAfterChoices,
@@ -28,14 +29,28 @@ interface AddFundsViewProps {
   month: FundsMonth
   householdId: string
   budgetMonth: string
+  /** Newer amounts are due. Until then nothing moves: some of the money may have moved already. */
+  stale: boolean
+  /** They could not be loaded: the page says so. */
+  failed: boolean
   /** Money is about to move: the amounts on the page are no longer the newest. */
   onSaving: () => void
-  /** Money moved, or at least some of it: load the month again. */
+  /** Load the month again: money moved, or at least some of it, or the last reload failed. */
   onSaved: () => void
   onBack: () => void
 }
 
-export function AddFundsView({ dest, month, householdId, budgetMonth, onSaving, onSaved, onBack }: AddFundsViewProps) {
+export function AddFundsView({
+  dest,
+  month,
+  householdId,
+  budgetMonth,
+  stale,
+  failed: reloadFailed,
+  onSaving,
+  onSaved,
+  onBack,
+}: AddFundsViewProps) {
   const { format, baseCurrency } = useCurrency()
   const fmt = (cents: number) => format(cents / 100)
   const left = leftOf(dest)
@@ -46,7 +61,7 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onSaving, 
   const [isOther, setIsOther] = useState(false)
   const [picked, setPicked] = useState([UNALLOCATED, NEW_MONEY])
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useSaveError()
 
   const plan = planFunds(month, dest, goal, picked)
 
@@ -144,15 +159,23 @@ export function AddFundsView({ dest, month, householdId, budgetMonth, onSaving, 
         )}
 
         <ViewFooter>
-          <Button className="w-full h-11 text-base font-semibold" onClick={save} disabled={saving || plan.needed === 0 || plan.missing > 0}>
-            {saving
-              ? "Adding…"
-              : plan.needed === 0
-                ? "Nothing to add"
-                : plan.missing > 0
-                  ? `${fmt(plan.missing)} missing, pick ${plan.picked.length > 0 ? "another" : "a"} source`
-                  : `Add ${fmt(plan.needed)}`}
-          </Button>
+          {reloadFailed && !saving ? (
+            <Button className="w-full h-11 text-base font-semibold" onClick={onSaved}>Load the amounts again</Button>
+          ) : (
+            <Button
+              className="w-full h-11 text-base font-semibold"
+              onClick={save}
+              disabled={saving || stale || plan.needed === 0 || plan.missing > 0}
+            >
+              {saving
+                ? "Adding…"
+                : plan.needed === 0
+                  ? "Nothing to add"
+                  : plan.missing > 0
+                    ? `${fmt(plan.missing)} missing, pick ${plan.picked.length > 0 ? "another" : "a"} source`
+                    : `Add ${fmt(plan.needed)}`}
+            </Button>
+          )}
         </ViewFooter>
       </div>
     </>

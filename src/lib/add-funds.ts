@@ -1,3 +1,4 @@
+import { toCents } from "@/lib/budget-utils"
 import type { BudgetSummary } from "@/lib/types"
 
 /** The unallocated pool, as a source. */
@@ -34,8 +35,6 @@ export interface FundsPlan {
   /** What the picked sources can't give. */
   missing: number
 }
-
-const toCents = (amount: number | null) => Math.round(Number(amount) * 100)
 
 export const leftOf = (budget: BudgetSummary) => toCents(budget.remaining_amount)
 

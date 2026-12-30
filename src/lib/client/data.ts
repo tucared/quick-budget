@@ -9,12 +9,10 @@ import type {
   MonthlyBudgetTarget,
 } from "@/lib/types"
 
-// Client-side counterparts to src/lib/server/data.ts. The two files MUST stay
-// in sync — server components fetch initial data via the server file, then
-// client components re-fetch the same shapes here on realtime / mutation
-// success. Server functions rely solely on RLS; client callers pass an
-// explicit householdId for clarity (also enforced by RLS on the database
-// side).
+// What client components load again on realtime / mutation success. The server loads
+// the expenses with these same functions. The budget summary and the target have their
+// counterparts in src/lib/server/data.ts: keep those two in sync. RLS limits every
+// query to the household; some take a householdId as well, for clarity.
 
 export async function fetchBudgetAndAllowanceSummary(
   supabase: SupabaseClient,

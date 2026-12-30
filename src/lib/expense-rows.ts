@@ -39,6 +39,11 @@ export function startExpenseRows(firstPage: ExpenseWithDetails[]): ExpenseRows {
   return withRows({ pages: firstPage, heard: [], deletedIds: [] }, cursorAfter(firstPage))
 }
 
+/** A list as it was left. A reload replaces it: what happened since was not heard. */
+export function resumeExpenseRows({ rows, cursor }: ExpenseRows): ExpenseRows {
+  return withRows({ pages: rows, heard: [], deletedIds: [] }, cursor)
+}
+
 export function nextExpenseRows(state: ExpenseRows, event: ExpenseRowsEvent): ExpenseRows {
   const { sources, cursor } = state
   switch (event.type) {

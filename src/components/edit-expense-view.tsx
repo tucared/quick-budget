@@ -19,6 +19,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { ViewFooter } from "@/components/view-footer"
 import { ViewHeader } from "@/components/view-header"
 import { fetchWholeExpense } from "@/lib/client/data"
+import { useSaveError } from "@/lib/hooks/use-save-error"
 import { wholeExpense } from "@/lib/split-utils"
 
 interface EditExpenseViewProps {
@@ -109,7 +110,7 @@ function EditExpenseForm({
     }
   })
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useSaveError()
   // Non-blocking notice shown when a save had to use a static fallback
   // exchange rate (rate API down). The save still goes through; the form
   // stays open so the warning is actually seen.

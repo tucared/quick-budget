@@ -134,7 +134,7 @@ export function groupSplitSiblings(expenses: ExpenseWithDetails[]): ExpenseListI
 }
 
 // Classify the two siblings of a split into a "primary" (capped category) and
-// "overflow" (allowance) row. Used by the list display and edit dialog so the
+// "overflow" (allowance) row. Used by the list display and the edit view so the
 // shared category and the personal-allowance overflow are always rendered in
 // a predictable order. The flags cover active categories only, so one known half
 // also tells what the other is. Falls back to the larger amount when both are

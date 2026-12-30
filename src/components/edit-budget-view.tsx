@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase"
 import { parseLocalDate } from "@/lib/date-utils"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { getErrorMessage } from "@/lib/error-handler"
+import { useSaveError } from "@/lib/hooks/use-save-error"
+import { toCents } from "@/lib/budget-utils"
 import type { Category, BudgetSummary, MonthlyBudgetTarget } from "@/lib/types"
 import { ViewFooter } from "@/components/view-footer"
 import { ViewHeader } from "@/components/view-header"
@@ -53,8 +55,6 @@ export function EditBudgetView({ stale, failed, ...form }: EditBudgetViewProps) 
   )
 }
 
-const toCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100)
-
 function EditBudgetForm({
   categories,
   householdId,
@@ -68,6 +68,8 @@ function EditBudgetForm({
   const { format: formatAmount } = useCurrency()
   const fmt = (cents: number) => formatAmount(cents / 100)
   const [active] = useState(() => categories.filter((c) => c.is_active))
+  // Without one, 0 says nothing: the other member may have set one since.
+  const [hadTarget] = useState(!!target)
   const [targetCents, setTargetCents] = useState(() => toCents(target?.target_amount))
   const [cents, setCents] = useState<Record<string, number>>(() =>
     Object.fromEntries(
@@ -75,7 +77,7 @@ function EditBudgetForm({
     )
   )
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useSaveError()
 
   const shared = active.filter((c) => !c.exclude_from_budget_total)
   const allowances = active.filter((c) => c.exclude_from_budget_total)
@@ -90,7 +92,7 @@ function EditBudgetForm({
       p_household_id: householdId,
       p_budget_month: budgetMonth,
       p_allocations: active.map((c) => ({ category_id: c.id, amount: cents[c.id] / 100 })),
-      ...(targetCents > 0 ? { p_target_amount: targetCents / 100 } : { p_clear_target: true }),
+      ...(targetCents > 0 ? { p_target_amount: targetCents / 100 } : { p_clear_target: hadTarget }),
     })
     onSaved()
     if (failed) {

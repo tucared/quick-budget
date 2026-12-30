@@ -212,6 +212,8 @@ export function BudgetPageContent({
         month={{ budgets: categoryRows, unallocated: targetSummary?.unallocated ?? null }}
         householdId={householdId}
         budgetMonth={budgetMonth}
+        stale={stale}
+        failed={stale && !!error}
         onSaving={() => update({ stale: true })}
         onSaved={reload}
         onBack={back}

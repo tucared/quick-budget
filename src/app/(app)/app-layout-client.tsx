@@ -1,13 +1,15 @@
 "use client"
 
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase"
 import { clearStorageKeys, type UserData } from "@/lib/types"
-import { Receipt, Wallet, RefreshCw, LogOut } from "lucide-react"
+import { Receipt, Wallet, RefreshCw, LogOut, X } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { UserProvider } from "@/lib/contexts/user-context"
 import { useKeyboardVisible } from "@/lib/hooks/use-keyboard-visible"
+import { FrameErrorContext } from "@/lib/hooks/use-save-error"
 import { FOOTER_ID, getScroller, SCROLLER_ID } from "@/lib/app-shell"
 
 const tabs = [
@@ -65,6 +67,7 @@ export default function AppLayoutClient({
   const router = useRouter()
   const pathname = usePathname()
   const isKeyboardVisible = useKeyboardVisible()
+  const [error, setError] = useState("")
   useTricountAutoSync()
 
   // Another tab starts at its top: Next only sees to that for the window.
@@ -107,8 +110,19 @@ export default function AppLayoutClient({
           </div>
         </header>
 
+        {error && (
+          <div role="alert" className="shrink-0 flex items-center gap-2 pl-4 pr-2 text-sm text-destructive bg-destructive/10">
+            <span className="flex-1 py-3">{error}</span>
+            <Button variant="ghost" size="icon" onClick={() => setError("")} aria-label="Dismiss">
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+
         {/* Page content */}
-        <div id={SCROLLER_ID} className="relative flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">{children}</div>
+        <div id={SCROLLER_ID} className="relative flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
+          <FrameErrorContext value={setError}>{children}</FrameErrorContext>
+        </div>
 
         {/* The main button of a view (ViewFooter) */}
         <div id={FOOTER_ID} className="shrink-0" />

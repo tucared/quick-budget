@@ -16,7 +16,7 @@ interface BurndownChartProps {
   planned: number
 }
 
-/** Shows the trend, not amounts: those are on the card above it, whose color it shares. */
+/** Shows how the money went against the plan, not amounts: those are on the card above it, whose color it shares. */
 export function BurndownChart({ budgets, budgetMonth, expenses, planned }: BurndownChartProps) {
   const today = useToday()
 
