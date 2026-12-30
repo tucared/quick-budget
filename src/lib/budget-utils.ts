@@ -61,3 +61,48 @@ export function emptySharedRows(categories: Category[], budgetMonth: string): Bu
       percent_spent: 0,
     }))
 }
+
+/**
+ * A month's `budget_summary` rows with one more expense of that month, as the view
+ * will answer. A category without allocation and expenses has no row yet.
+ */
+export function addSpending(
+  rows: BudgetSummary[],
+  expense: { category_id: string; converted_amount: number },
+  month: string,
+  categories: Category[]
+): BudgetSummary[] {
+  const category = categories.find((c) => c.id === expense.category_id)
+  const known = rows.some((row) => row.category_id === expense.category_id)
+  const all =
+    known || !category
+      ? rows
+      : [
+          ...rows,
+          {
+            id: null,
+            household_id: category.household_id,
+            budget_month: month,
+            category_id: category.id,
+            category_name: category.name,
+            category_icon: category.icon,
+            exclude_from_budget_total: category.exclude_from_budget_total,
+            allocated_amount: 0,
+            currency: "EUR", // as budget_summary does without an allocation
+            spent_amount: 0,
+            remaining_amount: 0,
+            percent_spent: 0,
+          },
+        ]
+  return all.map((row) => {
+    if (row.category_id !== expense.category_id) return row
+    const allocated = toCents(row.allocated_amount)
+    const spent = toCents(row.spent_amount) + toCents(expense.converted_amount)
+    return {
+      ...row,
+      spent_amount: spent / 100,
+      remaining_amount: (allocated - spent) / 100,
+      percent_spent: allocated > 0 ? (spent / allocated) * 100 : 0,
+    }
+  })
+}

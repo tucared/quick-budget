@@ -16,6 +16,7 @@ import { CategoryTileSelector, buildCategoryOptions } from "@/components/categor
 import { AmountInputWithCurrency } from "@/components/amount-input-with-currency"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
 import { ViewFooter } from "@/components/view-footer"
 import { ViewHeader } from "@/components/view-header"
 import { fetchWholeExpense } from "@/lib/client/data"
@@ -169,59 +170,13 @@ function EditExpenseForm({
   const debouncedOverflowAmount = useDebouncedValue(plan.parts[1]?.converted_amount ?? 0, 300)
 
   // Live budget previews for the capped category and the overflow allowance.
-  const [primaryBudget, setPrimaryBudget] = useState<BudgetSummary | null>(null)
-  const [overflowBudget, setOverflowBudget] = useState<BudgetSummary | null>(null)
-  const [loadingBudget, setLoadingBudget] = useState(false)
-
   const budgetMonth = useMemo(
     () => format(startOfMonth(new Date(expenseDate + "T00:00:00")), "yyyy-MM-dd"),
     [expenseDate],
   )
-
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      if (!categoryId) {
-        setPrimaryBudget(null)
-        return
-      }
-      setLoadingBudget(true)
-      const supabase = createClient()
-      const { data } = await supabase
-        .from("budget_summary")
-        .select("*")
-        .eq("household_id", primaryRow.household_id)
-        .eq("category_id", categoryId)
-        .eq("budget_month", budgetMonth)
-        .maybeSingle()
-      if (!cancelled) {
-        setPrimaryBudget(data || null)
-        setLoadingBudget(false)
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [categoryId, budgetMonth, primaryRow.household_id])
-
-  useEffect(() => {
-    if (!isSplit || !effectiveOverflowCategoryId) return
-    let cancelled = false
-    ;(async () => {
-      const supabase = createClient()
-      const { data } = await supabase
-        .from("budget_summary")
-        .select("*")
-        .eq("household_id", primaryRow.household_id)
-        .eq("category_id", effectiveOverflowCategoryId)
-        .eq("budget_month", budgetMonth)
-        .maybeSingle()
-      if (!cancelled) setOverflowBudget(data || null)
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [isSplit, effectiveOverflowCategoryId, budgetMonth, primaryRow.household_id])
+  const { budgets } = useMonthBudgets(primaryRow.household_id, budgetMonth, null, categoryId)
+  const budgetOf = (id: string | null) => budgets?.find((b) => b.category_id === id) ?? null
+  const loadingBudget = budgets === undefined
 
   // The expense being edited is already counted in budget_summary. Rebase a
   // fetched bar by removing this expense's own existing base-currency
@@ -249,11 +204,9 @@ function EditExpenseForm({
     }
   }
 
-  const rebasedPrimaryBudget = rebaseBudget(primaryBudget, categoryId)
-  // Drop the stale overflow snapshot the moment the split is turned off so the
-  // bar doesn't flash a "no budget set" placeholder on re-expand.
+  const rebasedPrimaryBudget = rebaseBudget(budgetOf(categoryId), categoryId)
   const rebasedOverflowBudget = isSplit
-    ? rebaseBudget(overflowBudget, effectiveOverflowCategoryId)
+    ? rebaseBudget(budgetOf(effectiveOverflowCategoryId), effectiveOverflowCategoryId)
     : null
 
   // Render-time reset of the cap toggle when the category changes. The
@@ -446,6 +399,7 @@ function EditExpenseForm({
           {isSplit && (
             <CategoryBudgetCard
               budget={rebasedOverflowBudget}
+              loading={loadingBudget}
               compact
               showFraction
               categoryName={effectiveOverflowCategoryObj?.name}
