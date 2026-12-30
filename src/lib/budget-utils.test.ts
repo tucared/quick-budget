@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
+  addSpending,
   emptySharedRows,
   partitionBudgetSummary,
   unallocatedPool,
@@ -73,5 +74,26 @@ describe("emptySharedRows", () => {
     )
     expect(rows.map((r) => r.category_id)).toEqual(["Dining", "Groceries"])
     expect(rows[0]).toMatchObject({ budget_month: "2026-05-01", allocated_amount: 0, remaining_amount: 0 })
+  })
+})
+
+describe("addSpending", () => {
+  const categories = [
+    { id: "food", name: "Food", icon: "🛒", household_id: "hh-1", exclude_from_budget_total: false },
+  ] as Category[]
+  const expense = { category_id: "food", converted_amount: 0.2 }
+
+  it("counts an expense in its category's row, to the cent", () => {
+    const row = { category_id: "food", allocated_amount: 10, spent_amount: 0.1 } as BudgetSummary
+    const other = { category_id: "other", allocated_amount: 5, spent_amount: 1 } as BudgetSummary
+    const [food, untouched] = addSpending([row, other], expense, "2026-05-01", categories)
+    expect(food).toMatchObject({ spent_amount: 0.3, remaining_amount: 9.7, percent_spent: 3 })
+    expect(untouched).toBe(other)
+  })
+
+  it("adds the row of a category that had none", () => {
+    expect(addSpending([], expense, "2026-05-01", categories)).toMatchObject([
+      { category_id: "food", budget_month: "2026-05-01", allocated_amount: 0, spent_amount: 0.2, remaining_amount: -0.2 },
+    ])
   })
 })

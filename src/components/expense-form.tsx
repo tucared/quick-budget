@@ -19,6 +19,13 @@ import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
 
+// Settles while typing. Nothing shows at once: after a save, the budget already has
+// the amount, which would count twice meanwhile.
+function useBarAmount(amount: number) {
+  const settled = useDebouncedValue(amount, 300)
+  return amount === 0 ? 0 : settled
+}
+
 interface ExpenseFormProps {
   onExpenseSaved?: (rows: Expense[]) => void
   initialCategories: Category[]
@@ -151,13 +158,13 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   )
 
   // What each bar adds to its category, in the base currency.
-  const debouncedPrimaryAmount = useDebouncedValue(plan.parts[0]?.converted_amount ?? 0, 300)
-  const debouncedOverflowAmount = useDebouncedValue(plan.parts[1]?.converted_amount ?? 0, 300)
+  const debouncedPrimaryAmount = useBarAmount(plan.parts[0]?.converted_amount ?? 0)
+  const debouncedOverflowAmount = useBarAmount(plan.parts[1]?.converted_amount ?? 0)
 
   // The bars' budgets. Loaded again after a save or another change, and on
   // picking a category, for a budget changed meanwhile.
   const budgetMonth = format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd')
-  const monthBudgets = useMonthBudgets(
+  const { budgets: monthBudgets, addExpenses } = useMonthBudgets(
     householdId,
     budgetMonth,
     initialBudgets,
@@ -323,6 +330,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
         return
       }
       onExpenseSaved?.(saved)
+      // In the same render as the amount is cleared, so the bar stays where it is.
+      addExpenses(saved, categories)
 
       // Save defaults to localStorage and track usage (namespaced by household)
       try {
