@@ -6,6 +6,7 @@ import { formatCurrency, formatNumber } from "@/lib/currency"
 import { budgetPace, PACE_STYLES } from "@/lib/budget-pace"
 import { useToday } from "@/lib/contexts/today-context"
 import { round2 } from "@/lib/split-utils"
+import { monthPrefix } from "@/lib/date-utils"
 
 interface BudgetSummaryCardProps {
   budgets: BudgetSummary[]
@@ -19,7 +20,9 @@ interface BudgetSummaryCardProps {
 
 export function BudgetSummaryCard({ budgets, planned, hasTarget, budgetMonth, baseCurrency = "EUR" }: BudgetSummaryCardProps) {
   const totalSpent = round2(budgets.reduce((sum, b) => sum + Number(b.spent_amount), 0))
-  const { remaining, percentage, status, pace } = budgetPace({ planned, spent: totalSpent, budgetMonth, today: useToday() })
+  const today = useToday()
+  const { remaining, percentage, status, pace } = budgetPace({ planned, spent: totalSpent, budgetMonth, today })
+  const isCurrentMonth = monthPrefix(today) === monthPrefix(budgetMonth)
   const style = PACE_STYLES[status]
   // Whole, and never better than it is.
   const abovePace = pace && Math.ceil(pace.above)
@@ -30,7 +33,7 @@ export function BudgetSummaryCard({ budgets, planned, hasTarget, budgetMonth, ba
         {/* Hero: remaining amount, and opposite it how far that is from the pace */}
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
-            <div className="text-xs text-muted-foreground mb-0.5 font-medium">Remaining this month</div>
+            <div className="text-xs text-muted-foreground mb-0.5 font-medium">{isCurrentMonth ? "Remaining this month" : "Remaining"}</div>
             <div className={`text-3xl font-bold ${style.text}`}>
               {formatCurrency(remaining, 2, baseCurrency)}
             </div>
