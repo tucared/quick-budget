@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef } from "react"
 import { useRouter, usePathname } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase"
@@ -8,6 +8,7 @@ import { clearStorageKeys, type UserData } from "@/lib/types"
 import { Receipt, Wallet, RefreshCw, LogOut } from "lucide-react"
 import { UserProvider } from "@/lib/contexts/user-context"
 import { useKeyboardVisible } from "@/lib/hooks/use-keyboard-visible"
+import { FOOTER_ID, getScroller, SCROLLER_ID } from "@/lib/app-shell"
 
 const tabs = [
   { href: "/expenses", label: "Expenses", icon: Receipt },
@@ -66,6 +67,20 @@ export default function AppLayoutClient({
   const isKeyboardVisible = useKeyboardVisible()
   useTricountAutoSync()
 
+  // Another tab starts at its top: Next only sees to that for the window.
+  const scrolledFor = useRef(pathname)
+  useLayoutEffect(() => {
+    if (scrolledFor.current !== pathname) getScroller()?.scrollTo(0, 0)
+    scrolledFor.current = pathname
+  }, [pathname])
+
+  // Safari moves the whole page up for the keyboard. The frame already shrinks to
+  // what is left, so undo that, and keep in sight what is being typed in.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+    if (isKeyboardVisible) document.activeElement?.scrollIntoView({ block: "center" })
+  }, [isKeyboardVisible])
+
   const handleLogout = async () => {
     clearStorageKeys()
     const supabase = createClient()
@@ -76,9 +91,10 @@ export default function AppLayoutClient({
 
   return (
     <UserProvider initialUser={initialUser}>
-      <div className="min-h-screen bg-background">
+      {/* The page doesn't scroll, only what is between the bars: see lib/app-shell.ts */}
+      <div className="flex flex-col overflow-hidden bg-background" style={{ height: "var(--visible-vh, 100dvh)" }}>
         {/* Top bar */}
-        <header className="sticky top-0 z-10 bg-foreground text-primary-foreground">
+        <header className="shrink-0 bg-foreground text-primary-foreground">
           <div className="container mx-auto px-4 py-3 flex items-center justify-between">
             <h1 className="text-sm font-semibold">Quick Budget</h1>
             <button
@@ -92,10 +108,13 @@ export default function AppLayoutClient({
         </header>
 
         {/* Page content */}
-        <div className="pb-16">{children}</div>
+        <div id={SCROLLER_ID} className="relative flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">{children}</div>
+
+        {/* The main button of a view (ViewFooter) */}
+        <div id={FOOTER_ID} className="shrink-0" />
 
         {/* Bottom tab bar — hidden when mobile keyboard is open */}
-        {!isKeyboardVisible && <nav className="fixed bottom-0 left-0 right-0 z-10 bg-card border-t">
+        {!isKeyboardVisible && <nav className="shrink-0 bg-card border-t">
           <div className="flex">
             {tabs.map(({ href, label, icon: Icon }) => {
               const isActive = pathname === href

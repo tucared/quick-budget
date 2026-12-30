@@ -2,6 +2,7 @@
 
 import { useCallback, useLayoutEffect, useRef } from "react"
 import { useSearchParams } from "next/navigation"
+import { getScroller } from "@/lib/app-shell"
 
 // The one on top first: an expense, or adding funds, can open from a category.
 const NAMES = ["expense", "add-funds", "edit-budget", "category"] as const
@@ -26,16 +27,20 @@ export function usePageView() {
 
   // Each keeps where it was scrolled, for when it is shown again. A new one starts at its top.
   const scrolled = useRef(new Map<string, number>())
+  // Not when the page wakes up, though: it can be scrolled already, and a tap would miss.
+  const scrolledFor = useRef(key)
   const shown = useRef<string | null>(null)
   useLayoutEffect(() => {
     shown.current = key
     const positions = scrolled.current
-    window.scrollTo(0, positions.get(key) ?? 0)
-    const remember = () => { positions.set(key, window.scrollY) }
-    window.addEventListener("scroll", remember, { passive: true })
+    const scroller = getScroller()
+    if (scrolledFor.current !== key) scroller?.scrollTo(0, positions.get(key) ?? 0)
+    scrolledFor.current = key
+    const remember = () => { positions.set(key, scroller!.scrollTop) }
+    scroller?.addEventListener("scroll", remember, { passive: true })
     return () => {
       shown.current = null
-      window.removeEventListener("scroll", remember)
+      scroller?.removeEventListener("scroll", remember)
     }
   }, [key])
 

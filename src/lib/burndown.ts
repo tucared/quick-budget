@@ -14,6 +14,31 @@ export interface Burndown {
   weekends: { from: number; to: number }[]
 }
 
+/**
+ * A smooth SVG path through points one apart, that never goes above or below its
+ * neighbours: money doesn't come back between two days (monotone cubic interpolation).
+ */
+export function smoothPath(ys: number[]): string {
+  const steps = ys.slice(1).map((y, i) => y - ys[i])
+  const inner = steps.slice(1).map((next, i) => {
+    const before = steps[i]
+    return before * next <= 0 ? 0 : Math.sign(next) * Math.min(2 * Math.abs(before), 2 * Math.abs(next), Math.abs(before + next) / 2)
+  })
+  const slopes = [
+    inner.length ? (3 * steps[0] - inner[0]) / 2 : steps[0],
+    ...inner,
+    inner.length ? (3 * steps.at(-1)! - inner.at(-1)!) / 2 : steps[0],
+  ]
+  const n = (value: number) => +value.toFixed(3)
+  return ys
+    .map((y, x) =>
+      x === 0
+        ? `M0,${n(y)}`
+        : `C${n(x - 2 / 3)},${n(ys[x - 1] + slopes[x - 1] / 3)} ${n(x - 1 / 3)},${n(y - slopes[x] / 3)} ${x},${n(y)}`
+    )
+    .join("")
+}
+
 export function burndown(
   expenses: Pick<Expense, "expense_date" | "converted_amount">[],
   planned: number,
