@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { RefreshCw, Link2, Unlink, AlertTriangle, Users, Check, Pause, Play, Globe } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -68,6 +68,12 @@ export function TricountSyncClient({
       setLinks(data.links as TricountLink[])
     }
   }
+
+  // The page can be one Next kept, or fetched ahead: its links may be old.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it sets state only once the answer is here
+    refetchLinks().catch(() => {})
+  }, [])
 
   function recordResults(rs: LinkResult[]) {
     setResults((prev) => {
