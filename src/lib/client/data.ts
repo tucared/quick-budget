@@ -113,13 +113,11 @@ export async function fetchWholeExpense(
 
 export async function fetchMonthlyExpenses(
   supabase: SupabaseClient,
-  householdId: string,
   budgetMonth: string
 ): Promise<{ data: ExpenseWithDetails[] | null; error: unknown }> {
   const { data, error } = await supabase
     .from("expenses")
     .select(EXPENSE_COLUMNS)
-    .eq("household_id", householdId)
     .gte("expense_date", budgetMonth)
     .lt("expense_date", nextMonthString(budgetMonth))
     .order("expense_date", { ascending: true })
