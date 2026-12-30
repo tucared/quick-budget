@@ -17,23 +17,28 @@ interface SettingsClientProps {
 export function SettingsClient({ householdId, children }: SettingsClientProps) {
   const { view, open, back } = usePageView()
 
-  if (view?.name === "template") return <EditTemplateView householdId={householdId} onBack={back} />
+  const editing = view?.name === "template"
 
+  // The list is only hidden under the template: the Tricount section holds what was
+  // saved and synced since the page loaded, which it would lose by starting again.
   return (
-    <div className="space-y-6">
-      <button type="button" className={ROW} onClick={() => open("template")}>
-        <LayoutTemplate className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Budget template</span>
-        <ChevronRight className="h-4 w-4 text-muted-foreground" />
-      </button>
+    <>
+      {editing && <EditTemplateView householdId={householdId} onBack={back} />}
+      <div className="space-y-6" hidden={editing}>
+        <button type="button" className={ROW} onClick={() => open("template")}>
+          <LayoutTemplate className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="flex-1">Budget template</span>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </button>
 
-      {children}
+        {children}
 
-      <Link href="/passkeys" className={ROW}>
-        <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="flex-1">Passkeys</span>
-        <ChevronRight className="h-4 w-4 text-muted-foreground" />
-      </Link>
-    </div>
+        <Link href="/passkeys" className={ROW}>
+          <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="flex-1">Passkeys</span>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </Link>
+      </div>
+    </>
   )
 }
