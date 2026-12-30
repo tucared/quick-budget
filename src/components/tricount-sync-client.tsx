@@ -182,7 +182,6 @@ export function TricountSyncClient({
   return (
     <div className="space-y-6">
       <div className="space-y-1">
-        <h2 className="text-sm font-medium">Tricount sync</h2>
         <p className="text-xs text-muted-foreground">
           Mirror what your household pays in one or more Tricounts into Quick Budget. An
           entry counts in full when someone you assign to a household person (via the

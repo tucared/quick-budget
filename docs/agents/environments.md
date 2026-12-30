@@ -19,7 +19,7 @@ The owner merges, everywhere, also where GitHub would let you.
 
 ## Test the Tricount sync
 
-`node scripts/test-tricount.mjs create` makes a Tricount with fake data and prints its link: expenses, income, reimbursements and a foreign currency, paid by either side. Connect it on the Settings tab, then use `change` and sync again. At the end, use Unlink & delete on the Settings tab, and `delete`.
+`node scripts/test-tricount.mjs create` makes a Tricount with fake data and prints its link: expenses, income, reimbursements and a foreign currency, paid by either side. Connect it in Settings → Tricount, then use `change` and sync again. At the end, use Unlink & delete in Settings → Tricount, and `delete`.
 
 Never sync a real Tricount into Dev: it holds other people's names and spending. Never write to one either: anyone with the link can, and it changes their balances.
 

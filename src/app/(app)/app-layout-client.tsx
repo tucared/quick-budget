@@ -131,7 +131,11 @@ export default function AppLayoutClient({
         {!isKeyboardVisible && <nav className="shrink-0 bg-card border-t">
           <div className="flex">
             {tabs.map(({ href, label, icon: Icon }) => {
-              const isActive = pathname === href
+              // Passkeys is opened from Settings, though its address is not under it.
+              const isActive =
+                pathname === href ||
+                pathname.startsWith(`${href}/`) ||
+                (href === "/settings" && pathname === "/passkeys")
               return (
                 <Link
                   key={href}
