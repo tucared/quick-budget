@@ -4,6 +4,7 @@ import { partitionBudgetSummary } from "@/lib/budget-utils"
 import { PAGE_SIZE } from "@/lib/expense-rows"
 import type {
   BudgetSummary,
+  Category,
   Expense,
   ExpenseWithDetails,
   MonthlyBudgetTarget,
@@ -49,6 +50,37 @@ export async function fetchMonthlyBudgetTarget(
     .maybeSingle()
 
   return { data, error }
+}
+
+export interface BudgetTemplate {
+  targetAmount: number | null
+  /** The active shared categories, each with its `template_amount`. */
+  categories: Category[]
+}
+
+export async function fetchBudgetTemplate(
+  supabase: SupabaseClient,
+  householdId: string
+): Promise<{ data: BudgetTemplate | null; error: unknown }> {
+  const [household, categories] = await Promise.all([
+    supabase.from("households").select("template_target_amount").eq("id", householdId).single(),
+    supabase
+      .from("categories")
+      .select("*")
+      .eq("household_id", householdId)
+      .eq("is_active", true)
+      .eq("exclude_from_budget_total", false)
+      .order("name"),
+  ])
+
+  if (!household.data || !categories.data) {
+    return { data: null, error: household.error ?? categories.error }
+  }
+
+  return {
+    data: { targetAmount: household.data.template_target_amount, categories: categories.data },
+    error: null,
+  }
 }
 
 /**

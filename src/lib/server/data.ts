@@ -184,7 +184,7 @@ export async function getHouseholdUsers(): Promise<
   return data ?? []
 }
 
-/** Per-link signed owe/owed totals (paid & consumed, base currency) for the Sync tab. */
+/** Per-link signed owe/owed totals (paid & consumed, base currency) for the Settings tab. */
 export interface TricountLinkBalance {
   paid: number
   share: number
@@ -193,7 +193,7 @@ export interface TricountLinkBalance {
 /**
  * Per-link owe/owed totals across all months, in the base currency: for each link, the signed
  * sums of `paid_converted_amount` and `share_converted_amount` over its
- * reconciled entries (NORMAL + INCOME). The Sync tab renders the full breakdown
+ * reconciled entries (NORMAL + INCOME). The Settings tab renders the full breakdown
  * (you paid / your share / net). RLS scopes to the caller's household.
  */
 export async function getTricountLinkBalances(): Promise<Record<string, TricountLinkBalance>> {

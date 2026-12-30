@@ -26,7 +26,7 @@ interface ExpenseCardProps {
   /** When inside a per-category drill-down, surface the split membership. */
   showSplitBadge?: boolean
   /** When set, this row was mirrored from the named Tricount: tag it with that
-   *  name and suppress edit/delete (managed on the Sync tab). */
+   *  name and suppress edit/delete (managed on the Settings tab). */
   importedFrom?: string | null
   onCardClick: (id: string) => void
   onEdit?: (id: string) => void
@@ -45,7 +45,7 @@ function ExpenseCardImpl({
   onDelete,
 }: ExpenseCardProps) {
   const { baseCurrency, format: fmt } = useCurrency()
-  // Imported (Tricount) rows are read-only here — managed on the Sync tab.
+  // Imported (Tricount) rows are read-only here — managed on the Settings tab.
   const imported = !!importedFrom
   const showActions = !imported
   return (
@@ -83,7 +83,7 @@ function ExpenseCardImpl({
                   {imported && (
                     <span
                       className="shrink-0 max-w-[10rem] truncate text-[10px] tracking-wide text-muted-foreground border border-border rounded px-1 py-0.5"
-                      title={`Imported from “${importedFrom}” — manage on the Sync tab`}
+                      title={`Imported from “${importedFrom}” — manage on the Settings tab`}
                     >
                       {importedFrom}
                     </span>
