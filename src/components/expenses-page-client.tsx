@@ -10,8 +10,12 @@ import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
-import { nextExpenseRows, startExpenseRows } from "@/lib/expense-rows"
+import { nextExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
 import { createClient } from "@/lib/supabase"
+
+// The list as it was left, by the first page it began with. Next keeps only that
+// page, so what was saved since would seem lost until the reload.
+const leftRows = new WeakMap<ExpenseWithDetails[], ExpenseRows>()
 
 interface ExpensesPageClientProps {
   initialExpenses: ExpenseWithDetails[]
@@ -24,7 +28,13 @@ export function ExpensesPageClient({
   initialCategories,
   initialTopCategoryIds,
 }: ExpensesPageClientProps) {
-  const [{ rows, cursor }, dispatch] = useReducer(nextExpenseRows, initialExpenses, startExpenseRows)
+  const [state, dispatch] = useReducer(
+    nextExpenseRows,
+    initialExpenses,
+    (firstPage) => leftRows.get(firstPage) ?? startExpenseRows(firstPage)
+  )
+  const { rows, cursor } = state
+  useEffect(() => { leftRows.set(initialExpenses, state) }, [initialExpenses, state])
   const { view, open, back } = usePageView()
   // Bumped on every change to an expense, here or elsewhere: the form refreshes its
   // budget preview, and the list its search results.
@@ -100,8 +110,7 @@ export function ExpensesPageClient({
 
   useExpenseSubscription(handleRealtimeEvent)
 
-  // A broadcast doesn't say whether the expense is synced, nor does the server when
-  // it couldn't read the ledger. Ask for those rows.
+  // A broadcast doesn't say whether the expense is synced. Ask for those rows.
   const unsureIds = rows.filter((row) => row.syncedFrom === undefined).map((row) => row.id).join()
   useEffect(() => {
     if (!unsureIds) return

@@ -4,13 +4,15 @@ import {
   getExpensesAndCategories,
   computeTopCategoryIds,
 } from "@/lib/server/data"
-import { PAGE_SIZE } from "@/lib/expense-rows"
 import { ExpensesPageClient } from "@/components/expenses-page-client"
+
+// Shown again at once within five minutes, like Budget.
+export const unstable_dynamicStaleTime = 300
 
 export default async function ExpensesPage() {
   const [user, { expenses, categories }] = await Promise.all([
     getServerUser(),
-    getExpensesAndCategories({ mode: "recent", limit: PAGE_SIZE }),
+    getExpensesAndCategories(),
   ])
 
   if (!user) {

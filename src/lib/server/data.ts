@@ -2,12 +2,12 @@ import { cache } from "react"
 import { createServerSupabaseClient } from "@/lib/supabase"
 import { format, subDays } from "date-fns"
 import { partitionBudgetSummary } from "@/lib/budget-utils"
+import { fetchExpensePage, fetchMonthlyExpenses } from "@/lib/client/data"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import { readLedger } from "@/lib/tricount/ledger"
 import type {
   BudgetSummary,
   Category,
-  Expense,
   ExpenseWithDetails,
   MonthlyBudgetTarget,
   TricountLink,
@@ -120,54 +120,27 @@ export async function getMonthlyBudgetTarget(
 }
 
 /**
- * Combined fetch: expenses + active categories in a single RPC round trip.
- *
- * Mode 'recent' returns the top N expenses ordered by date desc (for
- * /expenses); 'monthly' returns all expenses within the given month
- * ordered by date asc (for /budget). Synced expenses get their `syncedFrom`.
+ * The active categories and the expenses: of a month (for /budget), or else the
+ * newest ones, the first page of /expenses. `syncedFrom` comes in the same query:
+ * looking it up in the whole ledger would take longer the more was ever synced.
  */
-type ExpensesAndCategoriesRecent = { mode: "recent"; limit: number }
-type ExpensesAndCategoriesMonthly = { mode: "monthly"; month: string }
-type ExpensesAndCategoriesArgs =
-  | ExpensesAndCategoriesRecent
-  | ExpensesAndCategoriesMonthly
-
 export async function getExpensesAndCategories(
-  args: ExpensesAndCategoriesArgs
+  budgetMonth?: string
 ): Promise<{ expenses: ExpenseWithDetails[]; categories: Category[] }> {
   const supabase = await getSupabase()
 
-  const params =
-    args.mode === "recent"
-      ? { p_mode: "recent", p_limit: args.limit, p_month: null }
-      : { p_mode: "monthly", p_limit: 30, p_month: args.month }
+  const [expenses, categories] = await Promise.all([
+    budgetMonth ? fetchMonthlyExpenses(supabase, budgetMonth) : fetchExpensePage(supabase, null),
+    supabase.from("categories").select("*").eq("is_active", true),
+  ])
 
-  const { data, error } = await supabase.rpc(
-    "get_expenses_and_categories",
-    params
-  )
-
+  const error = expenses.error ?? categories.error
   if (error) {
     console.error("Failed to fetch expenses and categories:", error)
     return { expenses: [], categories: [] }
   }
 
-  const payload = (data ?? {}) as {
-    expenses?: Expense[]
-    categories?: Category[]
-  }
-
-  // After the expenses, not together with them: a sync in between would add an
-  // expense that this doesn't know, and that would pass for a manual one.
-  const syncedTitles = await getSyncedExpenseTitles()
-
-  return {
-    expenses: (payload.expenses ?? []).map((expense) => ({
-      ...expense,
-      syncedFrom: syncedTitles ? (syncedTitles[expense.id] ?? null) : undefined,
-    })),
-    categories: payload.categories ?? [],
-  }
+  return { expenses: expenses.data ?? [], categories: categories.data ?? [] }
 }
 
 /**
@@ -209,38 +182,6 @@ export async function getHouseholdUsers(): Promise<
   }
 
   return data ?? []
-}
-
-/**
- * Server-side map of synced expense id → the tricount title it was imported
- * from, so the expense list can tag each mirrored row with its tricount name
- * and render it read-only. Covers all of the household's links. Null if it can't
- * be read: then nothing is known, not even that an expense is manual.
- * RLS filters by the caller's household — no explicit household_id needed.
- */
-async function getSyncedExpenseTitles(): Promise<Record<string, string> | null> {
-  const supabase = await getSupabase()
-
-  const [{ data: maps, error: mapErr }, { data: links, error: linkErr }] = await Promise.all([
-    readLedger(supabase),
-    supabase.from("tricount_links").select("id, title"),
-  ])
-
-  if (mapErr || linkErr) {
-    console.error("Failed to fetch synced expense titles:", mapErr ?? linkErr)
-    return null
-  }
-
-  const titleByLink = new Map<string, string>()
-  for (const l of links ?? []) titleByLink.set(l.id, l.title || "Tricount")
-
-  const result: Record<string, string> = {}
-  for (const m of maps) {
-    // Entries the household didn't pay carry no expense_id.
-    if (!m.expense_id) continue
-    result[m.expense_id] = titleByLink.get(m.link_id) ?? "Tricount"
-  }
-  return result
 }
 
 /** Per-link signed owe/owed totals (paid & consumed, base currency) for the Sync tab. */

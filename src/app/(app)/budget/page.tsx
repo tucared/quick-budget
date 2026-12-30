@@ -10,7 +10,7 @@ import {
 import { BudgetPageContent } from "@/components/budget-page-content"
 
 // A tab opened again within five minutes shows at once what it had, and then loads
-// the newest itself (useKeptPage). Not the expenses: one just saved would seem lost.
+// the newest itself (useKeptPage).
 export const unstable_dynamicStaleTime = 300
 
 interface BudgetPageProps {
@@ -33,7 +33,7 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
     getServerUser(),
     getBudgetAndAllowanceSummary(budgetMonth),
     getMonthlyBudgetTarget(budgetMonth),
-    getExpensesAndCategories({ mode: "monthly", month: budgetMonth }),
+    getExpensesAndCategories(budgetMonth),
   ])
 
   if (!user) {

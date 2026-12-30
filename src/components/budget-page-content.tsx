@@ -131,7 +131,7 @@ export function BudgetPageContent({
     Promise.all([
       fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
       fetchMonthlyBudgetTarget(supabase, householdId, budgetMonth),
-      fetchMonthlyExpenses(supabase, householdId, budgetMonth),
+      fetchMonthlyExpenses(supabase, budgetMonth),
     ]).then(([summary, newTarget, newExpenses]) => {
       const answer: Partial<MonthState> = summary.data && newExpenses.data && !newTarget.error
         ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, stale: false }
