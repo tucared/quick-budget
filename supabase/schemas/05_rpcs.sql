@@ -618,3 +618,65 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.unlink_tricount(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.unlink_tricount(UUID) TO authenticated;
+
+-- ============================================================================
+-- SAVE BUDGET TEMPLATE
+-- ============================================================================
+-- Stores the household's budget template: an amount on each category listed
+-- (0 removes it) and the monthly target on the household (NULL removes it).
+CREATE OR REPLACE FUNCTION public.save_budget_template(
+  p_household_id UUID,
+  p_amounts JSONB,  -- array of {"category_id": uuid, "amount": decimal}
+  p_target_amount DECIMAL(12, 2) DEFAULT NULL
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_amounts IS NULL THEN
+    RAISE EXCEPTION 'Amounts array must not be null';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_amounts) AS elem
+    WHERE (elem->>'amount')::DECIMAL < 0
+  ) THEN
+    RAISE EXCEPTION 'Template amounts must not be negative';
+  END IF;
+
+  IF p_target_amount <= 0 THEN
+    RAISE EXCEPTION 'Target amount must be positive';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_amounts) AS elem
+    WHERE NOT EXISTS (
+      SELECT 1 FROM categories c
+      WHERE c.id = (elem->>'category_id')::UUID
+        AND c.household_id = p_household_id
+        AND NOT c.exclude_from_budget_total
+    )
+  ) THEN
+    RAISE EXCEPTION 'Not a shared category of the household';
+  END IF;
+
+  UPDATE categories c
+  SET template_amount = NULLIF((elem->>'amount')::DECIMAL(12, 2), 0)
+  FROM jsonb_array_elements(p_amounts) AS elem
+  WHERE c.id = (elem->>'category_id')::UUID
+    AND c.household_id = p_household_id;
+
+  UPDATE households
+  SET template_target_amount = p_target_amount
+  WHERE id = p_household_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Household not found';
+  END IF;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL) TO authenticated;

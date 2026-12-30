@@ -36,6 +36,10 @@ _Avoid_: Budget (as a noun for a single category), limit
 The optional total a household sets for the sum of its shared-category allocations in a month.
 _Avoid_: Total budget, cap
 
+**Budget template**:
+The household's usual monthly target and shared-category allocations, one per household, used to fill in a month's budget. Allowances are not part of it.
+_Avoid_: Default budget, preset
+
 **Unallocated pool**:
 The part of the monthly target not yet assigned to any shared category.
 _Avoid_: Remaining budget, buffer

@@ -40,6 +40,10 @@ CREATE POLICY "Users can view own household" ON households
     id = private.get_my_household_id()
   );
 
+-- UPDATE reaches template_target_amount only: see the column in 02_tables.sql.
+CREATE POLICY "Household members can update own household" ON households
+  FOR UPDATE USING (id = private.get_my_household_id());
+
 -- ============================================================================
 -- CATEGORIES
 -- ============================================================================

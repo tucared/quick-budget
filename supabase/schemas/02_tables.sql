@@ -22,6 +22,10 @@ CREATE TABLE households (
   -- the two options of the form's toggle, so an equal pair would render two
   -- identical buttons (see households_currencies_distinct below).
   secondary_currency TEXT NOT NULL DEFAULT 'BRL' CHECK (secondary_currency ~ '^[A-Z]{3}$'),
+  -- The budget template's monthly target. NULL: the template has none. Members
+  -- may update this column only (a column-level grant, hand-authored): the
+  -- currencies above must stay as they are.
+  template_target_amount DECIMAL(12, 2) CHECK (template_target_amount > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   -- The currency toggle needs two distinct options; equal base/secondary would
@@ -208,6 +212,9 @@ CREATE TABLE categories (
   -- at log time), OFF logs a single row at the full amount. Stored in the
   -- household's base currency regardless of the expense's input currency.
   cap_amount DECIMAL(12, 2),
+  -- The category's amount in the budget template, in base currency. NULL: none.
+  -- Only shared categories have one: allowances are not part of the template.
+  template_amount DECIMAL(12, 2) CHECK (template_amount > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT categories_cap_positive CHECK (
