@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { format } from "date-fns"
+import { LayoutTemplate } from "lucide-react"
 import { createClient } from "@/lib/supabase"
 import { fetchBudgetTemplate, type BudgetTemplate } from "@/lib/client/data"
 import { parseLocalDate } from "@/lib/date-utils"
@@ -64,7 +65,8 @@ function EditBudgetForm({
   onSaved,
   onBack,
 }: EditBudgetFormProps) {
-  const [active] = useState(() => categories.filter((c) => c.is_active))
+  // By name, as on the budget page and in the template.
+  const [active] = useState(() => categories.filter((c) => c.is_active).sort((a, b) => a.name.localeCompare(b.name)))
   // Without one, 0 says nothing: the other member may have set one since.
   const [hadTarget] = useState(!!target)
   const [targetCents, setTargetCents] = useState(() => toCents(target?.target_amount))
@@ -119,8 +121,16 @@ function EditBudgetForm({
     <div className="space-y-6">
       <ViewHeader title={title(budgetMonth)} onBack={onBack}>
         {hasTemplate && (
-          <Button variant="outline" size="sm" className="shrink-0" onClick={() => fillFrom(template)} disabled={saving}>
-            Fill from template
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => fillFrom(template)}
+            disabled={saving}
+            aria-label="Fill from template"
+          >
+            <LayoutTemplate className="h-4 w-4 mr-1" />
+            Template
           </Button>
         )}
       </ViewHeader>
