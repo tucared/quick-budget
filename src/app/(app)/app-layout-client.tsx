@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase"
 import { clearStorageKeys, type UserData } from "@/lib/types"
-import { Receipt, Wallet, RefreshCw, LogOut, X } from "lucide-react"
+import { Receipt, Wallet, Settings, LogOut, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { UserProvider } from "@/lib/contexts/user-context"
 import { useKeyboardVisible } from "@/lib/hooks/use-keyboard-visible"
@@ -15,7 +15,7 @@ import { FOOTER_ID, getScroller, SCROLLER_ID } from "@/lib/app-shell"
 const tabs = [
   { href: "/expenses", label: "Expenses", icon: Receipt },
   { href: "/budget", label: "Budget", icon: Wallet },
-  { href: "/sync", label: "Sync", icon: RefreshCw },
+  { href: "/settings", label: "Settings", icon: Settings },
 ] as const
 
 // Auto-sync the linked tricount once per browser session (this sessionStorage

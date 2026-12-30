@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { getScroller } from "@/lib/app-shell"
 
 // The one on top first: an expense, or adding funds, can open from a category.
-const NAMES = ["expense", "add-funds", "edit-budget", "category"] as const
+const NAMES = ["expense", "add-funds", "edit-budget", "category", "template"] as const
 type ViewName = (typeof NAMES)[number]
 
 /** What a page shows instead of itself: one thing of it, by its id. */
