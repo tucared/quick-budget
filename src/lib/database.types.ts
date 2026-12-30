@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"updated_at": string
+                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"template_amount": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"template_amount"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"template_amount"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -117,14 +117,14 @@ isOneToOne: false
                   ]
                 },"households": {
                   Row: {
-                    "base_currency": string,"created_at": string,"id": string,"name": string,"secondary_currency": string,"updated_at": string
+                    "base_currency": string,"created_at": string,"id": string,"name": string,"secondary_currency": string,"template_target_amount": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_currency"?: string,"created_at"?: string,"id"?: string,"name": string,"secondary_currency"?: string,"updated_at"?: string
+                    "base_currency"?: string,"created_at"?: string,"id"?: string,"name": string,"secondary_currency"?: string,"template_target_amount"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "base_currency"?: string,"created_at"?: string,"id"?: string,"name"?: string,"secondary_currency"?: string,"updated_at"?: string
+                    "base_currency"?: string,"created_at"?: string,"id"?: string,"name"?: string,"secondary_currency"?: string,"template_target_amount"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -252,6 +252,9 @@ isOneToOne: false
                            },
 "save_budget":
 { Args: { "p_allocations": Json,"p_budget_month": string,"p_clear_target"?: boolean,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
+                           },
+"save_budget_template":
+{ Args: { "p_amounts": Json,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
                            },
 "save_expense":
 { Args: { "p_converted_currency": string,"p_currency": string,"p_description"?: string,"p_exchange_rate": number,"p_expense_date": string,"p_expense_ids"?: (string)[],"p_household_id": string,"p_is_cash": boolean,"p_parts": Json }; Returns: {
