@@ -17,11 +17,14 @@ import { AmountInputWithCurrency, type AmountInputHandle } from "@/components/am
 import { DatePicker } from "@/components/ui/date-picker"
 import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
+import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
 
 interface ExpenseFormProps {
   onExpenseSaved?: (rows: Expense[]) => void
   initialCategories: Category[]
   initialTopCategoryIds: string[]
+  /** The server's current month, so the first bar needs no request. */
+  initialBudgets: { month: string; rows: BudgetSummary[] } | null
   /**
    * Monotonic counter bumped by the parent on external expense changes
    * (partner inserts, deletes, etc.). Triggers a refresh of the inline
@@ -30,7 +33,7 @@ interface ExpenseFormProps {
   externalRefreshSignal?: number
 }
 
-export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCategoryIds, externalRefreshSignal }: ExpenseFormProps) {
+export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCategoryIds, initialBudgets, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
   const householdId = user?.householdId
   // The household's accounting + secondary currency drive the form's currency
@@ -53,12 +56,11 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // rate is approximate, so the user shouldn't find out by accident later.
   const [rateWarning, setRateWarning] = useState("")
   const [showSuccess, setShowSuccess] = useState(false)
-  const [categoryBudget, setCategoryBudget] = useState<BudgetSummary | null>(null)
-  const [overflowCategoryBudget, setOverflowCategoryBudget] = useState<BudgetSummary | null>(null)
-  const [loadingBudget, setLoadingBudget] = useState(false)
   const [budgetRefreshTick, setBudgetRefreshTick] = useState(0)
   const [previewExchangeRate, setPreviewExchangeRate] = useState<number | null>(null)
-  const debouncedBudgetRefreshTick = useDebouncedValue(budgetRefreshTick, 500)
+  // The parent's signal is another change to an expense, such as a partner's. It
+  // owns the realtime subscription, so this doesn't open a second channel.
+  const debouncedBudgetRefreshTick = useDebouncedValue(budgetRefreshTick + (externalRefreshSignal ?? 0), 500)
 
   // Cents-first input state (POS-style: digits fill from the right)
   const [centsRaw, setCentsRaw] = useState(0)
@@ -152,6 +154,20 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   const debouncedPrimaryAmount = useDebouncedValue(plan.parts[0]?.converted_amount ?? 0, 300)
   const debouncedOverflowAmount = useDebouncedValue(plan.parts[1]?.converted_amount ?? 0, 300)
 
+  // The bars' budgets. Loaded again after a save or another change, and on
+  // picking a category, for a budget changed meanwhile.
+  const budgetMonth = format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd')
+  const monthBudgets = useMonthBudgets(
+    householdId,
+    budgetMonth,
+    initialBudgets,
+    initialBudgets,
+    selectedCategory,
+    debouncedBudgetRefreshTick,
+  )
+  const budgetOf = (id: string | null) => monthBudgets?.find((b) => b.category_id === id) ?? null
+  const loadingBudget = monthBudgets === undefined
+
   // Convert string date to Date object for DatePicker
   const dateAsObject = expenseDate ? new Date(expenseDate + "T00:00:00") : undefined
 
@@ -216,88 +232,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  // Load budget status when category is selected
-  useEffect(() => {
-    let cancelled = false
-    const loadCategoryBudget = async () => {
-      if (!selectedCategory || !user?.householdId) {
-        setCategoryBudget(null)
-        return
-      }
-
-      const selectedCategoryObj = categories.find((c) => c.id === selectedCategory)
-      if (!selectedCategoryObj) {
-        setCategoryBudget(null)
-        return
-      }
-
-      // Only show loading skeleton on initial load (no data at all).
-      // When switching categories, keep showing stale data to avoid blink.
-      if (!categoryBudget) {
-        setLoadingBudget(true)
-      }
-
-      try {
-        const supabase = createClient()
-        const budgetMonth = format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd')
-
-        const { data, error } = await supabase
-          .from("budget_summary")
-          .select("*")
-          .eq("household_id", user.householdId)
-          .eq("category_id", selectedCategory)
-          .eq("budget_month", budgetMonth)
-          .maybeSingle()
-
-        // The category or month changed meanwhile: a newer request is under way.
-        if (cancelled) return
-
-        if (error) {
-          // maybeSingle returns null when no rows found, only errors on actual failures
-          console.error("Error loading category budget:", error)
-        }
-
-        setCategoryBudget(data || null)
-        setLoadingBudget(false)
-      } catch (err) {
-        if (cancelled) return
-        console.error("Error loading category budget:", err)
-        setCategoryBudget(null)
-        setLoadingBudget(false)
-      }
-    }
-
-    loadCategoryBudget()
-    return () => { cancelled = true }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- categoryBudget intentionally excluded to avoid refetch loop
-  }, [selectedCategory, user, categories, debouncedBudgetRefreshTick, expenseDate])
-
-  // Mirror the above for the overflow category when a split is active.
-  // Re-runs when the user flips the per-log allowance override.
-  useEffect(() => {
-    if (!isSplit || !effectiveOverflowCategoryId || !user?.householdId) return
-    let cancelled = false
-    ;(async () => {
-      const supabase = createClient()
-      const budgetMonth = format(startOfMonth(new Date(expenseDate + 'T00:00:00')), 'yyyy-MM-dd')
-      const { data } = await supabase
-        .from("budget_summary")
-        .select("*")
-        .eq("household_id", user.householdId)
-        .eq("category_id", effectiveOverflowCategoryId)
-        .eq("budget_month", budgetMonth)
-        .maybeSingle()
-      if (!cancelled) setOverflowCategoryBudget(data || null)
-    })()
-    return () => { cancelled = true }
-  }, [isSplit, effectiveOverflowCategoryId, user, debouncedBudgetRefreshTick, expenseDate])
-
-
-  // Drop the stale overflow-budget snapshot the moment the split is turned off
-  // so the second CategoryBudgetCard doesn't render with a "no budget set"
-  // placeholder on next re-expand.
-  const overflowBudgetToShow = isSplit ? overflowCategoryBudget : null
-
   // Fetch the cross-rate into the base currency for the budget preview when the
   // currency or date changes. Reset to `null` first so the cap toggle hides
   // until the authoritative rate resolves — prevents flashing wrong amounts for
@@ -312,15 +246,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     })
     return () => { cancelled = true }
   }, [selectedCurrency, baseCurrency, expenseDate])
-
-  // Refresh budget status when the parent signals an external expense change
-  // (partner added/deleted/updated). The parent owns the realtime subscription
-  // so this component doesn't open a second channel on the same household.
-  useEffect(() => {
-    if (externalRefreshSignal === undefined) return
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setBudgetRefreshTick((t) => t + 1)
-  }, [externalRefreshSignal])
 
   // Cleanup success state timer on unmount
   useEffect(() => {
@@ -519,7 +444,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                     "Cap" checkbox (styled like the Cash checkbox) toggles the
                     split; the (€) fraction shows the capped slice. */}
                 <CategoryBudgetCard
-                  budget={categoryBudget}
+                  budget={budgetOf(selectedCategory)}
                   compact
                   showFraction={isSplit}
                   categoryName={selectedCategoryObj?.name}
@@ -546,7 +471,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                     (€) fraction shows the overflow slice. */}
                 {isSplit && (
                   <CategoryBudgetCard
-                    budget={overflowBudgetToShow}
+                    budget={budgetOf(effectiveOverflowCategoryId)}
+                    loading={loadingBudget}
                     compact
                     showFraction
                     categoryName={effectiveOverflowCategoryObj?.name}

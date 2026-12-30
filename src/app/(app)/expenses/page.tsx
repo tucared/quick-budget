@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation"
+import { format, startOfMonth } from "date-fns"
 import {
   getServerUser,
   getExpensesAndCategories,
   computeTopCategoryIds,
+  getBudgetAndAllowanceSummary,
 } from "@/lib/server/data"
 import { ExpensesPageClient } from "@/components/expenses-page-client"
 
@@ -10,9 +12,15 @@ import { ExpensesPageClient } from "@/components/expenses-page-client"
 export const unstable_dynamicStaleTime = 300
 
 export default async function ExpensesPage() {
-  const [user, { expenses, categories }] = await Promise.all([
+  const month = format(startOfMonth(new Date()), "yyyy-MM-dd")
+  const [user, { expenses, categories }, budgets] = await Promise.all([
     getServerUser(),
     getExpensesAndCategories(),
+    // Without them the form asks itself: no reason to fail the page.
+    getBudgetAndAllowanceSummary(month).catch((error) => {
+      console.error(error)
+      return null
+    }),
   ])
 
   if (!user) {
@@ -27,6 +35,7 @@ export default async function ExpensesPage() {
         initialExpenses={expenses}
         initialCategories={categories}
         initialTopCategoryIds={topCategoryIds}
+        initialBudgets={budgets && { month, rows: [...budgets.budgets, ...budgets.allowances] }}
       />
     </main>
   )
