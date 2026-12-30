@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { nextExpenseRows, PAGE_SIZE, startExpenseRows, type ExpenseRows, type ExpenseRowsEvent } from "./expense-rows"
+import { nextExpenseRows, PAGE_SIZE, resumeExpenseRows, startExpenseRows, type ExpenseRows, type ExpenseRowsEvent } from "./expense-rows"
 import type { ExpenseWithDetails } from "./types"
 
 // Day 1 is the oldest. An expense is created on its day, unless told otherwise.
@@ -56,6 +56,19 @@ describe("order", () => {
   it("keeps the halves of a split together", () => {
     const halves = ["a", "b"].map((id) => expense(id, 8, { split_group_id: "g" }))
     expect(ids(replay(startExpenseRows([expense("x", 9), expense("y", 7)]), changed(...halves)))).toEqual(["x", "a", "b", "y"])
+  })
+})
+
+describe("a list opened again", () => {
+  const left = replay(startExpenseRows(page(100)), changed(expense("own", 101)))
+
+  it("shows what was saved before leaving, until the reload", () => {
+    expect(ids(resumeExpenseRows(left))).toEqual(ids(left))
+    expect(resumeExpenseRows(left).cursor).toBe(left.cursor)
+  })
+
+  it("loses after the reload what was deleted meanwhile", () => {
+    expect(ids(replay(resumeExpenseRows(left), reloaded(page(100))))).not.toContain("own")
   })
 })
 

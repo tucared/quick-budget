@@ -19,6 +19,8 @@ export function partitionBudgetSummary(rows: BudgetSummary[]): {
   return { budgets, allowances }
 }
 
+export const toCents = (amount: number | null | undefined) => Math.round(Number(amount ?? 0) * 100)
+
 /**
  * The unallocated pool: monthly target minus the shared-category allocations.
  * Subtracted in cents, so the result equals the amount shown and typed: with
@@ -29,8 +31,8 @@ export function unallocatedPool(
   budgets: Pick<BudgetSummary, "allocated_amount">[]
 ): number {
   const cents = budgets.reduce(
-    (left, b) => left - Math.round(Number(b.allocated_amount) * 100),
-    Math.round(targetAmount * 100)
+    (left, b) => left - toCents(b.allocated_amount),
+    toCents(targetAmount)
   )
   return cents / 100
 }

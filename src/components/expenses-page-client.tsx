@@ -10,7 +10,7 @@ import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
-import { nextExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
+import { nextExpenseRows, resumeExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
 import { createClient } from "@/lib/supabase"
 
 // The list as it was left, by the first page it began with. Next keeps only that
@@ -31,7 +31,10 @@ export function ExpensesPageClient({
   const [state, dispatch] = useReducer(
     nextExpenseRows,
     initialExpenses,
-    (firstPage) => leftRows.get(firstPage) ?? startExpenseRows(firstPage)
+    (firstPage) => {
+      const left = leftRows.get(firstPage)
+      return left ? resumeExpenseRows(left) : startExpenseRows(firstPage)
+    }
   )
   const { rows, cursor } = state
   useEffect(() => { leftRows.set(initialExpenses, state) }, [initialExpenses, state])

@@ -11,7 +11,7 @@ interface ViewHeaderProps {
   children?: ReactNode
 }
 
-/** The top line of a view inside the budget page: it looks like the month's own. */
+/** The top line of a view (usePageView): it looks like the month's own. */
 export function ViewHeader({ title, onBack, children }: ViewHeaderProps) {
   const heading = useRef<HTMLHeadingElement>(null)
   // What had the focus is gone, and a screen reader should hear where it is now.

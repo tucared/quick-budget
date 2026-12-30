@@ -71,7 +71,7 @@ function CategoryBudgetCardImpl({
   }
 
   if (!budget) {
-    // Compact variant (expense form / edit dialog): keep the same row shape
+    // Compact variant (expense form / editing one): keep the same row shape
     // as a normal bar — name, fraction, and `trailing` (the Cap checkbox or
     // overflow-allowance picker) all still need to render here, otherwise a
     // month with no allocation silently drops the checkbox and the cap split

@@ -58,11 +58,12 @@ export function usePageView() {
     if (shown.current !== key) return
     shown.current = null
     if (window.history.state?.pageView) return window.history.back()
-    // Opened by its address: what is before it isn't this page.
+    // Opened by its address, or Next dropped our mark in a refresh. What is before it
+    // may not be this page. A view under it stays.
     const url = new URL(window.location.href)
-    NAMES.forEach((n) => url.searchParams.delete(n))
+    if (name) url.searchParams.delete(name)
     window.history.replaceState(null, "", url)
-  }, [key])
+  }, [key, name])
 
   return { view, open, back }
 }
