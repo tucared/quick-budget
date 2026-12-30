@@ -8,7 +8,7 @@ import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
 import { fetchConversionRate, noRateMessage } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
-import { planExpense } from "@/lib/expense-plan"
+import { capAfterPicking, openExpense, planExpense } from "@/lib/expense-plan"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
@@ -18,6 +18,8 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
+import { useSaveError } from "@/lib/hooks/use-save-error"
+import { ViewFooter } from "@/components/view-footer"
 
 // Settles while typing. Nothing shows at once: after a save, the budget already has
 // the amount, which would count twice meanwhile.
@@ -27,11 +29,21 @@ function useBarAmount(amount: number) {
 }
 
 interface ExpenseFormProps {
-  onExpenseSaved?: (rows: Expense[]) => void
-  initialCategories: Category[]
-  initialTopCategoryIds: string[]
+  categories: Category[]
+  /** What the form wrote. */
+  onSaved: (rows: Expense[]) => void
+  /** Absent for a new expense. */
+  editing?: {
+    /** The stored rows of the expense, both of a split, as `wholeExpense` gives them. */
+    rows: Expense[]
+    onDeleted: (ids: string[]) => void
+    /** The person is finished with this expense. */
+    onDone: () => void
+  }
+  /** The categories on the tiles. Without it, the first ones. */
+  topCategoryIds?: string[]
   /** The server's current month, so the first bar needs no request. */
-  initialBudgets: { month: string; rows: BudgetSummary[] } | null
+  initialBudgets?: { month: string; rows: BudgetSummary[] } | null
   /**
    * Monotonic counter bumped by the parent on external expense changes
    * (partner inserts, deletes, etc.). Triggers a refresh of the inline
@@ -40,53 +52,63 @@ interface ExpenseFormProps {
   externalRefreshSignal?: number
 }
 
-export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCategoryIds, initialBudgets, externalRefreshSignal }: ExpenseFormProps) {
+/**
+ * The form of an expense, new or opened to edit. A new one starts from the last
+ * category and currency, and is emptied for the next one once saved.
+ */
+export function ExpenseForm({ categories: currentCategories, onSaved, editing, topCategoryIds, initialBudgets = null, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
-  const householdId = user?.householdId
   // The household's accounting + secondary currency drive the form's currency
   // toggle, conversion target, and all displayed amounts. Default to EUR/BRL
   // without a user.
   const baseCurrency = user?.baseCurrency ?? "EUR"
   const secondaryCurrency = user?.secondaryCurrency ?? "BRL"
+  // Kept from the first render: a refresh must not reorder the tiles, or remove
+  // the picked one, while the form is being filled in.
+  const [categories] = useState(currentCategories)
+  const [tileIds] = useState(() => topCategoryIds ?? currentCategories.slice(0, 7).map((c) => c.id))
+  // The expense as it was on opening. Kept from the first render, so that the
+  // halves never swap, and "unchanged" always means since then.
+  const [opened] = useState(() => (editing ? openExpense(editing.rows, currentCategories) : undefined))
+  const openedRow = opened?.rows[0]
+  const householdId = openedRow?.household_id ?? user?.householdId
   const storageKeys = useMemo(
     () => (householdId ? getStorageKeys(householdId) : null),
     [householdId]
   )
-  // Kept from the first render: a refresh must not reorder the tiles, or remove
-  // the picked one, while the form is being filled in.
-  const [categories] = useState<Category[]>(initialCategories)
-  const [topCategoryIds] = useState<string[]>(initialTopCategoryIds)
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useSaveError()
   // Non-blocking notice shown after a save that had to use a static fallback
-  // exchange rate (rate API down). The expense is still logged; the stored
+  // exchange rate (rate API down). The expense is still saved; the stored
   // rate is approximate, so the user shouldn't find out by accident later.
   const [rateWarning, setRateWarning] = useState("")
   const [showSuccess, setShowSuccess] = useState(false)
   const [budgetRefreshTick, setBudgetRefreshTick] = useState(0)
-  const [previewExchangeRate, setPreviewExchangeRate] = useState<number | null>(null)
   // The parent's signal is another change to an expense, such as a partner's. It
   // owns the realtime subscription, so this doesn't open a second channel.
   const debouncedBudgetRefreshTick = useDebouncedValue(budgetRefreshTick + (externalRefreshSignal ?? 0), 500)
 
   // Cents-first input state (POS-style: digits fill from the right)
-  const [centsRaw, setCentsRaw] = useState(0)
+  const [centsRaw, setCentsRaw] = useState(() => Math.round((opened?.entry.amount ?? 0) * 100))
+  const amount = centsRaw > 0 ? centsRaw / 100 : NaN
 
   // Cap-with-overflow toggle. The cap amount comes from the selected
   // category's `cap_amount`; this boolean is just "apply the cap or not".
-  // Defaults ON; re-arms to ON whenever the category changes (see the
-  // render-time reset below) so a stale OFF state from a different category
-  // doesn't carry across. Persists across amount changes within the same
+  // A new expense starts ON, and an opened one as it was stored: a split stays
+  // split, a single row stays single until the box is ticked. Picking a category
+  // sets it again (render-time reset below), so a stale OFF state from a
+  // different category doesn't carry across. Persists across amount changes within the same
   // category — once the user flips OFF, that intent sticks until they pick a
   // different category.
-  const [applyCap, setApplyCap] = useState(true)
-  const [prevCapCategory, setPrevCapCategory] = useState("")
+  const [applyCap, setApplyCap] = useState(opened?.entry.applyCap ?? true)
+  const [prevCapCategory, setPrevCapCategory] = useState(opened?.entry.categoryId ?? "")
   // The allowance the overflow portion lands in when the cap toggle is ON.
-  // Initialised from the last pick stored in localStorage; falls back to the
-  // first allowance at render time. Sticky across category changes and
+  // Initialised from the overflow row of an opened split, or from the last pick
+  // stored in localStorage; falls back to the first allowance at render time. Sticky across category changes and
   // submits — the user explicitly picks via pill buttons when they want a
   // different target.
   const [selectedOverflowId, setSelectedOverflowId] = useState<string | null>(() => {
+    if (opened?.entry.overflowCategoryId) return opened.entry.overflowCategoryId
     if (typeof window === "undefined" || !householdId) return null
     try {
       return localStorage.getItem(getStorageKeys(householdId).LAST_OVERFLOW)
@@ -105,29 +127,31 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   const successTimerRef = useRef<NodeJS.Timeout | null>(null)
 
   // Form state (replaces React Hook Form)
-  const [amount, setAmount] = useState<number>(NaN)
-  const [categoryId, setCategoryId] = useState<string>("")
-  const [currency, setCurrency] = useState<string>(baseCurrency)
-  const [isCash, setIsCash] = useState<boolean>(false)
-  const [expenseDate, setExpenseDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'))
-  const [description, setDescription] = useState<string>("")
+  const [categoryId, setCategoryId] = useState(opened?.entry.categoryId ?? "")
+  const [currency, setCurrency] = useState(opened?.entry.currency ?? baseCurrency)
+  const [isCash, setIsCash] = useState(openedRow?.is_cash ?? false)
+  const [expenseDate, setExpenseDate] = useState(openedRow?.expense_date ?? format(new Date(), 'yyyy-MM-dd'))
+  const [description, setDescription] = useState(openedRow?.description ?? "")
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
-  // Aliases for readability in the template
-  const selectedCategory = categoryId
-  const selectedCurrency = currency
-
-  // For the base currency the rate is always 1; for any other currency we wait
-  // for the API fetch to populate `previewExchangeRate` (the cross-rate into the
-  // base currency). `null` means loading or no rate: the preview then shows no
-  // split and no amounts, rather than nonsensical math (e.g., 60 BRL treated as
-  // 60 GBP).
-  const isNonBaseCurrency = !!selectedCurrency && selectedCurrency !== baseCurrency
-  const effectiveExchangeRate: number | null = isNonBaseCurrency ? previewExchangeRate : 1.0
+  // An opened expense's stored rate holds until its currency or date changes, so
+  // that editing other fields can't replace a correct rate with a static fallback.
+  const storedRate =
+    openedRow && currency === openedRow.currency && expenseDate === openedRow.expense_date
+      ? Number(openedRow.exchange_rate)
+      : null
+  // The base currency's rate is 1. Any other is fetched.
+  const needsRate = storedRate === null && currency !== baseCurrency
+  const rateKey = `${currency}:${expenseDate}`
+  const [fetchedRate, setFetchedRate] = useState<{ key: string; rate: number } | null>(null)
+  // `null` means loading or no rate: the preview then shows no split and no
+  // amounts, rather than nonsensical math (e.g., 60 BRL treated as 60 GBP).
+  const previewExchangeRate =
+    storedRate ?? (!needsRate ? 1 : fetchedRate?.key === rateKey ? fetchedRate.rate : null)
 
   const selectedCategoryObj = useMemo(
-    () => categories.find((c) => c.id === selectedCategory) ?? null,
-    [categories, selectedCategory],
+    () => categories.find((c) => c.id === categoryId) ?? null,
+    [categories, categoryId],
   )
 
   // Allowance categories in the household — used to render the per-log
@@ -141,15 +165,15 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // recommended pattern for derived state. The overflow allowance pick is
   // sticky across category changes (it's a user preference, not a per-
   // category default).
-  if (selectedCategory !== prevCapCategory) {
-    setPrevCapCategory(selectedCategory)
-    setApplyCap(true)
+  if (categoryId !== prevCapCategory) {
+    setPrevCapCategory(categoryId)
+    setApplyCap(opened ? capAfterPicking(categoryId, opened) : true)
   }
 
   // Without a rate yet (another currency, mid-fetch) there is no plan, so the
   // UI doesn't show misleading preview math.
   const entry = { amount, currency, categoryId, applyCap, overflowCategoryId: selectedOverflowId }
-  const plan = planExpense(entry, effectiveExchangeRate, categories)
+  const plan = planExpense(entry, previewExchangeRate, categories, opened)
   const isSplit = plan.parts.length === 2
   const effectiveOverflowCategoryId = plan.overflowCategoryId
   const effectiveOverflowCategoryObj = useMemo(
@@ -169,19 +193,28 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     budgetMonth,
     initialBudgets,
     initialBudgets,
-    selectedCategory,
+    categoryId,
     debouncedBudgetRefreshTick,
   )
-  const budgetOf = (id: string | null) => monthBudgets?.find((b) => b.category_id === id) ?? null
+  // An opened expense is already counted in its month's budgets. Take it out, so
+  // that the bar doesn't count it twice.
+  const isOpenedMonth = expenseDate.slice(0, 7) === openedRow?.expense_date.slice(0, 7)
+  const budgetOf = (id: string | null) => {
+    const budget = monthBudgets?.find((b) => b.category_id === id)
+    if (!budget) return null
+    const own = (isOpenedMonth ? (opened?.rows ?? []) : [])
+      .filter((row) => row.category_id === id)
+      .reduce((sum, row) => sum + Number(row.converted_amount), 0)
+    return {
+      ...budget,
+      spent_amount: Number(budget.spent_amount) - own,
+      remaining_amount: Number(budget.remaining_amount) + own,
+    }
+  }
   const loadingBudget = monthBudgets === undefined
 
   // Convert string date to Date object for DatePicker
   const dateAsObject = expenseDate ? new Date(expenseDate + "T00:00:00") : undefined
-
-  const handleCentsChange = (next: number) => {
-    setCentsRaw(next)
-    setAmount(next > 0 ? next / 100 : NaN)
-  }
 
   // Helper functions for tracking usage recency (timestamp-based)
   const getUsageMap = (key: string): Record<string, number> => {
@@ -213,7 +246,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // mount and not during render: the server can't read localStorage, so the
   // first client render would not match its HTML.
   useEffect(() => {
-    if (!user?.householdId) return
+    if (opened || !user?.householdId) return
 
     try {
       const keys = getStorageKeys(user.householdId)
@@ -239,20 +272,14 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user])
 
-  // Fetch the cross-rate into the base currency for the budget preview when the
-  // currency or date changes. Reset to `null` first so the cap toggle hides
-  // until the authoritative rate resolves — prevents flashing wrong amounts for
-  // foreign inputs.
   useEffect(() => {
-    if (!selectedCurrency || selectedCurrency === baseCurrency) return
+    if (!needsRate) return
     let cancelled = false
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPreviewExchangeRate(null)
-    fetchConversionRate(selectedCurrency, baseCurrency, expenseDate).then((fetched) => {
-      if (!cancelled) setPreviewExchangeRate(fetched?.rate ?? null)
+    fetchConversionRate(currency, baseCurrency, expenseDate).then((fetched) => {
+      if (!cancelled && fetched) setFetchedRate({ key: rateKey, rate: fetched.rate })
     })
     return () => { cancelled = true }
-  }, [selectedCurrency, baseCurrency, expenseDate])
+  }, [needsRate, currency, baseCurrency, expenseDate, rateKey])
 
   // Cleanup success state timer on unmount
   useEffect(() => {
@@ -291,8 +318,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
     const data = result.data
     setLoading(true)
 
-    if (!user?.id || !user?.householdId) {
-      setError("You must be logged in to add expenses")
+    if (!householdId) {
+      setError("You must be logged in to save expenses")
       setLoading(false)
       return
     }
@@ -303,25 +330,31 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       // Convert into the household's base currency for consistent tracking.
       const cur = data.currency || baseCurrency
 
-      const fetched = await fetchConversionRate(cur, baseCurrency, data.expense_date)
-      if (!fetched) {
-        setError(noRateMessage(cur, baseCurrency))
-        setLoading(false)
-        return
+      let exchangeRate = storedRate
+      let usedFallbackRate = false
+      if (exchangeRate === null) {
+        const fetched = await fetchConversionRate(cur, baseCurrency, data.expense_date)
+        if (!fetched) {
+          setError(noRateMessage(cur, baseCurrency))
+          setLoading(false)
+          return
+        }
+        exchangeRate = fetched.rate
+        usedFallbackRate = fetched.isFallback
       }
-      const { rate: exchangeRate, isFallback: usedFallbackRate } = fetched
 
       // Planned again with the authoritative rate: the preview's may still be
       // loading.
-      const { parts } = planExpense(entry, exchangeRate, categories)
+      const { parts } = planExpense(entry, exchangeRate, categories, opened)
       const { data: saved, error: saveError } = await supabase.rpc("save_expense", {
-        p_household_id: user.householdId,
+        p_household_id: householdId,
         p_expense_date: data.expense_date,
         p_is_cash: data.is_cash,
         p_currency: cur,
         p_converted_currency: baseCurrency,
         p_exchange_rate: exchangeRate,
         p_parts: parts,
+        p_expense_ids: opened?.rows.map((row) => row.id),
         p_description: data.description || undefined,
       })
       if (saveError) {
@@ -329,7 +362,29 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
         setLoading(false)
         return
       }
-      onExpenseSaved?.(saved)
+      onSaved(saved)
+
+      // Remember the chosen allowance for the next split entry, unless this split
+      // stays in a deactivated one: that would replace a preference that works.
+      if (storageKeys && allowanceCategories.some((c) => c.id === parts[1]?.category_id)) {
+        try {
+          localStorage.setItem(storageKeys.LAST_OVERFLOW, parts[1].category_id)
+        } catch {
+          // localStorage might be disabled
+        }
+      }
+
+      const fallbackNotice = "Saved with an approximate exchange rate — live rate unavailable"
+
+      if (editing && opened) {
+        if (opened.rows.length === 2 && parts.length === 1) editing.onDeleted([opened.rows[1].id])
+        setLoading(false)
+        // With an approximate rate, stay, so that the notice is seen.
+        if (usedFallbackRate) setRateWarning(fallbackNotice)
+        else editing.onDone()
+        return
+      }
+
       // In the same render as the amount is cleared, so the bar stays where it is.
       addExpenses(saved, categories)
 
@@ -339,9 +394,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
           localStorage.setItem(storageKeys.LAST_CATEGORY, data.category_id)
           if (data.currency) {
             localStorage.setItem(storageKeys.LAST_CURRENCY, data.currency)
-          }
-          if (parts.length === 2) {
-            localStorage.setItem(storageKeys.LAST_OVERFLOW, parts[1].category_id)
           }
           // Track usage frequency
           recordUsage(storageKeys.CATEGORY_USAGE, data.category_id)
@@ -355,7 +407,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       setBudgetRefreshTick((t) => t + 1)
 
       if (usedFallbackRate) {
-        setRateWarning("Saved with an approximate exchange rate — live rate unavailable")
+        setRateWarning(fallbackNotice)
       }
 
       // Show success state in button
@@ -368,7 +420,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
 
       // Reset form but keep category, currency, and date
       setCentsRaw(0)
-      setAmount(NaN)
       setDescription("")
       // Re-arm the cap toggle for the next entry. The overflow allowance pick
       // is intentionally sticky — the user already chose it consciously and
@@ -389,7 +440,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="space-y-3">
+    <form onSubmit={(e) => { e.preventDefault(); if (!(editing && rateWarning)) onSubmit() }} className="space-y-3">
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
           {error}
@@ -407,13 +458,13 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
         <AmountInputWithCurrency
           ref={amountInputRef}
           centsRaw={centsRaw}
-          onCentsChange={handleCentsChange}
-          currency={selectedCurrency}
+          onCentsChange={setCentsRaw}
+          currency={currency}
           onCurrencyChange={setCurrency}
           baseCurrency={baseCurrency}
           secondaryCurrency={secondaryCurrency}
           error={!!formErrors.amount}
-          autoFocus
+          autoFocus={!editing}
           onEnter={() => descriptionRef.current?.focus()}
         />
         {formErrors.amount && (
@@ -425,8 +476,8 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       <div aria-label="Category">
         <CategoryTileSelector
           categories={categories}
-          topCategoryIds={topCategoryIds}
-          value={selectedCategory}
+          topCategoryIds={tileIds}
+          value={categoryId}
           onValueChange={(value) => setCategoryId(value)}
           allOptions={getCategoryOptions()}
         />
@@ -443,17 +494,17 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
             collapsed block adds no height — keeping the form's gaps uniform. */}
         <div
           className="grid transition-[grid-template-rows] duration-200 ease-out"
-          style={{ gridTemplateRows: selectedCategory ? '1fr' : '0fr' }}
+          style={{ gridTemplateRows: categoryId ? '1fr' : '0fr' }}
         >
           <div className="overflow-hidden">
             <div className="space-y-2 pt-2">
-            {selectedCategory && (
+            {categoryId && (
               <>
                 {/* Category bar. When the amount exceeds the cap, an inline
                     "Cap" checkbox (styled like the Cash checkbox) toggles the
                     split; the (€) fraction shows the capped slice. */}
                 <CategoryBudgetCard
-                  budget={budgetOf(selectedCategory)}
+                  budget={budgetOf(categoryId)}
                   compact
                   showFraction={isSplit}
                   categoryName={selectedCategoryObj?.name}
@@ -487,7 +538,7 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
                     categoryName={effectiveOverflowCategoryObj?.name}
                     categoryIcon={effectiveOverflowCategoryObj?.icon}
                     trailing={
-                      allowanceCategories.length > 1 ? (
+                      allowanceCategories.some((a) => a.id !== effectiveOverflowCategoryId) ? (
                         <div className="flex gap-1">
                           {allowanceCategories.map((a) => {
                             const active = a.id === effectiveOverflowCategoryId
@@ -526,7 +577,6 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
       <div>
         <Textarea
           ref={descriptionRef}
-          id="description"
           placeholder="Expense description"
           rows={1}
           className="min-h-0 resize-none overflow-hidden"
@@ -577,26 +627,38 @@ export function ExpenseForm({ onExpenseSaved, initialCategories, initialTopCateg
         )}
       </div>
 
-      {/* Submit Button - Large touch target for mobile */}
-      <Button
-        type="submit"
-        className="w-full h-11 text-base font-semibold transition-colors"
-        disabled={loading || showSuccess}
-      >
-        {showSuccess ? (
-          <span className="flex items-center gap-2">
-            <Check className="h-5 w-5" />
-            Saved!
-          </span>
-        ) : loading ? (
-          "Saving..."
-        ) : (
-          "Save Expense"
-        )}
-      </Button>
-      <div aria-live="polite" className="sr-only">
-        {showSuccess ? "Expense saved successfully" : ""}
-      </div>
+      {editing ? (
+        <ViewFooter>
+          {/* Saved, but kept open for the rate notice. This form still holds the
+              rows as they were, so a second save would split them again. */}
+          <Button className="w-full h-11 text-base font-semibold" onClick={rateWarning ? editing.onDone : onSubmit} disabled={loading}>
+            {rateWarning ? "Done" : loading ? "Saving…" : "Save changes"}
+          </Button>
+        </ViewFooter>
+      ) : (
+        <>
+          {/* Submit Button - Large touch target for mobile */}
+          <Button
+            type="submit"
+            className="w-full h-11 text-base font-semibold transition-colors"
+            disabled={loading || showSuccess}
+          >
+            {showSuccess ? (
+              <span className="flex items-center gap-2">
+                <Check className="h-5 w-5" />
+                Saved!
+              </span>
+            ) : loading ? (
+              "Saving..."
+            ) : (
+              "Save Expense"
+            )}
+          </Button>
+          <div aria-live="polite" className="sr-only">
+            {showSuccess ? "Expense saved successfully" : ""}
+          </div>
+        </>
+      )}
     </form>
   )
 }
