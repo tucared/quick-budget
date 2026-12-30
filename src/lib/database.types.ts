@@ -254,7 +254,7 @@ isOneToOne: false
 { Args: { "p_allocations": Json,"p_budget_month": string,"p_clear_target"?: boolean,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
                            },
 "save_budget_template":
-{ Args: { "p_amounts": Json,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
+{ Args: { "p_amounts": Json,"p_clear_target"?: boolean,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
                            },
 "save_expense":
 { Args: { "p_converted_currency": string,"p_currency": string,"p_description"?: string,"p_exchange_rate": number,"p_expense_date": string,"p_expense_ids"?: (string)[],"p_household_id": string,"p_is_cash": boolean,"p_parts": Json }; Returns: {
