@@ -144,9 +144,9 @@ export function ExpensesPageClient({
         {/* Expense Form */}
         <div className="mb-6">
           <ExpenseForm
-            onExpenseSaved={handleExpenseSaved}
-            initialCategories={initialCategories}
-            initialTopCategoryIds={initialTopCategoryIds}
+            onSaved={handleExpenseSaved}
+            categories={initialCategories}
+            topCategoryIds={initialTopCategoryIds}
             initialBudgets={initialBudgets}
             externalRefreshSignal={refreshSignal}
           />

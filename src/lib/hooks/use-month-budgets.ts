@@ -4,7 +4,7 @@ import { fetchBudgetAndAllowanceSummary } from "@/lib/client/data"
 import { createClient } from "@/lib/supabase"
 import type { BudgetSummary, Category, Expense } from "@/lib/types"
 
-// The months loaded in this tab, shared by the expense form and the edit view, so
+// The months loaded in this tab, shared by the new and the edit form, so
 // that what one has loaded the other shows at once. Keyed by household and month.
 const cache = new Map<string, BudgetSummary[]>()
 const listeners = new Set<() => void>()
