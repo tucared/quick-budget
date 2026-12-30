@@ -8,6 +8,7 @@ import { expenseSchema } from "@/lib/validations"
 import { getStorageKeys, type Category, type Expense, type BudgetSummary } from "@/lib/types"
 import { fetchConversionRate, noRateMessage } from "@/lib/currency"
 import { getErrorMessage } from "@/lib/error-handler"
+import { withoutSpending } from "@/lib/budget-utils"
 import { capAfterPicking, openExpense, planExpense } from "@/lib/expense-plan"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -198,18 +199,9 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   )
   // An opened expense is already counted in its month's budgets. Take it out, so
   // that the bar doesn't count it twice.
-  const isOpenedMonth = expenseDate.slice(0, 7) === openedRow?.expense_date.slice(0, 7)
   const budgetOf = (id: string | null) => {
     const budget = monthBudgets?.find((b) => b.category_id === id)
-    if (!budget) return null
-    const own = (isOpenedMonth ? (opened?.rows ?? []) : [])
-      .filter((row) => row.category_id === id)
-      .reduce((sum, row) => sum + Number(row.converted_amount), 0)
-    return {
-      ...budget,
-      spent_amount: Number(budget.spent_amount) - own,
-      remaining_amount: Number(budget.remaining_amount) + own,
-    }
+    return budget ? withoutSpending(budget, opened?.rows ?? []) : null
   }
   const loadingBudget = monthBudgets === undefined
 
@@ -291,6 +283,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   }, [])
 
   const onSubmit = async () => {
+    // Enter can submit while a save is under way, and after an edit that stays
+    // open on its notice. Its rows are out of date then.
+    if (loading || (editing && rateWarning)) return
+
     setError("")
     setRateWarning("")
     setFormErrors({})
@@ -440,7 +436,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!(editing && rateWarning)) onSubmit() }} className="space-y-3">
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="space-y-3">
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
           {error}
