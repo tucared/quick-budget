@@ -155,7 +155,7 @@ GRANT EXECUTE ON FUNCTION private.custom_access_token_hook(jsonb) TO supabase_au
 -- Realtime broadcast trigger function. Lives in `private` so migra's
 -- `--schema public` diff scope cannot see it (the body below is informational
 -- only — source of truth is the hand-authored migration
--- supabase/migrations/20261231120101_broadcast_monthly_budget_targets.sql;
+-- supabase/migrations/20261231120216_lighter_budget_updates.sql;
 -- 20260513235951_decouple_realtime_from_declarative_schemas.sql owns the
 -- realtime.messages policy, publication membership, and replica identity that
 -- migra can't reliably express). A trigger may name another table as argument, to
@@ -396,7 +396,7 @@ CREATE TRIGGER update_monthly_budget_targets_updated_at BEFORE UPDATE ON monthly
 
 -- On the topic of budget_allocations, which the budget page listens to already.
 -- Informational stub for migra (source of truth: hand-authored migration
--- 20261231120101_broadcast_monthly_budget_targets.sql).
+-- 20261231120216_lighter_budget_updates.sql).
 CREATE TRIGGER monthly_budget_targets_broadcast_changes
   AFTER INSERT OR UPDATE OR DELETE ON monthly_budget_targets
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_household_table_changes('budget_allocations');

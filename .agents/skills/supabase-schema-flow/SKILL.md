@@ -14,12 +14,13 @@ Steps:
 1. Edit a file under `supabase/schemas/`.
 2. Push your branch and open a PR. The workflow commits the migration and the types to it.
 3. Pull the bot's commit. Read the generated SQL: every new table in `public` needs RLS and policies.
-4. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
-5. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
+4. Squash the PR's migrations into one file, named after what it does, when there is more than one: the bot's and those [written by hand](#when-you-need-a-hand-authored-migration). Keep the newest timestamp, and remove the `apply-to-dev` label first: Dev has the old files recorded, and refuses the new one until its next reset.
+5. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
+6. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
 
 On these PRs the workflow owns `src/lib/database.types.ts`. **A PR with only hand-authored migrations doesn't start it**, so if the migration changes a type (a view's columns, for example), ask the owner to run `PR: Generate Migration` on your branch from the Actions tab. With Docker, do it yourself: `supabase db reset`, then `npm run types:generate`.
 
-Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only for the hand-authored cases below.
+Claude Code asks before every edit under `supabase/migrations/**` (`.claude/settings.json`). Other agents get no such prompt: write there only to squash, and for the hand-authored cases below.
 
 ### Files in `supabase/schemas/`
 
@@ -52,7 +53,7 @@ Keep docs out of `supabase/`: any change there resets Dev on merge, and under `s
 - Comments, partitions, `CREATE DOMAIN`, extension state
 - `ALTER PUBLICATION` and `REPLICA IDENTITY` statements
 - Schema-level grants (`GRANT USAGE ON SCHEMA <custom>`)
-- **Function-level `REVOKE EXECUTE` / `GRANT EXECUTE`** — `db diff` silently strips these, so declaring grants only in `supabase/schemas/05_rpcs.sql` lands a fresh DB with PostgreSQL's default of `EXECUTE TO PUBLIC`. Every new RPC needs a small hand-authored migration alongside the auto-generated one. Pattern: `supabase/migrations/20260514175900_grant_get_expenses_and_categories_to_authenticated.sql`.
+- **Function-level `REVOKE EXECUTE` / `GRANT EXECUTE`** — `db diff` silently strips these, so declaring grants only in `supabase/schemas/05_rpcs.sql` lands a fresh DB with PostgreSQL's default of `EXECUTE TO PUBLIC`. Write them by hand for every new RPC. Pattern: `supabase/migrations/20260514175900_grant_get_expenses_and_categories_to_authenticated.sql`.
 
 ### Data migrations
 
@@ -109,7 +110,7 @@ The auth hook must be enabled in the Supabase dashboard (Authentication → Hook
 The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. Source of truth is hand-authored:
 
 - `supabase/migrations/20260513235951_decouple_realtime_from_declarative_schemas.sql`: the first two triggers, publication membership, replica identity, `realtime.messages` policy
-- `supabase/migrations/20261231120101_broadcast_monthly_budget_targets.sql`: the function body and the trigger on the targets
+- `supabase/migrations/20261231120216_lighter_budget_updates.sql`: the function body and the trigger on the targets
 
 The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/schemas/02_tables.sql` are informational stubs that exist only so `supabase db diff --schema public` treats the triggers as known state and does not emit phantom `DROP TRIGGER` statements.
 

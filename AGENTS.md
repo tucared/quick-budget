@@ -12,7 +12,7 @@
 
 # Development guidelines
 
-- **Database changes**: use the `supabase-schema-flow` skill before you edit anything under `supabase/`. Look at data with the Supabase MCP of your environment; change the schema only through a PR
+- **Database changes**: use the `supabase-schema-flow` skill before you edit anything under `supabase/`. Look at data with the Supabase MCP of your environment; change the schema only through a PR, with one migration file per PR
 - Seeds are committed directly in `supabase/seeds/` with fake data
 - `npm run lint` runs Oxlint only (`.oxlintrc.json`). Run `npm run typecheck` too after touching TS types, component props, or memo return shapes
 - Vitest (`npm test`) covers pure-logic modules (`src/lib/`) and, as the one exception, the Tricount sync against a fake Supabase client (`src/lib/tricount/sync.test.ts`). Co-locate new tests as `*.test.ts` next to the source. Ask before adding other component or integration tests
