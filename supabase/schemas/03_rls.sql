@@ -165,3 +165,15 @@ CREATE POLICY "Household members can update tricount entry map" ON tricount_entr
 
 CREATE POLICY "Household members can delete tricount entry map" ON tricount_entry_map
   FOR DELETE USING (household_id = private.get_my_household_id());
+
+-- ============================================================================
+-- REALTIME.MESSAGES
+-- ============================================================================
+-- Supabase's own table, with RLS on and no policies: without this one, members
+-- receive nothing on the private channels that
+-- private.broadcast_household_table_changes writes to.
+CREATE POLICY "household_members_read_household_topics" ON realtime.messages
+  FOR SELECT TO authenticated USING (
+    realtime.topic() = 'expenses_household_' || private.get_my_household_id()::text
+    OR realtime.topic() = 'budget_allocations_household_' || private.get_my_household_id()::text
+  );

@@ -1,7 +1,12 @@
--- Schema-wide setup: default privileges for the `public` schema.
---
--- Runs first (lex-ordered before all other schema files) so any object
--- created by subsequent files inherits the no-auto-grant default.
+-- Database-wide setup: extensions, default privileges for `public`, and the
+-- `private` schema.
+
+-- The generated migration would drop an extension that isn't declared, except
+-- those Supabase manages itself (pg_stat_statements, supabase_vault, pg_graphql).
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;
+
+-- Default privileges: a new object in `public` gets no grants by itself.
 --
 -- Supabase is removing public-schema auto-grants on the Data API: new
 -- projects switch on May 30, 2026; existing projects on October 30, 2026.
@@ -20,13 +25,10 @@
 -- role has the necessary membership, so the statements apply for real.
 --
 -- Forward-only: ALTER DEFAULT PRIVILEGES does not affect existing objects.
--- Pre-existing grants on the current set of objects are cleaned up by the
--- per-object REVOKE statements in 01_functions.sql and 05_rpcs.sql, plus
--- the realtime broadcast layer's REVOKEs in the hand-authored migration
--- supabase/migrations/*_decouple_realtime_from_declarative_schemas.sql,
--- plus the hand-authored statements appended to the accompanying baseline
--- migration (supabase db diff / migra ignores pg_default_acl and function
--- ACLs, so these can't be auto-generated).
+-- Each object therefore has its own GRANT and REVOKE statements next to it.
+--
+-- The generated migration skips defaults FOR ROLE supabase_admin: write a change
+-- to those by hand.
 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL     ON TABLES    FROM anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM anon, authenticated, service_role;
