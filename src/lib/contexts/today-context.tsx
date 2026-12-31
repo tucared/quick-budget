@@ -7,7 +7,8 @@ import { TIME_ZONE_COOKIE } from "@/lib/date-utils"
 
 const TodayContext = createContext<string | undefined>(undefined)
 
-const deviceToday = () => format(new Date(), "yyyy-MM-dd")
+/** The day by the device's clock, for a moment such as a tap: midnight renders nothing. To show, use useToday. */
+export const deviceToday = () => format(new Date(), "yyyy-MM-dd")
 const subscribe = () => () => {}
 
 function saveTimeZone() {

@@ -1,5 +1,18 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate, todayIn } from "@/lib/date-utils"
+import { dayLabel, isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate, todayIn } from "@/lib/date-utils"
+
+describe("dayLabel", () => {
+  it("names today and yesterday, also across a month and a year", () => {
+    expect(dayLabel("2026-05-12", "2026-05-12", "PPP")).toBe("Today")
+    expect(dayLabel("2026-04-30", "2026-05-01", "PPP")).toBe("Yesterday")
+    expect(dayLabel("2025-12-31", "2026-01-01", "PPP")).toBe("Yesterday")
+  })
+
+  it("gives the date of any other day, tomorrow included", () => {
+    expect(dayLabel("2026-05-10", "2026-05-12", "EEE, MMM d")).toBe("Sun, May 10")
+    expect(dayLabel("2026-05-13", "2026-05-12", "EEE, MMM d")).toBe("Wed, May 13")
+  })
+})
 
 describe("parseLocalDate", () => {
   it("returns a Date with the requested local Y/M/D", () => {
