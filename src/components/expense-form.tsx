@@ -16,6 +16,7 @@ import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { CategoryTileSelector, buildCategoryOptions } from "@/components/category-tile-selector"
 import { AmountInputWithCurrency, type AmountInputHandle } from "@/components/amount-input-with-currency"
 import { DatePicker } from "@/components/ui/date-picker"
+import { useToday } from "@/lib/contexts/today-context"
 import { useUser } from "@/lib/contexts/user-context"
 import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
@@ -131,7 +132,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   const [categoryId, setCategoryId] = useState(opened?.entry.categoryId ?? "")
   const [currency, setCurrency] = useState(opened?.entry.currency ?? baseCurrency)
   const [isCash, setIsCash] = useState(openedRow?.is_cash ?? false)
-  const [expenseDate, setExpenseDate] = useState(openedRow?.expense_date ?? format(new Date(), 'yyyy-MM-dd'))
+  // Null is today, also when the app stays open past midnight.
+  const today = useToday()
+  const [pickedDate, setPickedDate] = useState(openedRow?.expense_date ?? null)
+  const expenseDate = pickedDate ?? today
   const [description, setDescription] = useState(openedRow?.description ?? "")
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
 
@@ -599,7 +603,8 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
               date={dateAsObject}
               onDateChange={(date) => {
                 if (date) {
-                  setExpenseDate(format(date, 'yyyy-MM-dd'))
+                  const picked = format(date, 'yyyy-MM-dd')
+                  setPickedDate(picked === today && !editing ? null : picked)
                 }
               }}
               placeholder="Select expense date"

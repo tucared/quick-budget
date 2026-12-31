@@ -22,10 +22,12 @@ interface CategoryViewProps {
   /** Undefined when money can't move: in another month than the current one. */
   onAddFunds?: () => void
   onEditExpense: (id: string) => void
+  /** Load the month again: an expense was deleted. */
+  onDeleted: () => void
 }
 
 /** One category in one month: the same card, chart and expenses as elsewhere. */
-export function CategoryView({ budget, budgetMonth, allExpenses, categories, onBack, onAddFunds, onEditExpense }: CategoryViewProps) {
+export function CategoryView({ budget, budgetMonth, allExpenses, categories, onBack, onAddFunds, onEditExpense, onDeleted }: CategoryViewProps) {
   const { baseCurrency } = useCurrency()
 
   // IDs deleted here stay hidden until the parent's reload finishes. The hook hides a
@@ -38,7 +40,10 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
     deleteError,
     handleCardClick,
     handleDelete,
-  } = useExpenseDelete((ids) => setDeletedIds((prev) => new Set([...prev, ...ids])))
+  } = useExpenseDelete((ids) => {
+    setDeletedIds((prev) => new Set([...prev, ...ids]))
+    onDeleted()
+  })
 
   const category = categories.find((c) => c.id === budget.category_id)
   const days = useMemo(() => {

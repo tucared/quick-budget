@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
-import { format, startOfMonth } from "date-fns"
+import { monthPrefix } from "@/lib/date-utils"
+import { getToday } from "@/lib/server/today"
 import {
   getServerUser,
   getExpensesAndCategories,
@@ -12,7 +13,7 @@ import { ExpensesPageClient } from "@/components/expenses-page-client"
 export const unstable_dynamicStaleTime = 300
 
 export default async function ExpensesPage() {
-  const month = format(startOfMonth(new Date()), "yyyy-MM-dd")
+  const month = `${monthPrefix(await getToday())}-01`
   const [user, { expenses, categories }, budgets] = await Promise.all([
     getServerUser(),
     getExpensesAndCategories(),

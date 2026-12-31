@@ -5,9 +5,10 @@
 // SERVER LAYER (src/lib/server/data.ts): Silent fallback. On error, log with
 // console.error and return [] or null. The page renders with empty data rather
 // than crashing. This is intentional for a household app where a transient DB
-// error should degrade gracefully rather than show an error page. Exception:
-// getBudgetAndAllowanceSummary throws, because its rows prefill the budget
-// editor and an empty month saved from there deletes the allocations.
+// error should degrade gracefully rather than show an error page. Exceptions, where
+// a fallback would be saved: getBudgetAndAllowanceSummary throws, because its rows
+// prefill the budget editor and an empty month saved from there deletes the
+// allocations, and getServerUser throws without the household's currencies.
 //
 // CLIENT DATA LAYER (src/lib/client/data.ts): Pass-through. Return the raw
 // { data, error } tuple from Supabase unchanged. Callers (e.g.

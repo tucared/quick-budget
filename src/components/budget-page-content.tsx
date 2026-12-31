@@ -273,6 +273,7 @@ export function BudgetPageContent({
         onBack={back}
         onAddFunds={isCurrentMonth ? () => open("add-funds", viewed.category_id!) : undefined}
         onEditExpense={(id) => open("expense", id)}
+        onDeleted={reloadNow}
       />
     )
   }
@@ -351,26 +352,26 @@ export function BudgetPageContent({
                 ))}
               </div>
             </div>
+          </div>
+        )}
 
-            {/* Allowances */}
-            {allowances.length > 0 && (
-              <div>
-                <h3 className="text-xs font-medium text-muted-foreground mb-2">Allowances</h3>
-                <div className="space-y-2">
-                  {allowances.map((allowance) => (
-                    <CategoryBudgetCard
-                      key={allowance.id}
-                      budget={allowance}
-                      showHeader
-                      copySpent
-                      onClick={handleCategoryClick}
-                      onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
-                      baseCurrency={baseCurrency}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+        {/* Allowances: outside the budget, so also in a month without one */}
+        {allowances.length > 0 && (
+          <div className="mt-6">
+            <h3 className="text-xs font-medium text-muted-foreground mb-2">Allowances</h3>
+            <div className="space-y-2">
+              {allowances.map((allowance) => (
+                <CategoryBudgetCard
+                  key={allowance.category_id}
+                  budget={allowance}
+                  showHeader
+                  copySpent
+                  onClick={handleCategoryClick}
+                  onAddFunds={isCurrentMonth ? handleAddFunds : undefined}
+                  baseCurrency={baseCurrency}
+                />
+              ))}
+            </div>
           </div>
         )}
       </div>

@@ -4,6 +4,8 @@ import * as React from "react"
 import { format, subDays } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 
+import { useToday } from "@/lib/contexts/today-context"
+import { parseLocalDate } from "@/lib/date-utils"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -27,6 +29,7 @@ export function DatePicker({
   disabled = false,
 }: DatePickerProps) {
   const [open, setOpen] = React.useState(false)
+  const today = useToday()
 
   const handleQuickPick = (daysAgo: number) => {
     const selectedDate = subDays(new Date(), daysAgo)
@@ -45,18 +48,10 @@ export function DatePicker({
   const getDisplayText = (date: Date | undefined): string => {
     if (!date) return placeholder
 
-    const today = new Date()
-    const yesterday = subDays(today, 1)
-
-    // Normalize dates to compare only day/month/year (ignore time)
-    const normalizeDate = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
-    const normalizedDate = normalizeDate(date)
-    const normalizedToday = normalizeDate(today)
-    const normalizedYesterday = normalizeDate(yesterday)
-
-    if (normalizedDate.getTime() === normalizedToday.getTime()) {
+    const day = format(date, "yyyy-MM-dd")
+    if (day === today) {
       return "Today"
-    } else if (normalizedDate.getTime() === normalizedYesterday.getTime()) {
+    } else if (day === format(subDays(parseLocalDate(today), 1), "yyyy-MM-dd")) {
       return "Yesterday"
     } else {
       return format(date, "PPP")
