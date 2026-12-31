@@ -32,8 +32,11 @@ const getSupabase = cache(() => createServerSupabaseClient())
  * by the private.custom_access_token_hook auth hook (see supabase/schemas/
  * 02_tables.sql and config.toml / Supabase dashboard for enablement).
  *
- * Returns null on missing session, invalid/expired token, or absent
- * household_id claim. Callers redirect to /login on null.
+ * Returns null on missing session, invalid/expired token, absent household_id
+ * claim, or a household that no longer exists. Callers redirect to /login on null.
+ *
+ * Throws when the household can't be read: with a guessed base currency, expenses
+ * would be converted and stored in the wrong one.
  */
 export const getServerUser = cache(async (): Promise<UserData | null> => {
   const supabase = await getSupabase()
@@ -52,20 +55,25 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
   // Base/secondary currency live on the households row (not the JWT) so a
   // currency change takes effect without a token refresh. One request-cached
   // query — RLS scopes it to the caller's own household.
-  const { data: household } = await supabase
+  const { data: household, error } = await supabase
     .from("households")
     .select("base_currency, secondary_currency, template_target_amount")
     .eq("id", householdId)
     .maybeSingle()
+
+  if (error) {
+    throw new Error("Failed to fetch household", { cause: error })
+  }
+  if (!household) return null
 
   return {
     id: claims.sub,
     email: claims.email,
     fullName: claims.user_metadata?.full_name || claims.email?.split("@")[0] || "User",
     householdId,
-    baseCurrency: household?.base_currency ?? "EUR",
-    secondaryCurrency: household?.secondary_currency ?? "BRL",
-    templateTargetAmount: household?.template_target_amount ?? null,
+    baseCurrency: household.base_currency,
+    secondaryCurrency: household.secondary_currency,
+    templateTargetAmount: household.template_target_amount,
   }
 })
 
@@ -75,7 +83,7 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
  * so the budget_summary view is hit once per page load instead of twice.
  * RLS filters by the caller's household — no explicit household_id needed.
  *
- * Throws on error, unlike its neighbours: an empty month would prefill the
+ * Throws on error, unlike the functions below: an empty month would prefill the
  * budget editor with zeros, and saving those deletes the month's allocations.
  */
 export async function getBudgetAndAllowanceSummary(
