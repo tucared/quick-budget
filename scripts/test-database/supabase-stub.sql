@@ -41,5 +41,5 @@ ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
 CREATE FUNCTION realtime.topic() RETURNS TEXT LANGUAGE sql STABLE AS $$ SELECT ''::text $$;
 CREATE FUNCTION realtime.broadcast_changes(topic_name TEXT, event_name TEXT, operation TEXT,
   table_name TEXT, table_schema TEXT, new RECORD, old RECORD, level TEXT DEFAULT 'ROW')
-RETURNS VOID LANGUAGE plpgsql AS $$ BEGIN END $$;
+RETURNS VOID LANGUAGE plpgsql AS $$ BEGIN INSERT INTO realtime.messages VALUES (topic_name); END $$;
 CREATE PUBLICATION supabase_realtime;

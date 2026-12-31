@@ -155,14 +155,16 @@ GRANT EXECUTE ON FUNCTION private.custom_access_token_hook(jsonb) TO supabase_au
 -- Realtime broadcast trigger function. Lives in `private` so migra's
 -- `--schema public` diff scope cannot see it (the body below is informational
 -- only — source of truth is the hand-authored migration
--- supabase/migrations/20260513235951_decouple_realtime_from_declarative_schemas.sql,
--- which also owns the realtime.messages policy, publication membership, and
--- replica identity that migra can't reliably express). SECURITY DEFINER so the
+-- supabase/migrations/20261231120101_broadcast_monthly_budget_targets.sql;
+-- 20260513235951_decouple_realtime_from_declarative_schemas.sql owns the
+-- realtime.messages policy, publication membership, and replica identity that
+-- migra can't reliably express). A trigger may name another table as argument, to
+-- broadcast on that one's topic. SECURITY DEFINER so the
 -- inner realtime.broadcast_changes INSERT bypasses RLS via postgres' BYPASSRLS;
 -- authenticated lacks BYPASSRLS and realtime.send swallows insert failures, so
--- a non-DEFINER trigger would silently drop every event. The two `*_broadcast_changes`
--- triggers below (on public.expenses and public.budget_allocations) ARE inside
--- migra's diff scope and MUST be declared in this file so subsequent diffs don't
+-- a non-DEFINER trigger would silently drop every event. The three `*_broadcast_changes`
+-- triggers below (on public.expenses, public.budget_allocations and
+-- public.monthly_budget_targets) ARE inside migra's diff scope and MUST be declared in this file so subsequent diffs don't
 -- emit phantom DROP TRIGGER statements.
 CREATE OR REPLACE FUNCTION private.broadcast_household_table_changes()
 RETURNS TRIGGER
@@ -179,7 +181,7 @@ BEGIN
     hh := NEW.household_id;
   END IF;
   PERFORM realtime.broadcast_changes(
-    TG_TABLE_NAME || '_household_' || hh::text,
+    COALESCE(TG_ARGV[0], TG_TABLE_NAME) || '_household_' || hh::text,
     TG_OP,
     TG_OP,
     TG_TABLE_NAME,
@@ -390,6 +392,13 @@ CREATE TABLE monthly_budget_targets (
 
 CREATE TRIGGER update_monthly_budget_targets_updated_at BEFORE UPDATE ON monthly_budget_targets
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- On the topic of budget_allocations, which the budget page listens to already.
+-- Informational stub for migra (source of truth: hand-authored migration
+-- 20261231120101_broadcast_monthly_budget_targets.sql).
+CREATE TRIGGER monthly_budget_targets_broadcast_changes
+  AFTER INSERT OR UPDATE OR DELETE ON monthly_budget_targets
+  FOR EACH ROW EXECUTE FUNCTION private.broadcast_household_table_changes('budget_allocations');
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.monthly_budget_targets TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.monthly_budget_targets TO service_role;

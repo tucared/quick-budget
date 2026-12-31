@@ -106,7 +106,10 @@ The auth hook must be enabled in the Supabase dashboard (Authentication → Hook
 
 ## Realtime triggers
 
-The `expenses` and `budget_allocations` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. Source of truth is hand-authored: `supabase/migrations/20260513235951_decouple_realtime_from_declarative_schemas.sql` (function body, trigger creation, publication membership, replica identity, `realtime.messages` policy).
+The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. Source of truth is hand-authored:
+
+- `supabase/migrations/20260513235951_decouple_realtime_from_declarative_schemas.sql`: the first two triggers, publication membership, replica identity, `realtime.messages` policy
+- `supabase/migrations/20261231120101_broadcast_monthly_budget_targets.sql`: the function body and the trigger on the targets
 
 The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/schemas/02_tables.sql` are informational stubs that exist only so `supabase db diff --schema public` treats the triggers as known state and does not emit phantom `DROP TRIGGER` statements.
 
