@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase"
 import { fetchBudgetTemplate, type BudgetTemplate } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
@@ -43,6 +44,7 @@ export function EditTemplateView({ householdId, onBack }: EditTemplateViewProps)
 }
 
 function TemplateForm({ template, householdId, onBack }: EditTemplateViewProps & { template: BudgetTemplate }) {
+  const router = useRouter()
   const amounts = useAmounts(() => ({
     targetCents: toCents(template.targetAmount),
     cents: Object.fromEntries(template.categories.map((c) => [c.id, toCents(c.template_amount)])),
@@ -70,7 +72,11 @@ function TemplateForm({ template, householdId, onBack }: EditTemplateViewProps &
     if (failed) {
       setError(getErrorMessage(failed))
       setSaving(false)
-    } else onBack()
+    } else {
+      // Drops the pages Next kept: the budget page holds the template.
+      router.refresh()
+      onBack()
+    }
   }
 
   return (

@@ -48,6 +48,7 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
         initialTarget={target}
         initialExpenses={expenses}
         categories={categories}
+        templateTargetAmount={user.templateTargetAmount}
         householdId={user.householdId}
         budgetMonth={budgetMonth}
       />
