@@ -1,16 +1,12 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { format, subDays } from "date-fns"
 import { useToday } from "@/lib/contexts/today-context"
-import { parseLocalDate } from "@/lib/date-utils"
+import { dayLabel } from "@/lib/date-utils"
 
 /** One day in a list of expenses: its date, and the expenses between hairlines. */
 export function ExpenseDay({ date, children }: { date: string; children: ReactNode }) {
-  const today = useToday()
-  const yesterday = format(subDays(parseLocalDate(today), 1), "yyyy-MM-dd")
-  const label =
-    date === today ? "Today" : date === yesterday ? "Yesterday" : format(parseLocalDate(date), "EEE, MMM d")
+  const label = dayLabel(date, useToday(), "EEE, MMM d")
 
   return (
     <div className="mb-4">

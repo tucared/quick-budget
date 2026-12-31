@@ -5,7 +5,7 @@ import { format, subDays } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 
 import { useToday } from "@/lib/contexts/today-context"
-import { parseLocalDate } from "@/lib/date-utils"
+import { dayLabel } from "@/lib/date-utils"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -44,20 +44,6 @@ export function DatePicker({
     }
   }
 
-  // Smart display: show "Today", "Yesterday", or formatted date
-  const getDisplayText = (date: Date | undefined): string => {
-    if (!date) return placeholder
-
-    const day = format(date, "yyyy-MM-dd")
-    if (day === today) {
-      return "Today"
-    } else if (day === format(subDays(parseLocalDate(today), 1), "yyyy-MM-dd")) {
-      return "Yesterday"
-    } else {
-      return format(date, "PPP")
-    }
-  }
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -71,7 +57,7 @@ export function DatePicker({
           disabled={disabled}
         >
           <CalendarIcon className="mr-2 h-4 w-4" />
-          <span>{getDisplayText(date)}</span>
+          <span>{date ? dayLabel(format(date, "yyyy-MM-dd"), today, "PPP") : placeholder}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">

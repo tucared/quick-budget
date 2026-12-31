@@ -5,6 +5,8 @@
 // for users west of UTC. Subsequent .getMonth()/format()/startOfMonth() calls
 // then operate in local time and read back the wrong month.
 
+import { format, isSameDay, subDays } from "date-fns"
+
 /**
  * Parse a "yyyy-MM-dd" string into a Date at LOCAL midnight on that calendar
  * date — safe to pass to date-fns format/getDaysInMonth/etc. For "is it
@@ -44,6 +46,13 @@ export function isValidIsoDate(s: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
   const d = new Date(s + "T00:00:00Z")
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
+/** What to call a day: "Today", "Yesterday", or its date in a date-fns pattern. */
+export function dayLabel(day: string, today: string, pattern: string): string {
+  if (day === today) return "Today"
+  const date = parseLocalDate(day)
+  return isSameDay(date, subDays(parseLocalDate(today), 1)) ? "Yesterday" : format(date, pattern)
 }
 
 /** Holds the device's IANA time zone, for the server. Set by TodayProvider. */
