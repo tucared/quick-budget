@@ -1,3 +1,4 @@
+-- The budget template: its columns, save_budget_template and what members may do.
 
 alter table "public"."categories" add column "template_amount" numeric(12,2);
 
@@ -13,7 +14,7 @@ alter table "public"."households" validate constraint "households_template_targe
 
 set check_function_bodies = off;
 
-CREATE OR REPLACE FUNCTION public.save_budget_template(p_household_id uuid, p_amounts jsonb, p_target_amount numeric DEFAULT NULL::numeric)
+CREATE OR REPLACE FUNCTION public.save_budget_template(p_household_id uuid, p_amounts jsonb, p_target_amount numeric DEFAULT NULL::numeric, p_clear_target boolean DEFAULT false)
  RETURNS void
  LANGUAGE plpgsql
  SET search_path TO 'public'
@@ -52,24 +53,31 @@ BEGIN
   WHERE c.id = (elem->>'category_id')::UUID
     AND c.household_id = p_household_id;
 
-  UPDATE households
-  SET template_target_amount = p_target_amount
-  WHERE id = p_household_id;
+  IF p_clear_target OR p_target_amount IS NOT NULL THEN
+    UPDATE households
+    SET template_target_amount = CASE WHEN p_clear_target THEN NULL ELSE p_target_amount END
+    WHERE id = p_household_id;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Household not found';
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Household not found';
+    END IF;
   END IF;
 END;
 $function$
 ;
 
-
-  create policy "Household members can update own household"
+create policy "Household members can update own household"
   on "public"."households"
   as permissive
   for update
   to public
 using ((id = private.get_my_household_id()));
 
+-- Hand-authored: migra tracks neither column privileges nor function grants.
 
+-- Members may set the budget template's target, and nothing else of their
+-- household: the policy above limits the row, this limits the column.
+GRANT UPDATE (template_target_amount) ON public.households TO authenticated;
 
+REVOKE EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) TO authenticated;
