@@ -149,6 +149,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"pets": {
+                  Row: {
+                    "household_id": string,"id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "household_id": string,"id"?: string
+                  }
+                  Update: {
+                    "household_id"?: string,"id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pets_household_id_fkey"
+      columns: ["household_id"]
+isOneToOne: false
+      referencedRelation: "households"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tricount_entry_map": {
                   Row: {
                     "content_hash": string,"created_at": string,"entry_date": string,"expense_id": string | null,"household_id": string,"id": string,"link_id": string,"paid_converted_amount": number,"share_converted_amount": number,"tricount_entry_id": number,"updated_at": string
@@ -232,7 +252,7 @@ isOneToOne: false
           Views: {
             "budget_summary": {
                   Row: {
-                    "allocated_amount": number,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"currency": string,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number
+                    "allocated_amount": number,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"currency": string | null,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -246,6 +266,9 @@ isOneToOne: false
                            },
 "get_expenses_and_categories":
 { Args: { "p_limit"?: number,"p_mode": string,"p_month"?: string }; Returns: Json
+                           },
+"ping":
+{ Args: { "p": number }; Returns: number
                            },
 "rebalance_budget":
 { Args: { "p_amount": number,"p_budget_month": string,"p_dest_category_id": string,"p_household_id": string,"p_source_category_id": string }; Returns: undefined
