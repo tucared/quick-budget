@@ -26,8 +26,12 @@ export interface ExpenseRows {
 }
 
 export type ExpenseRowsEvent =
-  /** The first page again, for a list that may be old: replaces the pages, not what was heard. */
-  | { type: "reloaded"; rows: ExpenseWithDetails[] }
+  /**
+   * The first pages again, for a list that may be old: replaces the pages, and what
+   * was heard before `askedWith`, the list as it was when they were asked for. That
+   * may be deleted since. What was heard later stays: it can be newer than the answer.
+   */
+  | { type: "reloaded"; rows: ExpenseWithDetails[]; askedWith?: ExpenseRows }
   /** The page after a cursor. Ignored if the list was reloaded since it was asked for. */
   | { type: "page"; after: ExpenseWithDetails; rows: ExpenseWithDetails[] }
   /** New or edited, here or by the other member. */
@@ -47,8 +51,11 @@ export function resumeExpenseRows({ rows, cursor }: ExpenseRows): ExpenseRows {
 export function nextExpenseRows(state: ExpenseRows, event: ExpenseRowsEvent): ExpenseRows {
   const { sources, cursor } = state
   switch (event.type) {
-    case "reloaded":
-      return withRows({ ...sources, pages: event.rows }, cursorAfter(event.rows))
+    case "reloaded": {
+      const before = new Set(event.askedWith?.sources.heard)
+      const heard = sources.heard.filter((row) => !before.has(row))
+      return withRows({ ...sources, pages: event.rows, heard }, cursorAfter(event.rows))
+    }
     case "page":
       if (event.after !== cursor) return state
       return withRows({ ...sources, pages: [...sources.pages, ...event.rows] }, cursorAfter(event.rows))
@@ -59,7 +66,16 @@ export function nextExpenseRows(state: ExpenseRows, event: ExpenseRowsEvent): Ex
   }
 }
 
-const cursorAfter = (page: ExpenseWithDetails[]) => (page.length === PAGE_SIZE ? page[PAGE_SIZE - 1] : null)
+/** How many to ask for to load a list again, so that it doesn't get shorter: whole pages. */
+export const reloadSize = ({ rows }: ExpenseRows) =>
+  Math.min(Math.max(1, Math.ceil(rows.length / PAGE_SIZE)), MAX_RELOAD_PAGES) * PAGE_SIZE
+
+// The API gives at most 1000 rows (max_rows in supabase/config.toml).
+const MAX_RELOAD_PAGES = Math.floor(1000 / PAGE_SIZE)
+
+// One page, or several from a reload. When they are full, there can be more.
+const cursorAfter = (pages: ExpenseWithDetails[]) =>
+  (pages.length % PAGE_SIZE === 0 && pages.at(-1)) || null
 
 // The order the server pages in.
 const newestFirst = (a: ExpenseWithDetails, b: ExpenseWithDetails) =>

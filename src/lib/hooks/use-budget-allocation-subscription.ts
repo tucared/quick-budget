@@ -9,24 +9,29 @@ export type BudgetAllocationChangeCallback = () => void
 /**
  * Subscribe to real-time budget_allocations changes for the current household.
  * Backed by a Postgres trigger that calls realtime.broadcast_changes() —
- * postgres_changes is broken on this project.
+ * postgres_changes is broken on this project. `onMissed` runs when changes may have
+ * been missed, because the connection was lost.
  */
 export function useBudgetAllocationSubscription(
   callback: BudgetAllocationChangeCallback,
-  enabled = true
+  onMissed: () => void
 ) {
   const { user } = useUser()
   const callbackRef = useRef(callback)
+  const onMissedRef = useRef(onMissed)
 
   useEffect(() => {
     callbackRef.current = callback
-  }, [callback])
+    onMissedRef.current = onMissed
+  }, [callback, onMissed])
 
   useEffect(() => {
-    if (!enabled || !user?.householdId) return
+    if (!user?.householdId) return
 
-    return listenToPrivateTopic(`budget_allocations_household_${user.householdId}`, () => {
-      callbackRef.current()
-    })
-  }, [enabled, user?.householdId])
+    return listenToPrivateTopic(
+      `budget_allocations_household_${user.householdId}`,
+      () => callbackRef.current(),
+      () => onMissedRef.current()
+    )
+  }, [user?.householdId])
 }

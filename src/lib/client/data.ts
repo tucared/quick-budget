@@ -102,10 +102,12 @@ export function withSyncedFrom(data: unknown[] | null): ExpenseWithDetails[] {
  * The page of expenses after a cursor, or the first one, newest first. A cursor (vs
  * .range()) keeps results stable when inserts arrive mid-scroll. The page includes
  * rows created in the same instant as the cursor: the two halves of a split are.
+ * `limit` is for loading several pages again at once.
  */
 export async function fetchExpensePage(
   supabase: SupabaseClient,
-  after: Expense | null
+  after: Expense | null,
+  limit = PAGE_SIZE
 ): Promise<{ data: ExpenseWithDetails[] | null; error: unknown }> {
   let query = supabase.from("expenses").select(EXPENSE_COLUMNS)
   if (after) {
@@ -116,7 +118,7 @@ export async function fetchExpensePage(
   const { data, error } = await query
     .order("expense_date", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(PAGE_SIZE)
+    .limit(limit)
 
   return { data: data && withSyncedFrom(data), error }
 }

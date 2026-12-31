@@ -25,6 +25,7 @@ import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
 import { useBudgetAllocationSubscription } from "@/lib/hooks/use-budget-allocation-subscription"
 import { usePageView } from "@/lib/hooks/use-page-view"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
+import { useReloadSoon } from "@/lib/hooks/use-reload-soon"
 import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { monthPrefix } from "@/lib/date-utils"
@@ -45,15 +46,21 @@ interface MonthState {
   expenses: ExpenseWithDetails[]
   /** Newer amounts are due: Next kept these, or a reload was asked for. */
   stale: boolean
-  /** The reload asked for last: only its answer counts. */
-  newestReload: symbol | null
+  /** The number of the newest reload asked for, or due. Only its answer is not stale. */
+  askedReload: number
+  /** The number of the reload whose answer is shown. An older one that comes later is ignored. */
+  shownReload: number
   error: string
 }
 
 const UNTOUCHED = {
-  newestReload: null,
+  askedReload: 0,
+  shownReload: 0,
   error: "",
 } as const
+
+// Numbers the reloads, in the order they are asked for.
+let lastReload = 0
 
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
@@ -135,8 +142,8 @@ export function BudgetPageContent({
 
   // One reload for everything, so that the newest answer is always complete.
   function reload() {
-    const id = Symbol()
-    update({ newestReload: id, stale: true, error: "" })
+    const id = ++lastReload
+    update({ askedReload: id, stale: true, error: "" })
     const supabase = createClient()
     Promise.all([
       fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
@@ -144,15 +151,30 @@ export function BudgetPageContent({
       fetchMonthlyExpenses(supabase, budgetMonth),
       fetchBudgetTemplate(supabase, householdId),
     ]).then(([summary, newTarget, newExpenses, newTemplate]) => {
-      const answer: Partial<MonthState> = summary.data && newExpenses.data && newTemplate.data && !newTarget.error
-        ? { ...summary.data, target: newTarget.data, template: newTemplate.data, expenses: newExpenses.data, stale: false }
-        : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error ?? newTemplate.error) }
-      setState((now) => (now.newestReload === id ? { ...now, ...answer } : now))
+      const answer: Partial<MonthState> | null = summary.data && newExpenses.data && newTemplate.data && !newTarget.error
+        ? { ...summary.data, target: newTarget.data, template: newTemplate.data, expenses: newExpenses.data, shownReload: id }
+        : null
+      setState((now) => {
+        // The month was left, or loaded again by the server.
+        if (now.budgetMonth !== budgetMonth || id > now.askedReload) return now
+        const isNewest = id === now.askedReload
+        // Shown also when a newer one is due: waiting for that would keep the old amounts longer.
+        if (answer) return id > now.shownReload ? { ...now, ...answer, stale: !isNewest } : now
+        const failed = summary.error ?? newTarget.error ?? newExpenses.error ?? newTemplate.error
+        return isNewest ? { ...now, error: getErrorMessage(failed) } : now
+      })
     })
   }
 
-  useExpenseSubscription(reload, true)
-  useBudgetAllocationSubscription(reload, true)
+  const reloadSoon = useReloadSoon(reload)
+  // Stale from now on, not only from the reload: the answer to an earlier one can
+  // come in between, and the budget editor would copy its amounts.
+  function handleBroadcast() {
+    update({ askedReload: ++lastReload, stale: true })
+    reloadSoon()
+  }
+  useExpenseSubscription(handleBroadcast, reloadSoon)
+  useBudgetAllocationSubscription(handleBroadcast, reloadSoon)
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- it only marks the reload as asked for, the amounts come later

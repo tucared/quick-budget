@@ -4,13 +4,14 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense, BudgetSummary } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
+import { useReloadSoon } from "@/lib/hooks/use-reload-soon"
 import { usePageView } from "@/lib/hooks/use-page-view"
 import { EditExpenseView } from "@/components/edit-expense-view"
 import { ExpenseForm } from "@/components/expense-form"
 import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
-import { nextExpenseRows, resumeExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
+import { nextExpenseRows, reloadSize, resumeExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
 import { createClient } from "@/lib/supabase"
 
 // The list as it was left, by the first page it began with. Next keeps only that
@@ -63,15 +64,15 @@ export function ExpensesPageClient({
   const reload = useCallback(async () => {
     // No next page of the old list meanwhile: the reload would take it away again.
     loadingAfter.current = cursor
-    const { data, error } = await fetchExpensePage(createClient(), null)
+    const { data, error } = await fetchExpensePage(createClient(), null, reloadSize(state))
     if (data) {
-      dispatch({ type: "reloaded", rows: data })
+      dispatch({ type: "reloaded", rows: data, askedWith: state })
       setReloadError("")
     } else {
       loadingAfter.current = null
       setReloadError(`This list may be out of date. ${getErrorMessage(error)}`)
     }
-  }, [cursor])
+  }, [state, cursor])
 
   const kept = useKeptPage(initialExpenses)
   useEffect(() => {
@@ -113,7 +114,12 @@ export function ExpensesPageClient({
     setRefreshSignal((n) => n + 1)
   }, [])
 
-  useExpenseSubscription(handleRealtimeEvent)
+  // Nobody said what changed while the app was in the background or offline.
+  const reloadSoon = useReloadSoon(() => {
+    reload()
+    setRefreshSignal((n) => n + 1)
+  })
+  useExpenseSubscription(handleRealtimeEvent, reloadSoon)
 
   // A broadcast doesn't say whether the expense is synced. Ask for those rows.
   const unsureIds = rows.filter((row) => row.syncedFrom === undefined).map((row) => row.id).join()
