@@ -23,8 +23,8 @@ CREATE TABLE households (
   -- identical buttons (see households_currencies_distinct below).
   secondary_currency TEXT NOT NULL DEFAULT 'BRL' CHECK (secondary_currency ~ '^[A-Z]{3}$'),
   -- The budget template's monthly target. NULL: the template has none. Members
-  -- may update this column only (a column-level grant): the
-  -- currencies above must stay as they are.
+  -- may update this column only (a column-level grant): the currencies above must
+  -- stay as they are.
   template_target_amount DECIMAL(12, 2) CHECK (template_target_amount > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -74,9 +74,8 @@ CREATE TRIGGER on_auth_user_created
 -- users-table fallback: when the claim is absent the function returns NULL,
 -- every household-scoped policy matches zero rows, and the app bounces the
 -- session to /login. The hook must therefore be enabled before this schema
--- serves traffic (see the rollout notes in the drop migration).
---
--- The JWT claim came with 20260514120000_add_household_id_to_jwt_claims.sql.
+-- serves traffic (see the rollout notes in
+-- 20260514163400_drop_users_fallback_from_get_my_household_id.sql).
 CREATE OR REPLACE FUNCTION private.get_my_household_id()
 RETURNS UUID
 LANGUAGE sql
