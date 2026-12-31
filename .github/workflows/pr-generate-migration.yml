@@ -1,0 +1,190 @@
+name: "PR: Generate Migration"
+
+# When a PR changes supabase/schemas/, this generates the migration that brings
+# supabase/migrations/ in line with it, regenerates the TypeScript types, and
+# commits both to the PR branch. Without a difference it commits no migration. So
+# agents can change the schema without Docker, and the migration always matches
+# the declared schema.
+#
+# With the `apply-to-dev` label, a second job pushes the migrations to Dev. It is
+# a separate job so the Supabase token never shares a runner with PR-branch code
+# (`npm ci`, tests).
+#
+# What still needs a migration by hand:
+# .agents/skills/supabase-schema-flow/SKILL.md
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "supabase/schemas/**"
+  workflow_dispatch:
+
+# One run per PR, the newest: two would race to push to its branch. Adding any
+# other label also starts a run, whose jobs are all skipped: it gets a group of
+# its own, so it can't cancel a real one.
+concurrency:
+  group: >-
+    generate-migration-${{
+      github.event.action == 'labeled' && github.event.label.name != 'apply-to-dev' && github.run_id
+      || github.event.pull_request.number
+      || github.run_id
+    }}
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    # Skip on fork PRs (GITHUB_TOKEN can't push back) and skip `labeled`
+    # events for unrelated labels — only `apply-to-dev` should re-trigger.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.event.action != 'labeled' || github.event.label.name == 'apply-to-dev')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # setup-cli auto-detects the version from package-lock.json
+      # (the `supabase` devDependency is the single source of truth — bump it
+      # via `npm install supabase@<version> --save-dev` to upgrade).
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+
+      - name: Start local Postgres
+        run: supabase db start
+
+      - name: Generate migration from the declared schema
+        id: gen
+        run: |
+          set -euo pipefail
+          supabase db schema declarative sync --name auto --no-apply
+          # Only files git doesn't know yet. Without a difference there are none.
+          # xargs puts them on one line, as GITHUB_OUTPUT needs.
+          FILES=$(git ls-files --others --exclude-standard -- supabase/migrations/ | xargs)
+          if [ -z "$FILES" ]; then
+            echo "produced=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "produced=true" >> "$GITHUB_OUTPUT"
+          echo "files=$FILES" >> "$GITHUB_OUTPUT"
+
+      - name: Apply migration to local Postgres
+        if: steps.gen.outputs.produced == 'true'
+        run: supabase migration up
+
+      # Combined output `has_changes` collapses the
+      # `produced == 'true' || types_updated == 'true'` condition that every
+      # downstream step previously repeated. Subsequent steps gate on this
+      # single output.
+      - name: Regenerate TypeScript types
+        id: regen
+        run: |
+          set -euo pipefail
+          supabase gen types typescript --local > src/lib/database.types.ts
+          types_updated=false
+          if ! git diff --quiet src/lib/database.types.ts; then
+            types_updated=true
+          fi
+          echo "types_updated=$types_updated" >> "$GITHUB_OUTPUT"
+          if [ "${{ steps.gen.outputs.produced }}" = "true" ] || [ "$types_updated" = "true" ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # GitHub suppresses workflow re-triggers when an action pushes with the
+      # default GITHUB_TOKEN, so check-app.yml does not re-run on the bot's
+      # commit. Verify the regenerated types/migrations against the codebase
+      # here, before committing, so the bot can't push a broken state.
+      - name: Set up Node.js
+        if: steps.regen.outputs.has_changes == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: "npm"
+
+      - name: Install dependencies
+        if: steps.regen.outputs.has_changes == 'true'
+        run: npm ci
+
+      - name: Lint, typecheck and unit tests
+        if: steps.regen.outputs.has_changes == 'true'
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+
+      - name: Commit and push
+        if: steps.regen.outputs.has_changes == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/migrations/ src/lib/database.types.ts
+          git diff --cached --quiet && exit 0
+          git commit -m "Auto-generate migration and regenerate TypeScript types"
+          git push
+
+      # A manual run has no PR to comment on.
+      - name: Comment on PR
+        if: github.event_name == 'pull_request' && steps.regen.outputs.has_changes == 'true'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const items = [];
+            if ('${{ steps.gen.outputs.produced }}' === 'true')
+              items.push('migration: `${{ steps.gen.outputs.files }}`');
+            if ('${{ steps.regen.outputs.types_updated }}' === 'true')
+              items.push('TypeScript types: `src/lib/database.types.ts`');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: `Bot committed ${items.join(' + ')}.\n\nReview before merging — pull the bot's commit if you have a local checkout.`
+            });
+
+  # `db push` is idempotent (tracks applied versions in supabase_migrations)
+  # so this safely no-ops if the migration chain already matches Dev.
+  # Multiple labeled PRs open at once will share Dev — the daily
+  # dev-reset.yml cleans up.
+  apply-to-dev:
+    needs: generate
+    if: contains(github.event.pull_request.labels.*.name, 'apply-to-dev')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: Preview
+    permissions:
+      contents: read
+    # Shared with dev-reset.yml, so a reset and this push can't overlap on Dev.
+    concurrency:
+      group: reset-dev
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+
+      - name: Push migrations to Dev
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          supabase link --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+          supabase db push --linked --yes
