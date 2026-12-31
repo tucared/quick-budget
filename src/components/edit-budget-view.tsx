@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { format } from "date-fns"
 import { LayoutTemplate } from "lucide-react"
 import { createClient } from "@/lib/supabase"
@@ -10,7 +10,9 @@ import { getErrorMessage } from "@/lib/error-handler"
 import { useSaveError } from "@/lib/hooks/use-save-error"
 import { toCents } from "@/lib/budget-utils"
 import type { Category, BudgetSummary, MonthlyBudgetTarget } from "@/lib/types"
+import { useAmounts } from "@/lib/hooks/use-amounts"
 import { BudgetAmounts } from "@/components/budget-amounts"
+import { FormError } from "@/components/form-error"
 import { ViewHeader } from "@/components/view-header"
 import { Button } from "@/components/ui/button"
 
@@ -69,21 +71,29 @@ function EditBudgetForm({
   const [active] = useState(() => categories.filter((c) => c.is_active).sort((a, b) => a.name.localeCompare(b.name)))
   // Without one, 0 says nothing: the other member may have set one since.
   const [hadTarget] = useState(!!target)
-  const [targetCents, setTargetCents] = useState(() => toCents(target?.target_amount))
-  const [cents, setCents] = useState<Record<string, number>>(() =>
-    Object.fromEntries(
+  const amounts = useAmounts(() => ({
+    targetCents: toCents(target?.target_amount),
+    cents: Object.fromEntries(
       active.map((c) => [c.id, toCents(allocations.find((a) => a.category_id === c.id)?.allocated_amount)])
-    )
-  )
+    ),
+  }))
+  const { targetCents, cents, setTargetCents, setCents } = amounts
   const [saving, setSaving] = useState(false)
   const [error, setError] = useSaveError()
 
   // Loaded here, not with the page: it can have changed in Settings since.
   const [template, setTemplate] = useState<BudgetTemplate | null>(null)
-  useEffect(() => {
-    // Without it, there is only no button.
-    fetchBudgetTemplate(createClient(), householdId).then(({ data }) => setTemplate(data))
+  const [templateFailed, setTemplateFailed] = useState(false)
+  const loadTemplate = useCallback(async () => {
+    const { data } = await fetchBudgetTemplate(createClient(), householdId)
+    setTemplate(data)
+    setTemplateFailed(!data)
+    return data
   }, [householdId])
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it sets state only once the answer is here
+    loadTemplate()
+  }, [loadTemplate])
   const hasTemplate = !!template && (!!template.targetAmount || template.categories.some((c) => c.template_amount))
 
   const shared = active.filter((c) => !c.exclude_from_budget_total)
@@ -92,12 +102,13 @@ function EditBudgetForm({
   /** Replaces the target and the shared amounts. Allowances are not part of the template. */
   function fillFrom({ targetAmount, categories: templated }: BudgetTemplate) {
     setTargetCents(toCents(targetAmount))
-    setCents((prev) => ({
-      ...prev,
-      ...Object.fromEntries(
-        shared.map((c) => [c.id, toCents(templated.find((t) => t.id === c.id)?.template_amount)])
-      ),
-    }))
+    for (const c of shared) setCents(c.id, toCents(templated.find((t) => t.id === c.id)?.template_amount))
+  }
+
+  /** After a failed load, the button loads it again first. */
+  async function fill() {
+    const data = template ?? (await loadTemplate())
+    if (data) fillFrom(data)
   }
 
   async function save() {
@@ -120,12 +131,12 @@ function EditBudgetForm({
   return (
     <div className="space-y-6">
       <ViewHeader title={title(budgetMonth)} onBack={onBack}>
-        {hasTemplate && (
+        {(hasTemplate || templateFailed) && (
           <Button
             variant="outline"
             size="sm"
             className="shrink-0"
-            onClick={() => fillFrom(template)}
+            onClick={fill}
             disabled={saving}
             aria-label="Fill from template"
           >
@@ -135,16 +146,9 @@ function EditBudgetForm({
         )}
       </ViewHeader>
 
-      {error && <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">{error}</div>}
+      <FormError>{error || (templateFailed ? "Could not load the template. Tap Template to try again." : "")}</FormError>
 
-      <BudgetAmounts
-        shared={shared}
-        allowances={allowances}
-        cents={cents}
-        targetCents={targetCents}
-        onCentsChange={(id, value) => setCents((prev) => ({ ...prev, [id]: value }))}
-        onTargetChange={setTargetCents}
-      >
+      <BudgetAmounts shared={shared} allowances={allowances} amounts={amounts}>
         <Button className="w-full h-11 text-base font-semibold" onClick={save} disabled={saving}>
           {saving ? "Saving…" : "Save budget"}
         </Button>

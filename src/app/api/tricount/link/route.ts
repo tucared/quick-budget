@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { getServerUser } from "@/lib/server/data"
+import { getServerUser, getTricountLinkBalances } from "@/lib/server/data"
 import { parseTricountToken } from "@/lib/tricount/client"
 
 // Manage the household's Tricount links (a household may connect several).
-// GET    — list connected links
+// GET    — list connected links, and what each adds up to
 // POST   — connect a new link from a share URL or bare code
 // PATCH  — update a link's manual member mapping / pause flag / timezone
 // DELETE — unlink: remove the link AND every expense it imported (no
@@ -28,11 +28,12 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Authentication required" }, { status: 401 })
 
   const supabase = await createServerSupabaseClient()
-  const { data } = await supabase
-    .from("tricount_links")
-    .select("*")
-    .order("created_at", { ascending: true })
-  return NextResponse.json({ links: data ?? [] })
+  const [{ data, error }, balances] = await Promise.all([
+    supabase.from("tricount_links").select("*").order("created_at", { ascending: true }),
+    getTricountLinkBalances(),
+  ])
+  if (error) return NextResponse.json({ error: "Could not load the tricounts" }, { status: 500 })
+  return NextResponse.json({ links: data, balances })
 }
 
 export async function POST(request: NextRequest) {
