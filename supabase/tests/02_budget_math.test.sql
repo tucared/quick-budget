@@ -104,6 +104,8 @@ SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{"g": 301, "d": 100, "a": 50
   'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'a changed target goes out on the same topic');
 SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{}', NULL, TRUE)$$),
   'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'and so does a cleared one');
+SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{}', 500)$$),
+  'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'and a first one');
 SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', 500);
 
 -- ---------------------------------------------------------------------------
@@ -175,14 +177,14 @@ SELECT results_eq(
   $$SELECT allocated_amount, spent_amount, remaining_amount, percent_spent FROM budget_summary
     WHERE budget_month = '2020-01-01' AND category_id = pg_temp.cat('d')$$,
   $$VALUES (200.00::numeric, 0::numeric, 200.00::numeric, 0::numeric)$$,
-  'a category without expenses has its budget');
+  'a category without expenses has its allocation');
 INSERT INTO expenses (household_id, category_id, logged_by_user_id, amount, converted_amount, expense_date)
 SELECT 'a0000000-0000-0000-0000-000000000000', pg_temp.cat('d'), 'a0000000-0000-0000-0000-000000000001', 12, 12, '2019-12-31';
 SELECT results_eq(
   $$SELECT id, budget_month, allocated_amount, currency, spent_amount, remaining_amount, percent_spent FROM budget_summary
     WHERE budget_month < '2020-01-01' AND household_id = 'a0000000-0000-0000-0000-000000000000'$$,
   $$VALUES (NULL::uuid, DATE '2019-12-01', 0::numeric, 'EUR', 12.00::numeric, -12.00::numeric, 0::numeric)$$,
-  'a category with expenses and no budget is there too, in the month of the last day');
+  'a category with expenses and no allocation is there too, in the month of the last day');
 
 -- ---------------------------------------------------------------------------
 -- Saving zero clears one category; other months stay as they were
