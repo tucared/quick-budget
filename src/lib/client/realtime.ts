@@ -7,11 +7,19 @@ import { createClient } from "@/lib/supabase"
  * only tried again seconds later. Every change made in between would be missed.
  * The token is handed over, not left to `setAuth()` to look up: when two topics
  * start together, the first of two lookups ends before any token is set.
+ *
+ * Calls `onRejoined` when the connection is back after it was lost: what was
+ * broadcast meanwhile is not sent again.
  */
-export function listenToPrivateTopic(topic: string, onBroadcast: (payload: unknown) => void): () => void {
+export function listenToPrivateTopic(
+  topic: string,
+  onBroadcast: (payload: unknown) => void,
+  onRejoined: () => void
+): () => void {
   const supabase = createClient()
   let channel: ReturnType<typeof supabase.channel> | undefined
   let stopped = false
+  let joinedBefore = false
 
   async function join() {
     try {
@@ -25,7 +33,11 @@ export function listenToPrivateTopic(topic: string, onBroadcast: (payload: unkno
     channel = supabase
       .channel(topic, { config: { private: true } })
       .on("broadcast", { event: "*" }, (message) => onBroadcast(message.payload))
-      .subscribe()
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED" || stopped) return
+        if (joinedBefore) onRejoined()
+        joinedBefore = true
+      })
   }
   join()
 

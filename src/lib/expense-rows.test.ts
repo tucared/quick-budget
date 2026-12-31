@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { nextExpenseRows, PAGE_SIZE, resumeExpenseRows, startExpenseRows, type ExpenseRows, type ExpenseRowsEvent } from "./expense-rows"
+import { nextExpenseRows, PAGE_SIZE, reloadSize, resumeExpenseRows, startExpenseRows, type ExpenseRows, type ExpenseRowsEvent } from "./expense-rows"
 import type { ExpenseWithDetails } from "./types"
 
 // Day 1 is the oldest. An expense is created on its day, unless told otherwise.
@@ -176,6 +176,22 @@ describe("reloading a list that may be old", () => {
       expect(now.rows.find((row) => row.id === "d90")?.amount).toBe(99)
       expect(ids(now)).not.toContain("d80")
     }
+  })
+
+  it("loses what was heard before asking and is deleted since, but not what was heard after", () => {
+    const asked = replay(old, changed(expense("gone", 101)))
+    const now = replay(asked, changed(expense("mine", 102)), { type: "reloaded", rows: page(100), askedWith: asked })
+    expect(ids(now)).toEqual(["mine", ...page(100).map((row) => row.id)])
+  })
+
+  it("keeps its length, and goes on after its last page", () => {
+    expect(reloadSize(startExpenseRows([]))).toBe(PAGE_SIZE)
+    expect(reloadSize(old)).toBe(PAGE_SIZE)
+    const longer = replay(old, nextPage(old, page(70)))
+    expect(reloadSize(longer)).toBe(2 * PAGE_SIZE)
+    const now = replay(longer, reloaded([...page(100), ...page(70)]))
+    expect(ids(now)).toEqual(ids(longer))
+    expect(now.cursor).toMatchObject({ id: "d41" })
   })
 
   it("ignores a page of the old list, which could leave a gap", () => {

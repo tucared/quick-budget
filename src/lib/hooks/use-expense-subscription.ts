@@ -15,21 +15,24 @@ export type ExpenseChangeCallback = (event: ExpenseChangeEvent) => void
 /**
  * Subscribe to real-time expense changes for the current user's household.
  * Backed by a Postgres trigger that calls realtime.broadcast_changes() —
- * postgres_changes is broken on this project.
+ * postgres_changes is broken on this project. `onMissed` runs when changes may have
+ * been missed, because the connection was lost.
  */
 export function useExpenseSubscription(
   callback: ExpenseChangeCallback,
-  enabled = true
+  onMissed: () => void
 ) {
   const { user } = useUser()
   const callbackRef = useRef(callback)
+  const onMissedRef = useRef(onMissed)
 
   useEffect(() => {
     callbackRef.current = callback
-  }, [callback])
+    onMissedRef.current = onMissed
+  }, [callback, onMissed])
 
   useEffect(() => {
-    if (!enabled || !user?.householdId) return
+    if (!user?.householdId) return
 
     return listenToPrivateTopic(`expenses_household_${user.householdId}`, (payload) => {
       const p = payload as {
@@ -43,6 +46,6 @@ export function useExpenseSubscription(
         new: p.record,
         old: p.old_record,
       })
-    })
-  }, [enabled, user?.householdId])
+    }, () => onMissedRef.current())
+  }, [user?.householdId])
 }
