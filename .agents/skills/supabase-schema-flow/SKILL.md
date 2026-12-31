@@ -29,7 +29,7 @@ Claude Code asks before every edit under `supabase/migrations/**` (`.claude/sett
 | `00_setup.sql` | Extensions, default privileges, the `private` schema and USAGE on it |
 | `01_functions.sql` | Functions used by triggers |
 | `02_tables.sql` | Tables with their indexes, triggers and grants, and the `private` schema's functions |
-| `03_rls.sql` | RLS policies, also the one on `realtime.messages` |
+| `03_rls.sql` | RLS policies, also on Supabase's own tables |
 | `04_views.sql` | Views with their grants |
 | `05_rpcs.sql` | Stored procedures called via `supabase.rpc()`, with their grants |
 
@@ -46,11 +46,11 @@ Keep docs out of `supabase/`: any change there resets Dev on merge, and under `s
 pg-delta, the engine behind `sync`, tracks all we use: also grants, policies, views and the `private` schema. Write a file in `supabase/migrations/` only for:
 
 - **Data**: backfills, one-off corrections, and seed corrections that need to survive `db reset`.
-- **Renames**: `sync` sees a dropped and a new column or table, and the data would be lost. Write the `RENAME`, and rename it in `supabase/schemas/` too.
-- **Default privileges `FOR ROLE supabase_admin`**: `sync` leaves out what belongs to Supabase's own roles.
+- **Renames**: `sync` sees a dropped and a new column or table, and the data would be lost. Write the `RENAME`.
+- **Default privileges `FOR ROLE supabase_admin`**: `sync` leaves out what belongs to Supabase's own roles. Declare them in `00_setup.sql` too, to show the full picture.
 - **Kinds pg-delta doesn't know**, such as casts, operators, text search configurations and extended statistics.
 
-Make the same change in `supabase/schemas/`, except for data: otherwise the next generated migration undoes it. When both are right, the workflow adds no migration.
+Make a rename in `supabase/schemas/` too: otherwise the next generated migration undoes it. When the two match, the workflow adds no migration.
 
 Older migrations say that migra can't track something. That was the previous engine.
 
@@ -84,7 +84,7 @@ The auth hook must be enabled in the Supabase dashboard (Authentication → Hook
 
 ## Realtime triggers
 
-The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. The function and triggers are in `supabase/schemas/02_tables.sql`, and the policy that lets members read the topics is in `03_rls.sql`. A new topic needs all three.
+The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. The function and triggers are in `supabase/schemas/02_tables.sql`, and the policy that lets members read the topics is in `03_rls.sql`. A new topic needs a trigger, and its name in the policy.
 
 ## CI
 

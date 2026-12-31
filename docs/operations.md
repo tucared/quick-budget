@@ -24,7 +24,7 @@ To reset Dev or back up Prod at any time, use **Actions → the workflow → Run
 
 Merging applies the migration to Prod. How to write one is in [`supabase-schema-flow`](../.agents/skills/supabase-schema-flow/SKILL.md). As the reviewer:
 
-- Read the SQL the bot produced, especially RLS on any new table.
+- Read the SQL the bot produced, especially RLS on any new table, and any `DROP`. A `DROP COLUMN` next to an `ADD COLUMN` may be a rename, which would lose the data.
 - GitHub starts no checks on the bot's commit. The PR can merge only after one more push to the branch, even an empty commit.
 - Before a risky change, run **Prod: Backup**.
 
