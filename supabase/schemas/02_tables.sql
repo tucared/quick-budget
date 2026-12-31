@@ -23,7 +23,7 @@ CREATE TABLE households (
   -- identical buttons (see households_currencies_distinct below).
   secondary_currency TEXT NOT NULL DEFAULT 'BRL' CHECK (secondary_currency ~ '^[A-Z]{3}$'),
   -- The budget template's monthly target. NULL: the template has none. Members
-  -- may update this column only (a column-level grant, hand-authored): the
+  -- may update this column only (a column-level grant): the
   -- currencies above must stay as they are.
   template_target_amount DECIMAL(12, 2) CHECK (template_target_amount > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -76,11 +76,7 @@ CREATE TRIGGER on_auth_user_created
 -- session to /login. The hook must therefore be enabled before this schema
 -- serves traffic (see the rollout notes in the drop migration).
 --
--- Source of truth: the hand-authored migrations
--- supabase/migrations/20260514120000_add_household_id_to_jwt_claims.sql
--- and supabase/migrations/20260514163400_drop_users_fallback_from_get_my_household_id.sql.
--- This declaration is informational because the `private` schema is
--- excluded from `supabase db diff --schema public` (see CLAUDE.md).
+-- The JWT claim came with 20260514120000_add_household_id_to_jwt_claims.sql.
 CREATE OR REPLACE FUNCTION private.get_my_household_id()
 RETURNS UUID
 LANGUAGE sql
@@ -122,11 +118,6 @@ GRANT EXECUTE ON FUNCTION private.get_my_household_id() TO authenticated;
 -- privileges, sidestepping the row-level grants on authenticated.
 -- supabase_auth_admin only needs USAGE on the `private` schema (granted
 -- in 00_setup.sql) and EXECUTE on this function.
---
--- Source of truth: hand-authored migration
--- supabase/migrations/20260514120000_add_household_id_to_jwt_claims.sql.
--- This declaration is informational because the `private` schema is
--- excluded from `supabase db diff --schema public` (see CLAUDE.md).
 CREATE OR REPLACE FUNCTION private.custom_access_token_hook(event jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -152,21 +143,12 @@ $$;
 REVOKE EXECUTE ON FUNCTION private.custom_access_token_hook(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.custom_access_token_hook(jsonb) TO supabase_auth_admin;
 
--- Realtime broadcast trigger function. Lives in `private` so migra's
--- `--schema public` diff scope cannot see it (the body below is informational
--- only — source of truth is the hand-authored migration
--- supabase/migrations/20261231120216_lighter_budget_updates.sql;
--- 20260513235951_decouple_realtime_from_declarative_schemas.sql owns the
--- realtime.messages policy, publication membership, and replica identity that
--- migra can't reliably express). A trigger may name another table as argument, to
--- broadcast on that one's topic. SECURITY DEFINER so the inner
+-- Realtime broadcast trigger function. A trigger may name another table as
+-- argument, to broadcast on that one's topic. Members read the topics through the
+-- realtime.messages policy in 03_rls.sql. SECURITY DEFINER so the inner
 -- realtime.broadcast_changes INSERT bypasses RLS via postgres' BYPASSRLS;
 -- authenticated lacks BYPASSRLS and realtime.send swallows insert failures, so
--- a non-DEFINER trigger would silently drop every event. The three
--- `*_broadcast_changes` triggers below (on public.expenses,
--- public.budget_allocations and public.monthly_budget_targets) ARE inside migra's
--- diff scope and MUST be declared in this file so subsequent diffs don't emit
--- phantom DROP TRIGGER statements.
+-- a non-DEFINER trigger would silently drop every event.
 CREATE OR REPLACE FUNCTION private.broadcast_household_table_changes()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -285,8 +267,6 @@ CREATE INDEX idx_expenses_split_group ON expenses(split_group_id) WHERE split_gr
 CREATE TRIGGER update_expenses_updated_at BEFORE UPDATE ON expenses
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- Informational stub for migra (source of truth: hand-authored migration
--- 20260513235951_decouple_realtime_from_declarative_schemas.sql).
 CREATE TRIGGER expenses_broadcast_changes
   AFTER INSERT OR UPDATE OR DELETE ON expenses
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_household_table_changes();
@@ -355,8 +335,6 @@ CREATE INDEX idx_budget_allocations_category ON budget_allocations(category_id);
 CREATE TRIGGER update_budget_allocations_updated_at BEFORE UPDATE ON budget_allocations
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- Informational stub for migra (source of truth: hand-authored migration
--- 20260513235951_decouple_realtime_from_declarative_schemas.sql).
 CREATE TRIGGER budget_allocations_broadcast_changes
   AFTER INSERT OR UPDATE OR DELETE ON budget_allocations
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_household_table_changes();
@@ -395,8 +373,6 @@ CREATE TRIGGER update_monthly_budget_targets_updated_at BEFORE UPDATE ON monthly
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- On the topic of budget_allocations, which the budget page listens to already.
--- Informational stub for migra (source of truth: hand-authored migration
--- 20261231120216_lighter_budget_updates.sql).
 CREATE TRIGGER monthly_budget_targets_broadcast_changes
   AFTER INSERT OR UPDATE OR DELETE ON monthly_budget_targets
   FOR EACH ROW EXECUTE FUNCTION private.broadcast_household_table_changes('budget_allocations');

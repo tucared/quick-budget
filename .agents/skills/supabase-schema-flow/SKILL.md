@@ -7,13 +7,13 @@ description: "Change the database: schema, RLS, views, functions, grants or migr
 
 ## Default: edit `supabase/schemas/`
 
-The `PR: Generate Migration` workflow runs `supabase db diff --schema public` on every PR touching `supabase/schemas/**`, applies the diff against a local Postgres, runs lint/typecheck/test, and auto-commits both the generated migration and the regenerated `src/lib/database.types.ts` back to your PR branch.
+The `PR: Generate Migration` workflow runs on every PR touching `supabase/schemas/**`. It runs `supabase db schema declarative sync`, which compares `supabase/migrations/` with `supabase/schemas/` and writes the difference as a migration. It applies that to a local Postgres, runs lint/typecheck/test, and commits the migration and the regenerated `src/lib/database.types.ts` to your PR branch.
 
 Steps:
 
 1. Edit a file under `supabase/schemas/`.
 2. Push your branch and open a PR. The workflow commits the migration and the types to it.
-3. Pull the bot's commit. Read the generated SQL: every new table in `public` needs RLS and policies.
+3. Pull the bot's commit. Read the generated SQL: every new table in `public` needs RLS and policies, and a `DROP` must be one you meant. A changed view is dropped and created again, with its options and grants.
 4. Squash the PR's migrations into one file, named after what it does, when there is more than one: the bot's and those [written by hand](#when-you-need-a-hand-authored-migration). Keep the newest timestamp, and remove the `apply-to-dev` label first: Dev has the old files recorded, and refuses the new one until its next reset.
 5. Get `npm run test:db` green (see [Tests](#tests)). It also fails when `supabase/schemas/` changed and no migration was added.
 6. Push again, with `git commit --allow-empty` if nothing changed: GitHub starts no checks on the bot's own commit, and the PR can't merge without them. Done when the checks on your last commit are green.
@@ -26,52 +26,33 @@ Claude Code asks before every edit under `supabase/migrations/**` (`.claude/sett
 
 | File | Purpose |
 |---|---|
-| `00_setup.sql` | Default privileges on `public`, the `private` schema and USAGE on it. **Informational only** |
+| `00_setup.sql` | Extensions, default privileges, the `private` schema and USAGE on it |
 | `01_functions.sql` | Functions used by triggers |
 | `02_tables.sql` | Tables with their indexes, triggers and grants, and the `private` schema's functions |
-| `03_rls.sql` | RLS policies |
-| `05_rpcs.sql` | Stored procedures called via `supabase.rpc()` |
+| `03_rls.sql` | RLS policies, also the one on `realtime.messages` |
+| `04_views.sql` | Views with their grants |
+| `05_rpcs.sql` | Stored procedures called via `supabase.rpc()`, with their grants |
 
-They are read in name order, so dependencies come first (function before trigger, table before policy). **Informational only** means the source of truth is a hand-authored migration: the declaration shows the full picture and keeps `db diff` from emitting a phantom `DROP`. Inline comments explain why.
+They are read in name order, so dependencies come first (function before trigger, table before policy). They declare everything we own, in every schema: **what you remove from them, the migration drops**.
+
+- **Function**: next to it, `REVOKE EXECUTE … FROM PUBLIC, anon, authenticated, service_role`, then `GRANT EXECUTE` to who needs it. Postgres lets everyone run a new function.
+- **View**: `WITH (security_invoker = true)`, or it shows every household's rows.
+- **Trigger that calls a function in `public` or `private`, or a policy, on a table of Supabase's** (`auth`, `storage`, `realtime`): declare it too.
 
 Keep docs out of `supabase/`: any change there resets Dev on merge, and under `schemas/` it also starts `PR: Generate Migration`.
 
 ## When you need a hand-authored migration
 
-`db diff` does track tables, columns, indexes, constraints, function bodies, triggers, grants on tables and policy `CREATE` / `DROP`: leave those to the workflow. Migra, which powers it (`[experimental.pgdelta] enabled = false` in `supabase/config.toml` keeps it on), can't reliably track the following. Edit `supabase/migrations/` directly:
+pg-delta, the engine behind `sync`, tracks all we use: also grants, policies, views and the `private` schema. Write a file in `supabase/migrations/` only for:
 
-### Cross-schema or non-public objects
+- **Data**: backfills, one-off corrections, and seed corrections that need to survive `db reset`.
+- **Renames**: `sync` sees a dropped and a new column or table, and the data would be lost. Write the `RENAME`, and rename it in `supabase/schemas/` too.
+- **Default privileges `FOR ROLE supabase_admin`**: `sync` leaves out what belongs to Supabase's own roles.
+- **Kinds pg-delta doesn't know**, such as casts, operators, text search configurations and extended statistics.
 
-- `realtime.messages` policies and any cross-schema policy reference
-- Storage schema policies
-- Anything in the `private` schema (the workflow's `--schema public` scope intentionally doesn't diff it; declarations in `supabase/schemas/` for `private` are informational stubs only)
+Make the same change in `supabase/schemas/`, except for data: otherwise the next generated migration undoes it. When both are right, the workflow adds no migration.
 
-### Cluster-level / GRANT-shaped objects migra ignores
-
-- `ALTER POLICY` (only `CREATE` / `DROP` are tracked)
-- Default privileges (`ALTER DEFAULT PRIVILEGES`) and column-level privileges
-- Comments, partitions, `CREATE DOMAIN`, extension state
-- `ALTER PUBLICATION` and `REPLICA IDENTITY` statements
-- Schema-level grants (`GRANT USAGE ON SCHEMA <custom>`)
-- **Function-level `REVOKE EXECUTE` / `GRANT EXECUTE`** — `db diff` silently strips these, so declaring grants only in `supabase/schemas/05_rpcs.sql` lands a fresh DB with PostgreSQL's default of `EXECUTE TO PUBLIC`. Write them by hand for every new RPC. Pattern: `supabase/migrations/20260514175900_grant_get_expenses_and_categories_to_authenticated.sql`.
-
-### Data migrations
-
-- Custom DML that can't be expressed declaratively (backfills, one-shot data corrections, seed corrections that need to survive `db reset`).
-
-### Views (`budget_summary` and any future view)
-
-Views are NOT declared in `supabase/schemas/`. The body, options, and grants all live in hand-authored migrations. Migra has too many bugs around views to use the declarative flow productively for them:
-
-- It doesn't read `pg_class.reloptions`, so it never sees `security_invoker = true` on the source and silently strips it on every recreate ([supabase/cli#3973](https://github.com/supabase/cli/issues/3973), [#792](https://github.com/supabase/cli/issues/792)).
-- It doesn't diff `GRANT/REVOKE`, and Postgres drops a view's grants when the view is dropped — so any recreate leaves the view with only the owner's grants.
-- It emits an unconditional `DROP VIEW + CREATE OR REPLACE VIEW` on every `db diff` run regardless of whether anything actually changed, and again whenever a column is added/dropped/renamed on a referenced table (even when Postgres doesn't require the recreate).
-
-`pr-generate-migration.yml` strips any `budget_summary` view DDL migra emits from the auto-migration before counting `REAL_LINES`. For pure no-op emissions, the file becomes empty and gets dropped. For "side-effect" emissions (column add + view recreate), the column add survives but the recreate is removed — Postgres allows `ALTER TABLE ADD COLUMN` without touching dependent views, so skipping the recreate is safe AND preserves the view's options and grants. No manual follow-up migration needed for column adds.
-
-Steady-state options and grants are owned by `supabase/migrations/20260515190000_pin_budget_summary_view_options_and_grants.sql`: an idempotent block that applies `ALTER VIEW SET (security_invoker = true)` and its grants (`SELECT` to `authenticated` and `service_role`, revoked from `anon`). Run once at chain apply, never touched by migra again.
-
-Real body changes (new columns exposed, join restructured, etc.) are hand-authored: write a migration that does `CREATE OR REPLACE VIEW … WITH (security_invoker = true) AS …` plus the grant statements of that file. Column drops or renames on view-referenced columns also need a hand-authored migration that drops the view first (or modifies it to no longer reference the column) — Postgres will error during `migration up` if the dependency is left dangling, which is loud and correct.
+Older migrations say that migra can't track something. That was the previous engine.
 
 ## Tests
 
@@ -97,22 +78,13 @@ Multiple labeled PRs open at once will share Dev — the daily reset cleans up.
 
 ## RLS helper and JWT claim
 
-The `get_my_household_id()` helper used by every household-scoped RLS policy lives in the `private` schema (so PostgREST does not expose it as an RPC). It reads `household_id` from the JWT custom claim `app_metadata.household_id` populated by the `private.custom_access_token_hook` auth hook. There is no fallback: a token without the claim gets `NULL`, so every household-scoped policy matches zero rows. Both live in hand-authored migrations:
-
-- `supabase/migrations/20260514120000_add_household_id_to_jwt_claims.sql` — the hook, and the first version of the function
-- `supabase/migrations/20260514163400_drop_users_fallback_from_get_my_household_id.sql` — the function as it is now
-- `supabase/schemas/02_tables.sql` — the **informational** `private.get_my_household_id` declaration (for self-documentation, `--schema public` doesn't actually diff it)
+The `get_my_household_id()` helper used by every household-scoped RLS policy lives in the `private` schema (so PostgREST does not expose it as an RPC). It reads `household_id` from the JWT custom claim `app_metadata.household_id` populated by the `private.custom_access_token_hook` auth hook. There is no fallback: a token without the claim gets `NULL`, so every household-scoped policy matches zero rows. Both are in `supabase/schemas/02_tables.sql`.
 
 The auth hook must be enabled in the Supabase dashboard (Authentication → Hooks → Custom Access Token → `private.custom_access_token_hook`) on Dev and Prod; `supabase/config.toml` only covers local dev.
 
 ## Realtime triggers
 
-The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. Source of truth is hand-authored:
-
-- `supabase/migrations/20260513235951_decouple_realtime_from_declarative_schemas.sql`: the first two triggers, publication membership, replica identity, `realtime.messages` policy
-- `supabase/migrations/20261231120216_lighter_budget_updates.sql`: the function body and the trigger on the targets
-
-The matching `CREATE FUNCTION` and `CREATE TRIGGER` declarations in `supabase/schemas/02_tables.sql` are informational stubs that exist only so `supabase db diff --schema public` treats the triggers as known state and does not emit phantom `DROP TRIGGER` statements.
+The `expenses`, `budget_allocations` and `monthly_budget_targets` tables publish changes via a `SECURITY DEFINER` trigger that calls `realtime.broadcast_changes()` on a household-scoped topic. The targets go out on the topic of `budget_allocations`. The function and triggers are in `supabase/schemas/02_tables.sql`, and the policy that lets members read the topics is in `03_rls.sql`. A new topic needs all three.
 
 ## CI
 
