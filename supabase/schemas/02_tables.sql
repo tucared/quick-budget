@@ -197,7 +197,6 @@ CREATE TABLE categories (
   -- at log time), OFF logs a single row at the full amount. Stored in the
   -- household's base currency regardless of the expense's input currency.
   cap_amount DECIMAL(12, 2),
-  note TEXT NOT NULL DEFAULT '',
   -- The category's amount in the budget template, in base currency. NULL: none.
   -- Only shared categories have one: allowances are not part of the template.
   template_amount DECIMAL(12, 2) CHECK (template_amount > 0),
