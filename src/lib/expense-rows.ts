@@ -1,6 +1,6 @@
 import type { ExpenseWithDetails } from "./types"
 
-/** How many expenses the server gives at a time, the first page included. */
+/** How many expenses are in a page, the first one included. A reload asks for several pages at once. */
 export const PAGE_SIZE = 30
 
 /**
@@ -30,6 +30,7 @@ export type ExpenseRowsEvent =
    * The first pages again, for a list that may be old: replaces the pages, and what
    * was heard before `askedWith`, the list as it was when they were asked for. That
    * may be deleted since. What was heard later stays: it can be newer than the answer.
+   * Without `askedWith` it is not known what is older, so all that was heard stays.
    */
   | { type: "reloaded"; rows: ExpenseWithDetails[]; askedWith?: ExpenseRows }
   /** The page after a cursor. Ignored if the list was reloaded since it was asked for. */
@@ -66,7 +67,10 @@ export function nextExpenseRows(state: ExpenseRows, event: ExpenseRowsEvent): Ex
   }
 }
 
-/** How many to ask for to load a list again, so that it doesn't get shorter: whole pages. */
+/**
+ * How many to ask for to load a list again: whole pages, as many as it has. Only one
+ * longer than MAX_RELOAD_PAGES gets shorter, and loads the rest again on scrolling.
+ */
 export const reloadSize = ({ rows }: ExpenseRows) =>
   Math.min(Math.max(1, Math.ceil(rows.length / PAGE_SIZE)), MAX_RELOAD_PAGES) * PAGE_SIZE
 

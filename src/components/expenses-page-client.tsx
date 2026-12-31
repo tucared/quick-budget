@@ -4,7 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react"
 import type { ExpenseWithDetails, Category, Expense, BudgetSummary } from "@/lib/types"
 import { useExpenseSubscription, type ExpenseChangeEvent } from "@/lib/hooks/use-expense-subscription"
 import { useKeptPage } from "@/lib/hooks/use-kept-page"
-import { useReloadSoon } from "@/lib/hooks/use-reload-soon"
+import { useReloads } from "@/lib/hooks/use-reloads"
 import { usePageView } from "@/lib/hooks/use-page-view"
 import { EditExpenseView } from "@/components/edit-expense-view"
 import { ExpenseForm } from "@/components/expense-form"
@@ -12,6 +12,7 @@ import { ExpenseListClient } from "@/components/expense-list-client"
 import { fetchExpensePage, fetchExpensesById } from "@/lib/client/data"
 import { getErrorMessage } from "@/lib/error-handler"
 import { nextExpenseRows, reloadSize, resumeExpenseRows, startExpenseRows, type ExpenseRows } from "@/lib/expense-rows"
+import { answered, askedFor, isNewest, nextNumber, startOrder } from "@/lib/load-order"
 import { createClient } from "@/lib/supabase"
 
 // The list as it was left, by the first page it began with. Next keeps only that
@@ -61,14 +62,22 @@ export function ExpensesPageClient({
   // The cursor whose next page was asked for, so that it is asked for once.
   const loadingAfter = useRef<ExpenseWithDetails | null>(null)
 
+  // Reloads can overlap, on coming back to the app: an older answer must not replace a newer.
+  const reloads = useRef(startOrder(false))
+
   const reload = useCallback(async () => {
+    const number = nextNumber()
+    reloads.current = askedFor(reloads.current, number)
     // No next page of the old list meanwhile: the reload would take it away again.
     loadingAfter.current = cursor
     const { data, error } = await fetchExpensePage(createClient(), null, reloadSize(state))
     if (data) {
+      const order = answered(reloads.current, number)
+      if (!order) return
+      reloads.current = order
       dispatch({ type: "reloaded", rows: data, askedWith: state })
       setReloadError("")
-    } else {
+    } else if (isNewest(reloads.current, number)) {
       loadingAfter.current = null
       setReloadError(`This list may be out of date. ${getErrorMessage(error)}`)
     }
@@ -85,7 +94,11 @@ export function ExpensesPageClient({
     // First what is missing at the top.
     if (reloadError) return reload()
     loadingAfter.current = cursor
+    const { asked } = reloads.current
     const { data, error } = await fetchExpensePage(createClient(), cursor)
+    // A reload began meanwhile, for the list without this page: it would take the page
+    // away again. The list asks for it again after the reload.
+    if (reloads.current.asked !== asked) return
     if (data) dispatch({ type: "page", after: cursor, rows: data })
     else {
       loadingAfter.current = null
@@ -115,7 +128,7 @@ export function ExpensesPageClient({
   }, [])
 
   // Nobody said what changed while the app was in the background or offline.
-  const reloadSoon = useReloadSoon(() => {
+  const { reloadSoon } = useReloads(() => {
     reload()
     setRefreshSignal((n) => n + 1)
   })

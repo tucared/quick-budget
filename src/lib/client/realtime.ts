@@ -8,18 +8,18 @@ import { createClient } from "@/lib/supabase"
  * The token is handed over, not left to `setAuth()` to look up: when two topics
  * start together, the first of two lookups ends before any token is set.
  *
- * Calls `onRejoined` when the connection is back after it was lost: what was
- * broadcast meanwhile is not sent again.
+ * Calls `onMissed` on joining again after the connection was lost, and on joining
+ * only after a failure: what was broadcast meanwhile is not sent again.
  */
 export function listenToPrivateTopic(
   topic: string,
   onBroadcast: (payload: unknown) => void,
-  onRejoined: () => void
+  onMissed: () => void
 ): () => void {
   const supabase = createClient()
   let channel: ReturnType<typeof supabase.channel> | undefined
   let stopped = false
-  let joinedBefore = false
+  let isFirstStatus = true
 
   async function join() {
     try {
@@ -34,9 +34,8 @@ export function listenToPrivateTopic(
       .channel(topic, { config: { private: true } })
       .on("broadcast", { event: "*" }, (message) => onBroadcast(message.payload))
       .subscribe((status) => {
-        if (status !== "SUBSCRIBED" || stopped) return
-        if (joinedBefore) onRejoined()
-        joinedBefore = true
+        if (status === "SUBSCRIBED" && !isFirstStatus && !stopped) onMissed()
+        isFirstStatus = false
       })
   }
   join()
