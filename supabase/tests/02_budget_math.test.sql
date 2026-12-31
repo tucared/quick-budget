@@ -79,6 +79,34 @@ SELECT throws_ok($$SELECT pg_temp.save('{"g": -1}')$$, 'Allocation amounts must 
 SELECT throws_ok($$SELECT pg_temp.save('{"b": 10}')$$, 'Category does not belong to household');
 
 -- ---------------------------------------------------------------------------
+-- What is broadcast: a row that didn't change is not
+-- ---------------------------------------------------------------------------
+-- Runs a statement as the member, and lists the topics it was broadcast on.
+CREATE FUNCTION pg_temp.broadcasts(statement TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
+DECLARE
+  topics TEXT;
+BEGIN
+  SET LOCAL ROLE postgres;
+  DELETE FROM realtime.messages;
+  SET LOCAL ROLE authenticated;
+  EXECUTE statement;
+  SET LOCAL ROLE postgres;
+  SELECT string_agg(topic, ', ') INTO topics FROM realtime.messages;
+  SET LOCAL ROLE authenticated;
+  RETURN topics;
+END $$;
+
+SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', 500)$$), NULL,
+  'saving the same budget broadcasts nothing');
+SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{"g": 301, "d": 100, "a": 50}', 500)$$),
+  'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'one changed category is one broadcast');
+SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{"g": 301, "d": 100, "a": 50}', 501)$$),
+  'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'a changed target goes out on the same topic');
+SELECT is(pg_temp.broadcasts($$SELECT pg_temp.save('{}', NULL, TRUE)$$),
+  'budget_allocations_household_a0000000-0000-0000-0000-000000000000', 'and so does a cleared one');
+SELECT pg_temp.save('{"g": 300, "d": 100, "a": 50}', 500);
+
+-- ---------------------------------------------------------------------------
 -- Rebalance: one category's loss is exactly the other's gain
 -- ---------------------------------------------------------------------------
 SELECT pg_temp.rebalance('g', 'd', 50.25);
@@ -142,6 +170,19 @@ SELECT results_eq(
     WHERE budget_month = '2020-01-01' AND category_id = pg_temp.cat('g')$$,
   $$VALUES (300.00::numeric, 95.00::numeric, 205.00::numeric)$$,
   'spent and remaining count the month''s expenses, minus refunds');
+
+SELECT results_eq(
+  $$SELECT allocated_amount, spent_amount, remaining_amount, percent_spent FROM budget_summary
+    WHERE budget_month = '2020-01-01' AND category_id = pg_temp.cat('d')$$,
+  $$VALUES (200.00::numeric, 0::numeric, 200.00::numeric, 0::numeric)$$,
+  'a category without expenses has its budget');
+INSERT INTO expenses (household_id, category_id, logged_by_user_id, amount, converted_amount, expense_date)
+SELECT 'a0000000-0000-0000-0000-000000000000', pg_temp.cat('d'), 'a0000000-0000-0000-0000-000000000001', 12, 12, '2019-12-31';
+SELECT results_eq(
+  $$SELECT id, budget_month, allocated_amount, currency, spent_amount, remaining_amount, percent_spent FROM budget_summary
+    WHERE budget_month < '2020-01-01' AND household_id = 'a0000000-0000-0000-0000-000000000000'$$,
+  $$VALUES (NULL::uuid, DATE '2019-12-01', 0::numeric, 'EUR', 12.00::numeric, -12.00::numeric, 0::numeric)$$,
+  'a category with expenses and no budget is there too, in the month of the last day');
 
 -- ---------------------------------------------------------------------------
 -- Saving zero clears one category; other months stay as they were

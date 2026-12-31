@@ -159,7 +159,10 @@ BEGIN
       INSERT INTO budget_allocations (household_id, category_id, budget_month, allocated_amount, currency)
       VALUES (p_household_id, v_category_id, p_budget_month, v_amount, 'EUR')
       ON CONFLICT (household_id, category_id, budget_month)
-      DO UPDATE SET allocated_amount = EXCLUDED.allocated_amount;
+      DO UPDATE SET allocated_amount = EXCLUDED.allocated_amount
+      -- The form sends every category. An unchanged one is not written: each row
+      -- written is broadcast to the household.
+      WHERE budget_allocations.allocated_amount <> EXCLUDED.allocated_amount;
 
       v_upserted_category_ids := v_upserted_category_ids || v_category_id;
     END IF;
@@ -188,7 +191,8 @@ BEGIN
     INSERT INTO monthly_budget_targets (household_id, budget_month, target_amount, currency)
     VALUES (p_household_id, p_budget_month, p_target_amount, 'EUR')
     ON CONFLICT (household_id, budget_month)
-    DO UPDATE SET target_amount = EXCLUDED.target_amount, updated_at = NOW();
+    DO UPDATE SET target_amount = EXCLUDED.target_amount, updated_at = NOW()
+    WHERE monthly_budget_targets.target_amount <> EXCLUDED.target_amount;
   END IF;
 END;
 $$;
