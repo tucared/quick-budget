@@ -159,13 +159,14 @@ GRANT EXECUTE ON FUNCTION private.custom_access_token_hook(jsonb) TO supabase_au
 -- 20260513235951_decouple_realtime_from_declarative_schemas.sql owns the
 -- realtime.messages policy, publication membership, and replica identity that
 -- migra can't reliably express). A trigger may name another table as argument, to
--- broadcast on that one's topic. SECURITY DEFINER so the
--- inner realtime.broadcast_changes INSERT bypasses RLS via postgres' BYPASSRLS;
+-- broadcast on that one's topic. SECURITY DEFINER so the inner
+-- realtime.broadcast_changes INSERT bypasses RLS via postgres' BYPASSRLS;
 -- authenticated lacks BYPASSRLS and realtime.send swallows insert failures, so
--- a non-DEFINER trigger would silently drop every event. The three `*_broadcast_changes`
--- triggers below (on public.expenses, public.budget_allocations and
--- public.monthly_budget_targets) ARE inside migra's diff scope and MUST be declared in this file so subsequent diffs don't
--- emit phantom DROP TRIGGER statements.
+-- a non-DEFINER trigger would silently drop every event. The three
+-- `*_broadcast_changes` triggers below (on public.expenses,
+-- public.budget_allocations and public.monthly_budget_targets) ARE inside migra's
+-- diff scope and MUST be declared in this file so subsequent diffs don't emit
+-- phantom DROP TRIGGER statements.
 CREATE OR REPLACE FUNCTION private.broadcast_household_table_changes()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -250,7 +251,7 @@ CREATE TABLE expenses (
   logged_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
   household_id UUID NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   -- NOT NULL: a null-category row would silently vanish from budget_summary
-  -- (the view filters category_id IS NOT NULL) — spend that no budget sees.
+  -- (the view joins categories) — spend that no budget sees.
   category_id UUID NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
   is_cash BOOLEAN NOT NULL DEFAULT FALSE,
   -- Amounts may be negative (refunds) but original and converted must agree
@@ -334,8 +335,8 @@ CREATE TABLE budget_allocations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   household_id UUID NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   category_id UUID NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-  -- Always the first of the month: budget_summary joins on
-  -- date_trunc('month', expense_date) = budget_month and the UNIQUE below
+  -- Always the first of the month: budget_summary groups
+  -- expenses by the first of their month, together with these, and the UNIQUE below
   -- dedupes per month — a mid-month value would create an allocation no
   -- expense ever matches.
   budget_month DATE NOT NULL CHECK (budget_month = date_trunc('month', budget_month)::date),

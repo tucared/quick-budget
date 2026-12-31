@@ -6,8 +6,8 @@ const DELAY_MS = 300
 
 /**
  * When to load a page's data again. `reloadSoon` waits a moment, so that all that asks
- * for it meanwhile shares one reload: a saved budget broadcasts every category on its
- * own. `reloadNow` doesn't wait, and stands in for one that was still waiting.
+ * for it meanwhile shares one reload: a saved budget broadcasts each changed category
+ * on its own. `reloadNow` doesn't wait, and stands in for one that was still waiting.
  *
  * Also reloads soon when the app is in front again. A phone suspends it in the
  * background, and what was broadcast meanwhile is not sent again.
