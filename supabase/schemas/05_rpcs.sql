@@ -1,4 +1,12 @@
--- RPC functions + grants
+CREATE FUNCTION public.ping(p INT) RETURNS INT LANGUAGE sql SECURITY INVOKER SET search_path = public AS $$ SELECT p $$;
+REVOKE EXECUTE ON FUNCTION public.ping(INT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.ping(INT) TO authenticated;
+CREATE TABLE pets (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), household_id UUID NOT NULL REFERENCES households(id));
+ALTER TABLE pets ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "p" ON pets FOR SELECT USING (household_id = private.get_my_household_id());
+GRANT SELECT ON pets TO authenticated;
+COMMENT ON TABLE pets IS 'x';
+
 
 -- ============================================================================
 -- REBALANCE BUDGET
