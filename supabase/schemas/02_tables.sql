@@ -37,6 +37,7 @@ CREATE TRIGGER update_households_updated_at BEFORE UPDATE ON households
   FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 GRANT SELECT ON public.households TO authenticated;
+GRANT UPDATE (template_target_amount) ON public.households TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.households TO service_role;
 REVOKE SELECT ON public.households FROM anon;
 
@@ -416,7 +417,7 @@ REVOKE SELECT ON public.monthly_budget_targets FROM anon;
 -- `last_synced_at` records the most recent successful reconcile. `timezone` is
 -- the IANA zone used to resolve each entry's UTC timestamp to a calendar date
 -- (Tricount serves timestamps in UTC with no zone in the payload, and its app
--- displays them in the device's local zone); set per tricount on the Sync tab,
+-- displays them in the device's local zone); set per tricount in Settings → Tricount,
 -- validated against Intl.supportedValuesOf at the API layer.
 CREATE TABLE tricount_links (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

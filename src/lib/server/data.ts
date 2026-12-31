@@ -193,7 +193,7 @@ export interface TricountLinkBalance {
 /**
  * Per-link owe/owed totals across all months, in the base currency: for each link, the signed
  * sums of `paid_converted_amount` and `share_converted_amount` over its
- * reconciled entries (NORMAL + INCOME). The Tricount settings renders the full breakdown
+ * reconciled entries (NORMAL + INCOME). The Tricount page renders the full breakdown
  * (you paid / your share / net). RLS scopes to the caller's household.
  */
 export async function getTricountLinkBalances(): Promise<Record<string, TricountLinkBalance>> {

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react"
 import { useCurrency } from "@/lib/contexts/user-context"
+import type { Amounts } from "@/lib/hooks/use-amounts"
 import type { Category } from "@/lib/types"
 import { ViewFooter } from "@/components/view-footer"
 import { CentsInput } from "@/components/ui/cents-input"
@@ -9,11 +10,7 @@ import { CentsInput } from "@/components/ui/cents-input"
 interface BudgetAmountsProps {
   shared: Category[]
   allowances: Category[]
-  /** By category id, in cents. */
-  cents: Record<string, number>
-  targetCents: number
-  onCentsChange: (categoryId: string, cents: number) => void
-  onTargetChange: (cents: number) => void
+  amounts: Amounts
   /** The main button. */
   children: ReactNode
 }
@@ -22,12 +19,10 @@ interface BudgetAmountsProps {
 export function BudgetAmounts({
   shared,
   allowances,
-  cents,
-  targetCents,
-  onCentsChange,
-  onTargetChange,
+  amounts,
   children,
 }: BudgetAmountsProps) {
+  const { cents, targetCents, setCents, setTargetCents } = amounts
   const { format: formatAmount } = useCurrency()
   const fmt = (value: number) => formatAmount(value / 100)
   const allocated = shared.reduce((sum, c) => sum + cents[c.id], 0)
@@ -39,7 +34,7 @@ export function BudgetAmounts({
       icon={c.icon}
       name={c.name}
       value={cents[c.id]}
-      onChange={(value) => onCentsChange(c.id, value)}
+      onChange={(value) => setCents(c.id, value)}
     />
   )
 
@@ -47,7 +42,7 @@ export function BudgetAmounts({
     <>
       {shared.length > 0 && (
         <>
-          <AmountRow name="Monthly target" value={targetCents} onChange={onTargetChange} />
+          <AmountRow name="Monthly target" value={targetCents} onChange={setTargetCents} />
           <div>
             <h3 className="text-xs font-medium text-muted-foreground mb-2">Categories</h3>
             <div className="space-y-2">{shared.map(categoryRow)}</div>

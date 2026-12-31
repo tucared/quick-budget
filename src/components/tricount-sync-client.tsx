@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { RefreshCw, Link2, Unlink, AlertTriangle, Users, Check, Pause, Play, Globe } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -54,6 +54,7 @@ export function TricountSyncClient({
 }) {
   const router = useRouter()
   const [links, setLinks] = useState<TricountLink[]>(initialLinks)
+  const [balances, setBalances] = useState(linkBalances)
   const [url, setUrl] = useState("")
   const [busy, setBusy] = useState<string | null>(null) // "add" | "all" | linkId | `map:${id}`
   const [error, setError] = useState<string | null>(null)
@@ -61,18 +62,21 @@ export function TricountSyncClient({
   const [editing, setEditing] = useState<string | null>(null)
   const [tzEditing, setTzEditing] = useState<string | null>(null)
 
-  async function refetchLinks() {
-    const res = await fetch("/api/tricount/link")
-    if (res.ok) {
-      const data = await res.json()
-      setLinks(data.links as TricountLink[])
-    }
+  // Counts loads and actions: an answer that is older than the latest is dropped.
+  const latest = useRef(0)
+
+  async function refetch() {
+    const asked = ++latest.current
+    const data = await requestJson("GET", "/api/tricount/link", "Could not load the newest tricounts")
+    if (asked !== latest.current) return
+    setLinks(data.links as TricountLink[])
+    setBalances(data.balances as Record<string, LinkBalance>)
   }
 
-  // The page can be one Next kept, or fetched ahead: its links may be old.
+  // The page can be one Next kept, or fetched ahead: what it holds may be old.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- it sets state only once the answer is here
-    refetchLinks().catch(() => {})
+    refetch().catch((e: Error) => setError(e.message))
   }, [])
 
   function recordResults(rs: LinkResult[]) {
@@ -84,6 +88,7 @@ export function TricountSyncClient({
   }
 
   async function run(busyKey: string, action: () => Promise<void>) {
+    latest.current++
     setBusy(busyKey)
     setError(null)
     try {
@@ -92,15 +97,17 @@ export function TricountSyncClient({
       setError(e instanceof Error ? e.message : "Something went wrong")
     } finally {
       setBusy(null)
+      // The action worked or not by itself: failing to reload must not change what it said.
+      refetch().catch(() => {})
+      // Also after a failure, which can follow a save: drop the pages Next kept,
+      // and show the rest of the app what changed.
+      router.refresh()
     }
   }
 
   async function syncRequest(linkId?: string) {
     const data = await requestJson("POST", "/api/tricount/sync", "Sync failed", linkId ? { linkId } : {})
     recordResults((data.results ?? []) as LinkResult[])
-    // The sync worked, so failing to reload the links must not read as if it hadn't.
-    await refetchLinks().catch(() => {})
-    router.refresh()
   }
 
   /** Sync after a save that worked: if this fails, say that the save didn't. */
@@ -161,8 +168,6 @@ export function TricountSyncClient({
         "Could not remove"
       )
       setLinks((prev) => prev.filter((l) => l.id !== linkId))
-      // Deleting mirrored expenses changes the rest of the app.
-      router.refresh()
     })
   }
 
@@ -213,7 +218,7 @@ export function TricountSyncClient({
               key={link.id}
               link={link}
               householdUsers={householdUsers}
-              balance={linkBalances[link.id]}
+              balance={balances[link.id]}
               result={results[link.id]}
               busy={busy}
               editing={editing === link.id}
