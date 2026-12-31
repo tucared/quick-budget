@@ -54,7 +54,7 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
   // query — RLS scopes it to the caller's own household.
   const { data: household } = await supabase
     .from("households")
-    .select("base_currency, secondary_currency")
+    .select("base_currency, secondary_currency, template_target_amount")
     .eq("id", householdId)
     .maybeSingle()
 
@@ -65,6 +65,7 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
     householdId,
     baseCurrency: household?.base_currency ?? "EUR",
     secondaryCurrency: household?.secondary_currency ?? "BRL",
+    templateTargetAmount: household?.template_target_amount ?? null,
   }
 })
 

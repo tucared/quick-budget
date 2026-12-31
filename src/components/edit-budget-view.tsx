@@ -1,10 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useState } from "react"
 import { format } from "date-fns"
 import { LayoutTemplate } from "lucide-react"
 import { createClient } from "@/lib/supabase"
-import { fetchBudgetTemplate, type BudgetTemplate } from "@/lib/client/data"
+import type { BudgetTemplate } from "@/lib/client/data"
 import { parseLocalDate } from "@/lib/date-utils"
 import { getErrorMessage } from "@/lib/error-handler"
 import { useSaveError } from "@/lib/hooks/use-save-error"
@@ -22,6 +22,7 @@ interface EditBudgetFormProps {
   budgetMonth: string // yyyy-MM-dd
   allocations: BudgetSummary[]
   target: MonthlyBudgetTarget | null
+  template: BudgetTemplate
   /** The amounts on the page are about to be old. */
   onSaving: () => void
   /** Load the month again, also after an error. */
@@ -63,6 +64,7 @@ function EditBudgetForm({
   budgetMonth,
   allocations,
   target,
+  template,
   onSaving,
   onSaved,
   onBack,
@@ -81,34 +83,16 @@ function EditBudgetForm({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useSaveError()
 
-  // Loaded here, not with the page: it can have changed in Settings since.
-  const [template, setTemplate] = useState<BudgetTemplate | null>(null)
-  const [templateFailed, setTemplateFailed] = useState(false)
-  const loadTemplate = useCallback(async () => {
-    const { data } = await fetchBudgetTemplate(createClient(), householdId)
-    setTemplate(data)
-    setTemplateFailed(!data)
-    return data
-  }, [householdId])
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- it sets state only once the answer is here
-    loadTemplate()
-  }, [loadTemplate])
-  const hasTemplate = !!template && (!!template.targetAmount || template.categories.some((c) => c.template_amount))
+  const hasTemplate = !!template.targetAmount || template.categories.some((c) => c.template_amount)
 
   const shared = active.filter((c) => !c.exclude_from_budget_total)
   const allowances = active.filter((c) => c.exclude_from_budget_total)
 
   /** Replaces the target and the shared amounts. Allowances are not part of the template. */
-  function fillFrom({ targetAmount, categories: templated }: BudgetTemplate) {
+  function fill() {
+    const { targetAmount, categories: templated } = template
     setTargetCents(toCents(targetAmount))
     for (const c of shared) setCents(c.id, toCents(templated.find((t) => t.id === c.id)?.template_amount))
-  }
-
-  /** After a failed load, the button loads it again first. */
-  async function fill() {
-    const data = template ?? (await loadTemplate())
-    if (data) fillFrom(data)
   }
 
   async function save() {
@@ -131,7 +115,7 @@ function EditBudgetForm({
   return (
     <div className="space-y-6">
       <ViewHeader title={title(budgetMonth)} onBack={onBack}>
-        {(hasTemplate || templateFailed) && (
+        {hasTemplate && (
           <Button
             variant="outline"
             size="sm"
@@ -146,7 +130,7 @@ function EditBudgetForm({
         )}
       </ViewHeader>
 
-      <FormError>{error || (templateFailed ? "Could not load the template. Tap Template to try again." : "")}</FormError>
+      <FormError>{error}</FormError>
 
       <BudgetAmounts shared={shared} allowances={allowances} amounts={amounts}>
         <Button className="w-full h-11 text-base font-semibold" onClick={save} disabled={saving}>

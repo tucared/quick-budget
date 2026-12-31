@@ -7,6 +7,8 @@ import { Pencil } from "lucide-react"
 import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
 import {
   fetchBudgetAndAllowanceSummary,
+  fetchBudgetTemplate,
+  type BudgetTemplate,
   fetchMonthlyBudgetTarget,
   fetchMonthlyExpenses,
 } from "@/lib/client/data"
@@ -38,6 +40,8 @@ interface MonthState {
   budgets: BudgetSummary[]
   allowances: BudgetSummary[]
   target: MonthlyBudgetTarget | null
+  /** Not the month's, but loaded with it: the editor fills from it without a wait. */
+  template: BudgetTemplate
   expenses: ExpenseWithDetails[]
   /** Newer amounts are due: Next kept these, or a reload was asked for. */
   stale: boolean
@@ -57,6 +61,7 @@ interface BudgetPageContentProps {
   initialTarget: MonthlyBudgetTarget | null
   initialExpenses: ExpenseWithDetails[]
   categories: Category[]
+  templateTargetAmount: number | null
   householdId: string
   budgetMonth: string
 }
@@ -67,6 +72,7 @@ export function BudgetPageContent({
   initialTarget,
   initialExpenses,
   categories,
+  templateTargetAmount,
   householdId,
   budgetMonth,
 }: BudgetPageContentProps) {
@@ -79,6 +85,10 @@ export function BudgetPageContent({
     budgets: initialBudgets,
     allowances: initialAllowances,
     target: initialTarget,
+    template: {
+      targetAmount: templateTargetAmount,
+      categories: categories.filter((c) => !c.exclude_from_budget_total),
+    },
     expenses: initialExpenses,
     stale: kept,
   }
@@ -94,7 +104,7 @@ export function BudgetPageContent({
     setState({ ...state, ...fromServer, stale: state.stale || kept })
   }
 
-  const { budgets, allowances, target, expenses, stale, error } = state
+  const { budgets, allowances, target, template, expenses, stale, error } = state
 
   const update = useCallback((change: Partial<MonthState>) => {
     setState((now) => (now.budgetMonth === budgetMonth ? { ...now, ...change } : now))
@@ -132,10 +142,11 @@ export function BudgetPageContent({
       fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
       fetchMonthlyBudgetTarget(supabase, householdId, budgetMonth),
       fetchMonthlyExpenses(supabase, budgetMonth),
-    ]).then(([summary, newTarget, newExpenses]) => {
-      const answer: Partial<MonthState> = summary.data && newExpenses.data && !newTarget.error
-        ? { ...summary.data, target: newTarget.data, expenses: newExpenses.data, stale: false }
-        : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error) }
+      fetchBudgetTemplate(supabase, householdId),
+    ]).then(([summary, newTarget, newExpenses, newTemplate]) => {
+      const answer: Partial<MonthState> = summary.data && newExpenses.data && newTemplate.data && !newTarget.error
+        ? { ...summary.data, target: newTarget.data, template: newTemplate.data, expenses: newExpenses.data, stale: false }
+        : { error: getErrorMessage(summary.error ?? newTarget.error ?? newExpenses.error ?? newTemplate.error) }
       setState((now) => (now.newestReload === id ? { ...now, ...answer } : now))
     })
   }
@@ -199,6 +210,7 @@ export function BudgetPageContent({
         budgetMonth={budgetMonth}
         allocations={[...budgets, ...allowances]}
         target={target}
+        template={template}
         onSaving={() => update({ stale: true })}
         onSaved={reload}
         onBack={back}

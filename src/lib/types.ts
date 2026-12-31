@@ -26,6 +26,8 @@ export interface UserData {
   // offered in the expense form. Read from the households row (not the JWT).
   baseCurrency: string
   secondaryCurrency: string
+  /** The budget template's monthly target, on the households row too. */
+  templateTargetAmount: number | null
 }
 
 // Extended types with relations for displaying data
