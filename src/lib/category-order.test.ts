@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { orderBudgets, orderCategories, sharedTileCount, tileCategories } from "@/lib/category-order"
+import { orderBudgets, orderCategories, ownAllowance } from "@/lib/category-order"
 import type { BudgetSummary, Category } from "@/lib/types"
 
 const shared = (name: string, position: number | null = null) =>
@@ -43,24 +43,13 @@ describe("orderBudgets", () => {
   })
 })
 
-describe("tileCategories", () => {
-  const tiles = (categories: Category[]) => names(tileCategories(orderCategories(categories, "zoe"), "zoe"))
-  const five = ["A", "B", "C", "D", "E"].map((name) => shared(name))
-
-  it("has the first three shared categories and the own allowance", () => {
-    expect(tiles([...five, his, hers])).toEqual(["A", "B", "C", "Zoe"])
+describe("ownAllowance", () => {
+  it("is the member's, and none for a member without one", () => {
+    expect(ownAllowance([shared("A"), his, hers], "zoe")).toBe(hers)
+    expect(ownAllowance([shared("A"), his], "zoe")).toBeUndefined()
   })
 
-  it("has a fourth shared category without an own allowance", () => {
-    expect(tiles([...five, his])).toEqual(["A", "B", "C", "D"])
-  })
-
-  it("fills the row with the other allowances", () => {
-    expect(tiles([shared("A"), his, hers])).toEqual(["A", "Zoe", "Alex"])
-  })
-
-  it("has as many shared ones as sharedTileCount says", () => {
-    expect(sharedTileCount([...five, hers], "zoe")).toBe(3)
-    expect(sharedTileCount([...five, his], "zoe")).toBe(4)
+  it("is not an allowance without an owner when the member is unknown", () => {
+    expect(ownAllowance([allowance("Nobody's")], undefined)).toBeUndefined()
   })
 })

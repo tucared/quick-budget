@@ -478,7 +478,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, i
       </div>
 
       {/* Category - one row of tiles for quick selection */}
-      <div aria-label="Category">
+      <div role="group" aria-label="Category">
         <CategoryTileSelector
           categories={pickableCategories}
           value={categoryId}

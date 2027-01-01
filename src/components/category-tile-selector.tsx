@@ -1,24 +1,10 @@
 "use client"
 
-import * as React from "react"
-import { Check, MoreHorizontal } from "lucide-react"
+import { useLayoutEffect, useRef } from "react"
 import { cn } from "@/lib/utils"
-import { tileCategories } from "@/lib/category-order"
+import { ownAllowance } from "@/lib/category-order"
 import { useUser } from "@/lib/contexts/user-context"
 import type { Category } from "@/lib/types"
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
 
 interface CategoryTileSelectorProps {
   /** In the order to show them. */
@@ -27,96 +13,59 @@ interface CategoryTileSelectorProps {
   onValueChange: (value: string) => void
 }
 
+/**
+ * One row of tiles that scrolls sideways, and the member's own allowance at the end
+ * of the line, which never moves.
+ */
 export function CategoryTileSelector({ categories, value, onValueChange }: CategoryTileSelectorProps) {
   const { user } = useUser()
-  const [otherOpen, setOtherOpen] = React.useState(false)
+  const own = ownAllowance(categories, user?.id)
 
-  const tiles = tileCategories(categories, user?.id)
-  const groups = [
-    { heading: "Spending", options: categories.filter((c) => !c.exclude_from_budget_total) },
-    { heading: "Allowances", options: categories.filter((c) => c.exclude_from_budget_total) },
-  ].filter((group) => group.options.length > 0)
+  // Brings the picked tile into view: the form restores the last one, which may be far
+  // along the row. Not with scrollIntoView, which can scroll the page too.
+  const row = useRef<HTMLDivElement>(null)
+  const picked = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!row.current || !picked.current) return
+    const view = row.current.getBoundingClientRect()
+    const tile = picked.current.getBoundingClientRect()
+    if (tile.left < view.left) row.current.scrollBy({ left: tile.left - view.left })
+    else if (tile.right > view.right) row.current.scrollBy({ left: tile.right - view.right })
+  }, [value])
 
-  const isSelectedInTiles = tiles.some((c) => c.id === value)
-  const selectedCategory = value ? categories.find((c) => c.id === value) : null
+  const tile = (category: Category, className: string) => (
+    <button
+      key={category.id}
+      ref={category.id === value && category !== own ? picked : undefined}
+      type="button"
+      onClick={() => onValueChange(category.id)}
+      aria-label={category.name}
+      aria-pressed={category.id === value}
+      title={category.name}
+      className={cn(
+        "flex items-center justify-center rounded-lg border py-2.5 text-center transition-colors",
+        category.id === value
+          ? "border-primary bg-primary/10 text-primary ring-1 ring-inset ring-primary"
+          : "border-input bg-background hover:bg-accent hover:text-accent-foreground",
+        className
+      )}
+    >
+      <span className="text-lg leading-none">{category.icon}</span>
+    </button>
+  )
 
   return (
-    <>
-      {/* One row: TILE_COUNT (category-order.ts) columns, and one for "…" */}
-      <div className="grid grid-cols-5 gap-1.5">
-        {tiles.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            onClick={() => onValueChange(category.id)}
-            title={category.name}
-            className={cn(
-              "flex items-center justify-center rounded-lg border py-2.5 text-center transition-colors",
-              value === category.id
-                ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
-                : "border-input bg-background hover:bg-accent hover:text-accent-foreground"
-            )}
-          >
-            <span className="text-lg leading-none">{category.icon || "·"}</span>
-          </button>
-        ))}
-
-        {/* "Other" tile - shows selected non-tile category or generic "..." */}
-        <button
-          type="button"
-          onClick={() => setOtherOpen(true)}
-          title={!isSelectedInTiles && selectedCategory ? selectedCategory.name : "Other"}
-          className={cn(
-            "flex items-center justify-center rounded-lg border py-2.5 text-center transition-colors",
-            !isSelectedInTiles && value
-              ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
-              : "border-dashed border-input bg-background hover:bg-accent hover:text-accent-foreground"
-          )}
-        >
-          {!isSelectedInTiles && selectedCategory ? (
-            <span className="text-lg leading-none">{selectedCategory.icon || "·"}</span>
-          ) : (
-            <MoreHorizontal className="h-4 w-4 text-muted-foreground" />
-          )}
-        </button>
+    <div className="flex gap-1.5">
+      {/* Four and a half tiles wide: the cut one shows that there are more. Fewer fill the row. */}
+      <div
+        ref={row}
+        className="flex flex-1 min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth [scrollbar-width:none]"
+      >
+        {categories
+          .filter((c) => c !== own)
+          .map((c) => tile(c, "grow shrink-0 basis-[calc((100%-4*0.375rem)/4.5)]"))}
       </div>
-
-      {/* Full category search dialog */}
-      <Dialog open={otherOpen} onOpenChange={setOtherOpen}>
-        <DialogContent className="max-w-sm p-0 gap-0">
-          <DialogTitle className="sr-only">Select category</DialogTitle>
-          <Command>
-            <CommandInput placeholder="Search categories..." />
-            <CommandList className="max-h-64">
-              <CommandEmpty>No category found.</CommandEmpty>
-              {groups.map(({ heading, options }) => (
-                <CommandGroup key={heading} heading={heading}>
-                  {options.map((option) => (
-                    <CommandItem
-                      key={option.id}
-                      value={option.id}
-                      keywords={[option.name]}
-                      onSelect={() => {
-                        onValueChange(option.id)
-                        setOtherOpen(false)
-                      }}
-                    >
-                      <Check
-                        className={cn(
-                          "mr-2 h-4 w-4 shrink-0",
-                          value === option.id ? "opacity-100" : "opacity-0"
-                        )}
-                      />
-                      {option.icon && <span className="mr-2">{option.icon}</span>}
-                      {option.name}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              ))}
-            </CommandList>
-          </Command>
-        </DialogContent>
-      </Dialog>
-    </>
+      {own && tile(own, "w-14 shrink-0")}
+    </div>
   )
 }

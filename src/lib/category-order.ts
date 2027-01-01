@@ -1,8 +1,5 @@
 import type { BudgetSummary, Category } from "@/lib/types"
 
-/** How many categories the expense form shows as tiles, beside "…": one row. */
-const TILE_COUNT = 4
-
 interface Place {
   isAllowance: boolean
   isOwn: boolean
@@ -43,17 +40,6 @@ export function orderBudgets(rows: BudgetSummary[], userId: string | undefined):
   return rows.toSorted((a, b) => comparePlaces(place(a), place(b)))
 }
 
-/** How many shared categories get a tile: one less when the member's own allowance takes one. */
-export function sharedTileCount(categories: Category[], userId: string | undefined): number {
-  return categories.some((c) => isOwnedBy(c.owner_id, userId)) ? TILE_COUNT - 1 : TILE_COUNT
-}
-
-/**
- * The categories on the tiles: the first shared ones and the member's own allowance.
- * With too few shared ones, the other allowances fill the row. Takes them ordered.
- */
-export function tileCategories(ordered: Category[], userId: string | undefined): Category[] {
-  const shared = ordered.filter((c) => !c.exclude_from_budget_total)
-  const allowances = ordered.filter((c) => c.exclude_from_budget_total)
-  return [...shared.slice(0, sharedTileCount(ordered, userId)), ...allowances].slice(0, TILE_COUNT)
+export function ownAllowance(categories: Category[], userId: string | undefined): Category | undefined {
+  return categories.find((c) => isOwnedBy(c.owner_id, userId))
 }
