@@ -1,3 +1,4 @@
+import { EXPENSE_ROW_HEIGHT } from "@/components/expense-row-height"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export default function ExpensesLoading() {
@@ -10,7 +11,7 @@ export default function ExpensesLoading() {
       </div>
       <div className="divide-y divide-border">
         {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} className="h-[46px] px-1 pt-1.5">
+          <div key={i} className={`${EXPENSE_ROW_HEIGHT} px-1 pt-1.5`}>
             <Skeleton className="h-5 w-full" />
           </div>
         ))}

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { Plus } from "lucide-react"
 import type { BudgetSummary, ExpenseWithDetails, Category } from "@/lib/types"
+import { wholeExpense } from "@/lib/split-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { Button } from "@/components/ui/button"
 import { BurndownChart } from "@/components/burndown-chart"
@@ -57,7 +58,7 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
   // The category of the other half of a split, which this list doesn't show.
   const otherCategory = (expense: ExpenseWithDetails) => {
     if (!expense.split_group_id) return null
-    const other = allExpenses.find((e) => e.split_group_id === expense.split_group_id && e.id !== expense.id)
+    const other = wholeExpense(expense.id, allExpenses)?.find((e) => e.id !== expense.id)
     return categories.find((c) => c.id === other?.category_id)
   }
 
@@ -101,7 +102,7 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
                   day={day}
                   isShowingDelete={showingDeleteId === expense.id}
                   isDeleting={deletingIds.has(expense.id)}
-                  importedFrom={expense.syncedFrom}
+                  syncedFrom={expense.syncedFrom}
                   onCardClick={handleCardClick}
                   onEdit={onEditExpense}
                   onDelete={(_id, e) => handleDelete(expense, e)}
