@@ -68,7 +68,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   // Kept from the first render: a refresh must not reorder the tiles, or remove
   // the picked one, while the form is being filled in.
   const [categories] = useState(currentCategories)
-  const [tileIds] = useState(() => topCategoryIds ?? currentCategories.slice(0, 7).map((c) => c.id))
+  const [tileIds] = useState(() => topCategoryIds ?? currentCategories.map((c) => c.id))
   // The expense as it was on opening. Kept from the first render, so that the
   // halves never swap, and "unchanged" always means since then.
   const [opened] = useState(() => (editing ? openExpense(editing.rows, currentCategories) : undefined))
@@ -469,7 +469,37 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
         )}
       </div>
 
-      {/* Category - tile grid for quick selection */}
+      {/* Description (optional). Next to the amount: the two typed fields, one
+          Enter apart. */}
+      <div>
+        <Textarea
+          ref={descriptionRef}
+          placeholder="Expense description"
+          rows={1}
+          className="min-h-0 resize-none overflow-hidden"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          // Enter closes the keyboard, for what is left to tap. Shift+Enter is a new line.
+          enterKeyHint="done"
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            e.currentTarget.blur()
+          }}
+          onInput={(e) => {
+            const el = e.currentTarget
+            el.style.height = "auto"
+            el.style.height = `${el.scrollHeight}px`
+          }}
+        />
+        {formErrors.description && (
+          <p className="text-sm text-destructive">
+            {formErrors.description}
+          </p>
+        )}
+      </div>
+
+      {/* Category - one row of tiles for quick selection */}
       <div aria-label="Category">
         <CategoryTileSelector
           categories={categories}
@@ -568,28 +598,6 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Description (optional) */}
-      <div>
-        <Textarea
-          ref={descriptionRef}
-          placeholder="Expense description"
-          rows={1}
-          className="min-h-0 resize-none overflow-hidden"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          onInput={(e) => {
-            const el = e.currentTarget
-            el.style.height = "auto"
-            el.style.height = `${el.scrollHeight}px`
-          }}
-        />
-        {formErrors.description && (
-          <p className="text-sm text-destructive">
-            {formErrors.description}
-          </p>
-        )}
       </div>
 
       {/* Date + Cash checkbox inline */}

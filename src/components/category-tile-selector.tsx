@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Check, MoreHorizontal } from "lucide-react"
 import { cn } from "@/lib/utils"
-import type { Category } from "@/lib/types"
+import { CATEGORY_TILES, type Category } from "@/lib/types"
 
 export interface GroupedOption {
   value: string
@@ -59,10 +59,10 @@ export function CategoryTileSelector({
 }: CategoryTileSelectorProps) {
   const [otherOpen, setOtherOpen] = React.useState(false)
 
-  // Get up to 5 tile categories from the ranked list
+  // The first ones of the ranked list
   const tileCategories = React.useMemo(() => {
     return topCategoryIds
-      .slice(0, 7)
+      .slice(0, CATEGORY_TILES)
       .map((id) => categories.find((c) => c.id === id))
       .filter((c): c is Category => c != null)
   }, [topCategoryIds, categories])
@@ -89,7 +89,7 @@ export function CategoryTileSelector({
 
   return (
     <>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-6 gap-1.5">
         {tileCategories.map((category) => (
           <button
             key={category.id}
