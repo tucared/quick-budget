@@ -326,7 +326,8 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
       setCentsRaw(0)
       setDescription("")
       setApplyCap(true)
-      amountInputRef.current?.focus()
+      // On a phone, focusing would bring the keyboard back. Leave it closed.
+      if (variant === "now" || window.matchMedia("(pointer: fine)").matches) amountInputRef.current?.focus()
       return
     }
 
