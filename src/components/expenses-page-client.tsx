@@ -63,7 +63,7 @@ export function ExpensesPageClient({
   const loadingAfter = useRef<ExpenseWithDetails | null>(null)
 
   // Reloads can overlap, on coming back to the app: an older answer must not replace a newer.
-  const reloads = useRef(startOrder(false))
+  const reloads = useRef(startOrder())
 
   const reload = useCallback(async () => {
     const number = nextNumber()

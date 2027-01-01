@@ -1,17 +1,9 @@
 "use client"
 
-import { useState, useCallback, useEffect, useOptimistic, useTransition, type ReactNode } from "react"
+import { useCallback, useOptimistic, useTransition, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { createClient } from "@/lib/supabase"
 import { Pencil } from "lucide-react"
 import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
-import {
-  fetchBudgetAndAllowanceSummary,
-  fetchBudgetTemplate,
-  type BudgetTemplate,
-  fetchMonthlyBudgetTarget,
-  fetchMonthlyExpenses,
-} from "@/lib/client/data"
 import { BudgetSummaryCard } from "@/components/budget-summary-card"
 import { BurndownChart } from "@/components/burndown-chart"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
@@ -21,45 +13,12 @@ import { EditExpenseView } from "@/components/edit-expense-view"
 import { AddFundsView } from "@/components/add-funds-view"
 import { CategoryView } from "@/components/category-view"
 import { Button } from "@/components/ui/button"
-import { useExpenseSubscription } from "@/lib/hooks/use-expense-subscription"
-import { useHouseholdTopic } from "@/lib/hooks/use-household-topic"
+import { useBudgetMonth } from "@/lib/hooks/use-budget-month"
 import { usePageView } from "@/lib/hooks/use-page-view"
-import { useKeptPage } from "@/lib/hooks/use-kept-page"
-import { useReloads } from "@/lib/hooks/use-reloads"
 import { useToday } from "@/lib/contexts/today-context"
 import { useCurrency } from "@/lib/contexts/user-context"
 import { monthPrefix } from "@/lib/date-utils"
-import { getErrorMessage } from "@/lib/error-handler"
-import {
-  answered,
-  askedFor,
-  isNewest,
-  isStale,
-  nextNumber,
-  openedAnother,
-  openingAnother,
-  refreshed,
-  startOrder,
-  type LoadOrder,
-} from "@/lib/load-order"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
-
-// All the page holds about one month, in one object: an update that comes late can
-// check there whether it still applies.
-interface MonthState {
-  budgetMonth: string
-  /** The server's array these amounts started from. */
-  initialBudgets: BudgetSummary[]
-  budgets: BudgetSummary[]
-  allowances: BudgetSummary[]
-  target: MonthlyBudgetTarget | null
-  /** Not the month's, but loaded with it: the editor fills from it without a wait. */
-  template: BudgetTemplate
-  expenses: ExpenseWithDetails[]
-  /** Which reload these amounts are from, and whether newer ones are due. */
-  order: LoadOrder
-  error: string
-}
 
 interface BudgetPageContentProps {
   initialBudgets: BudgetSummary[]
@@ -84,10 +43,7 @@ export function BudgetPageContent({
 }: BudgetPageContentProps) {
   const { baseCurrency } = useCurrency()
   const { view, open, back } = usePageView()
-  const kept = useKeptPage(initialBudgets)
-  const fromServer = {
-    budgetMonth,
-    initialBudgets,
+  const { month, stale, reloadNow, onSaving, onSaved, onOpeningAnother } = useBudgetMonth(householdId, budgetMonth, {
     budgets: initialBudgets,
     allowances: initialAllowances,
     target: initialTarget,
@@ -96,37 +52,21 @@ export function BudgetPageContent({
       categories: categories.filter((c) => !c.exclude_from_budget_total),
     },
     expenses: initialExpenses,
-  }
-  const [state, setState] = useState<MonthState>({ ...fromServer, order: startOrder(kept), error: "" })
-
-  // Other amounts than the ones held: another month, a refresh, or a page Next kept.
-  // Take them while rendering, not in an effect: those run after the new month is on
-  // screen, and the budget editor would copy the old month's amounts into the
-  // new one.
-  if (state.budgetMonth !== budgetMonth) {
-    setState({ ...fromServer, order: openedAnother(state.order, kept), error: "" })
-  } else if (state.initialBudgets !== initialBudgets) {
-    setState({ ...state, ...fromServer, order: refreshed(state.order, kept) })
-  }
-
-  const { budgets, allowances, target, template, expenses, error } = state
-  const stale = isStale(state.order)
-
-  const updateOrder = (change: (order: LoadOrder) => LoadOrder) =>
-    setState((now) => (now.budgetMonth === budgetMonth ? { ...now, order: change(now.order) } : now))
+  })
+  const { budgets, allowances, target, template, expenses, error } = month
 
   // The month's name changes at the tap, before its amounts are here. Until then the
   // old ones are dimmed, and can't be tapped.
   const router = useRouter()
   const [isLoadingMonth, startLoadingMonth] = useTransition()
   const [shownMonth, setShownMonth] = useOptimistic(budgetMonth)
-  function goToMonth(month: string) {
-    updateOrder(openingAnother)
+  function goToMonth(other: string) {
+    onOpeningAnother()
     startLoadingMonth(() => {
-      setShownMonth(month)
+      setShownMonth(other)
       // Always explicit: without it the server picks the month, and it doesn't always
       // know the device's time zone.
-      router.push(`/budget?month=${monthPrefix(month)}`)
+      router.push(`/budget?month=${monthPrefix(other)}`)
     })
   }
 
@@ -138,57 +78,6 @@ export function BudgetPageContent({
   const allRows = [...categoryRows, ...allowances]
   // Undefined on the month itself, and for a category that is no longer in it.
   const viewed = allRows.find((b) => b.category_id === view?.id)
-
-  // One reload for everything, so that the newest answer is always complete.
-  function reload() {
-    const number = nextNumber()
-    setState((now) =>
-      now.budgetMonth === budgetMonth ? { ...now, order: askedFor(now.order, number), error: "" } : now
-    )
-    const supabase = createClient()
-    Promise.all([
-      fetchBudgetAndAllowanceSummary(supabase, householdId, budgetMonth),
-      fetchMonthlyBudgetTarget(supabase, householdId, budgetMonth),
-      fetchMonthlyExpenses(supabase, budgetMonth),
-      fetchBudgetTemplate(supabase, householdId),
-    ]).then(([summary, newTarget, newExpenses, newTemplate]) => {
-      const answer = summary.data && newExpenses.data && newTemplate.data && !newTarget.error
-        ? { ...summary.data, target: newTarget.data, template: newTemplate.data, expenses: newExpenses.data }
-        : null
-      setState((now) => {
-        if (now.budgetMonth !== budgetMonth) return now
-        if (answer) {
-          // Shown also when a newer one is due: waiting for that would keep the old amounts longer.
-          const order = answered(now.order, number)
-          return order ? { ...now, ...answer, order } : now
-        }
-        const failed = summary.error ?? newTarget.error ?? newExpenses.error ?? newTemplate.error
-        return isNewest(now.order, number) ? { ...now, error: getErrorMessage(failed) } : now
-      })
-    })
-  }
-
-  // The amounts are old from the news on, not only from the reload: the budget editor
-  // would copy them, or those of an earlier reload that answers in between.
-  const { reloadNow, reloadSoon } = useReloads(reload, () => {
-    // Not in the updater: that runs later, and a reload asked for meanwhile would be the older.
-    const number = nextNumber()
-    updateOrder((order) => askedFor(order, number))
-  })
-  useExpenseSubscription(reloadSoon, reloadSoon)
-  useHouseholdTopic("budget_allocations", reloadSoon, reloadSoon)
-
-  // Around an own save. Also after one that failed: some of it may have been saved.
-  const handleSaving = () => updateOrder((order) => ({ ...order, saving: true }))
-  function handleSaved() {
-    updateOrder((order) => ({ ...order, saving: false }))
-    reloadNow()
-  }
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- it only marks the reload as asked for, the amounts come later
-    if (stale) reloadNow()
-  }, [initialBudgets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The editor waits for the newest amounts. If their reload failed, opening it asks again.
   function openEditor() {
@@ -242,8 +131,8 @@ export function BudgetPageContent({
         allocations={[...budgets, ...allowances]}
         target={target}
         template={template}
-        onSaving={handleSaving}
-        onSaved={handleSaved}
+        onSaving={onSaving}
+        onSaved={onSaved}
         onBack={back}
       />
     )
@@ -257,8 +146,8 @@ export function BudgetPageContent({
         budgetMonth={budgetMonth}
         stale={stale}
         failed={stale && !!error}
-        onSaving={handleSaving}
-        onSaved={handleSaved}
+        onSaving={onSaving}
+        onSaved={onSaved}
         onBack={back}
       />
     )

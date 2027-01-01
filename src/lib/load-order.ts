@@ -10,27 +10,19 @@ export interface LoadOrder {
   asked: number
   /** The load that is shown. */
   shown: number
-  /** An own save is under way: no answer is new enough until it is done. */
-  saving: boolean
-  /** `asked` when the page began to open another month: the server's answer has all until then. */
-  openingSince: number | null
 }
-
-// Older than every load: numbers start at 1.
-const KEPT = -1
 
 let last = 0
 export const nextNumber = () => ++last
 
-/** For what the server sent. `kept`: Next kept it from before, so it may be old. */
-export const startOrder = (kept: boolean): LoadOrder => ({
-  asked: 0,
-  shown: kept ? KEPT : 0,
-  saving: false,
-  openingSince: null,
-})
+/** For what the server sent. */
+export const startOrder = (): LoadOrder => ({ asked: 0, shown: 0 })
 
-export const isStale = ({ asked, shown, saving }: LoadOrder) => saving || shown < asked
+/** With what is shown older than any load: numbers start at 1. */
+export const outdated = (order: LoadOrder): LoadOrder => ({ ...order, shown: -1 })
+
+/** Whether something newer was asked for than what is shown. */
+export const isBehind = ({ asked, shown }: LoadOrder) => shown < asked
 
 export const askedFor = (order: LoadOrder, number: number): LoadOrder => ({
   ...order,
@@ -43,16 +35,3 @@ export const answered = (order: LoadOrder, number: number): LoadOrder | null =>
 
 /** Whether nothing newer was asked for: only then is it worth telling that it failed. */
 export const isNewest = (order: LoadOrder, number: number) => number >= order.asked
-
-export const openingAnother = (order: LoadOrder): LoadOrder => ({ ...order, openingSince: order.asked })
-
-/** For another month from the server. News since it was asked for may not be in it. */
-export const openedAnother = ({ asked, openingSince }: LoadOrder, kept: boolean): LoadOrder => ({
-  asked,
-  shown: kept ? KEPT : (openingSince ?? asked),
-  saving: false,
-  openingSince: null,
-})
-
-/** For the same month from the server again. What was asked for is still to come. */
-export const refreshed = (order: LoadOrder, kept: boolean): LoadOrder => (kept ? { ...order, shown: KEPT } : order)
