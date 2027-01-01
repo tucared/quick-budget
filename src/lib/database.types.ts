@@ -67,6 +67,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "households"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "categories_owner_id_fkey"
+      columns: ["owner_id"]
+isOneToOne: true
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     }
                   ]
                 },"exchange_rates": {
@@ -236,7 +242,13 @@ isOneToOne: false
                   }
                   ComputedFields: never
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "categories_owner_id_fkey"
+      columns: ["category_owner_id"]
+isOneToOne: true
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
                   ]
                 }
           }
