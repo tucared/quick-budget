@@ -3,7 +3,7 @@
 import * as React from "react"
 import { Check, MoreHorizontal } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { CATEGORY_TILES, type Category } from "@/lib/types"
+import { CATEGORY_TILE_COUNT, type Category } from "@/lib/types"
 
 export interface GroupedOption {
   value: string
@@ -59,12 +59,13 @@ export function CategoryTileSelector({
 }: CategoryTileSelectorProps) {
   const [otherOpen, setOtherOpen] = React.useState(false)
 
-  // The first ones of the ranked list
+  // The ranked ones, then others until the row is full: few may have been used lately.
   const tileCategories = React.useMemo(() => {
-    return topCategoryIds
-      .slice(0, CATEGORY_TILES)
+    const ranked = topCategoryIds
       .map((id) => categories.find((c) => c.id === id))
       .filter((c): c is Category => c != null)
+    const others = categories.filter((c) => !topCategoryIds.includes(c.id))
+    return [...ranked, ...others].slice(0, CATEGORY_TILE_COUNT)
   }, [topCategoryIds, categories])
 
   // Group options for the "Other" dialog (same logic as GroupedCombobox)
@@ -89,6 +90,7 @@ export function CategoryTileSelector({
 
   return (
     <>
+      {/* One row: CATEGORY_TILE_COUNT columns, and one for "…" */}
       <div className="grid grid-cols-6 gap-1.5">
         {tileCategories.map((category) => (
           <button

@@ -42,7 +42,7 @@ interface ExpenseFormProps {
     /** The person is finished with this expense. */
     onDone: () => void
   }
-  /** The categories on the tiles. Without it, the first ones. */
+  /** The categories to put on the tiles first, the most used first. */
   topCategoryIds?: string[]
   /** The server's current month, so the first bar needs no request. */
   initialBudgets?: { month: string; rows: BudgetSummary[] } | null
@@ -68,7 +68,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   // Kept from the first render: a refresh must not reorder the tiles, or remove
   // the picked one, while the form is being filled in.
   const [categories] = useState(currentCategories)
-  const [tileIds] = useState(() => topCategoryIds ?? currentCategories.map((c) => c.id))
+  const [rankedCategoryIds] = useState(() => topCategoryIds ?? [])
   // The expense as it was on opening. Kept from the first render, so that the
   // halves never swap, and "unchanged" always means since then.
   const [opened] = useState(() => (editing ? openExpense(editing.rows, currentCategories) : undefined))
@@ -503,7 +503,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
       <div aria-label="Category">
         <CategoryTileSelector
           categories={categories}
-          topCategoryIds={tileIds}
+          topCategoryIds={rankedCategoryIds}
           value={categoryId}
           onValueChange={(value) => setCategoryId(value)}
           allOptions={getCategoryOptions()}
