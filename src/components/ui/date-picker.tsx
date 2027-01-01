@@ -5,7 +5,7 @@ import { format, subDays } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 
 import { useToday } from "@/lib/contexts/today-context"
-import { dayLabel } from "@/lib/date-utils"
+import { dayLabel, parseLocalDate } from "@/lib/date-utils"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -32,7 +32,7 @@ export function DatePicker({
   const today = useToday()
 
   const handleQuickPick = (daysAgo: number) => {
-    const selectedDate = subDays(new Date(), daysAgo)
+    const selectedDate = subDays(parseLocalDate(today), daysAgo)
     onDateChange?.(selectedDate)
     setOpen(false)
   }

@@ -2,14 +2,28 @@
 
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
-import { format } from "date-fns"
+import { format, startOfTomorrow } from "date-fns"
 import { TIME_ZONE_COOKIE } from "@/lib/date-utils"
 
 const TodayContext = createContext<string | undefined>(undefined)
 
-/** The day by the device's clock, for a moment such as a tap: midnight renders nothing. To show, use useToday. */
-export const deviceToday = () => format(new Date(), "yyyy-MM-dd")
-const subscribe = () => () => {}
+const deviceToday = () => format(new Date(), "yyyy-MM-dd")
+
+/** Calls back at midnight, and when the app is in front again: a suspended phone runs no timers. */
+function subscribe(onChange: () => void) {
+  let timer: ReturnType<typeof setTimeout>
+  function check() {
+    onChange()
+    clearTimeout(timer)
+    timer = setTimeout(check, startOfTomorrow().getTime() - Date.now())
+  }
+  check()
+  document.addEventListener("visibilitychange", check)
+  return () => {
+    clearTimeout(timer)
+    document.removeEventListener("visibilitychange", check)
+  }
+}
 
 function saveTimeZone() {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
@@ -39,7 +53,7 @@ export function TodayProvider({ serverToday, children }: { serverToday: string; 
 /**
  * The day it is for the person, "yyyy-MM-dd": the device's clock decides. While
  * hydrating it is the server's answer, so that the first render matches its HTML.
- * Read again on every render, but midnight itself renders nothing.
+ * Renders again when the day changes.
  */
 export function useToday(): string {
   const serverToday = useContext(TodayContext)
