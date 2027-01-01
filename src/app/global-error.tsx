@@ -4,10 +4,10 @@ import { useEffect } from "react";
 
 export default function GlobalError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     // Log error to console for debugging
@@ -99,7 +99,7 @@ export default function GlobalError({
                 }}
               >
                 <button
-                  onClick={reset}
+                  onClick={retry}
                   style={{
                     padding: "0.5rem 1rem",
                     backgroundColor: "#3b82f6",
