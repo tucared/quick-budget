@@ -32,11 +32,9 @@ BEGIN
     (shared_household_id, 'Bills', '📋', TRUE);
 
   -- Allowance categories (excluded from budget total)
-  INSERT INTO public.categories (household_id, name, icon, exclude_from_budget_total, is_active, owner_id) VALUES
-    (shared_household_id, 'User One Allowance', '🧑‍🎨', TRUE, TRUE,
-      (SELECT id FROM public.users WHERE email = 'user1@example.com')),
-    (shared_household_id, 'User Two Allowance', '🧑‍💼', TRUE, TRUE,
-      (SELECT id FROM public.users WHERE email = 'user2@example.com'));
+  INSERT INTO public.categories (household_id, name, icon, exclude_from_budget_total, is_active) VALUES
+    (shared_household_id, 'User One Allowance', '🧑‍🎨', TRUE, TRUE),
+    (shared_household_id, 'User Two Allowance', '🧑‍💼', TRUE, TRUE);
 
   -- Illustrative caps. The expense form surfaces an inline toggle
   -- when a logged amount exceeds these. Caps are EUR-denominated.
