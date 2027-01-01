@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { nextMonthString } from "@/lib/date-utils"
 import { partitionBudgetSummary } from "@/lib/budget-utils"
+import { orderCategories } from "@/lib/category-order"
 import { PAGE_SIZE } from "@/lib/expense-rows"
 import type {
   BudgetSummary,
@@ -28,7 +29,6 @@ export async function fetchBudgetAndAllowanceSummary(
     .select("*")
     .eq("household_id", householdId)
     .eq("budget_month", budgetMonth)
-    .order("category_name", { ascending: true })
 
   if (error || !data) {
     return { data: null, error }
@@ -52,6 +52,20 @@ export async function fetchMonthlyBudgetTarget(
   return { data, error }
 }
 
+/** The active categories, in the order this member sees them. */
+export async function fetchCategories(
+  supabase: SupabaseClient,
+  userId: string | undefined
+): Promise<{ data: Category[] | null; error: unknown }> {
+  const { data, error } = await supabase.from("categories").select("*, tricount_links(id)").eq("is_active", true)
+  if (error || !data) return { data: null, error }
+
+  const categories = (data as (Category & { tricount_links: { id: string }[] })[]).map(
+    ({ tricount_links: links, ...category }) => ({ ...category, isSynced: links.length > 0 })
+  )
+  return { data: orderCategories(categories, userId), error: null }
+}
+
 export interface BudgetTemplate {
   targetAmount: number | null
   /** The active shared categories, each with its `template_amount`. */
@@ -69,8 +83,7 @@ export async function fetchBudgetTemplate(
       .select("*")
       .eq("household_id", householdId)
       .eq("is_active", true)
-      .eq("exclude_from_budget_total", false)
-      .order("name"),
+      .eq("exclude_from_budget_total", false),
   ])
 
   if (!household.data || !categories.data) {
@@ -78,7 +91,7 @@ export async function fetchBudgetTemplate(
   }
 
   return {
-    data: { targetAmount: household.data.template_target_amount, categories: categories.data },
+    data: { targetAmount: household.data.template_target_amount, categories: orderCategories(categories.data, undefined) },
     error: null,
   }
 }

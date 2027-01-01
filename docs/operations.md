@@ -36,6 +36,20 @@ There is no signup in the app, so you create the user in Supabase. This needs th
 2. A trigger creates a household and a `public.users` row. To put users in one household, or in one that isn't in EUR, point them to it and delete the leftover households, as the seed does. Its comments show how to make a GBP household.
 3. [Set a password](#set-a-password), and give it to the user.
 4. Help them [add a passkey](#add-a-passkey).
+5. If they have an allowance, [say that it is theirs](#set-the-owner-of-an-allowance).
+
+## Set the owner of an allowance
+
+Each member sees their own allowance first, and it gets a tile in the expense form. The app has no screen for this, so run it in the project's SQL Editor, once per member:
+
+```sql
+UPDATE categories
+   SET owner_id = (SELECT id FROM users WHERE email = '<member email>')
+ WHERE name = '<allowance name>'
+   AND household_id = (SELECT household_id FROM users WHERE email = '<member email>');
+```
+
+A member owns one allowance at most, and a shared category can't have an owner.
 
 ## Add a passkey
 

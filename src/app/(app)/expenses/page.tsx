@@ -4,7 +4,6 @@ import { getToday } from "@/lib/server/today"
 import {
   getServerUser,
   getExpensesAndCategories,
-  computeTopCategoryIds,
   getBudgetAndAllowanceSummary,
 } from "@/lib/server/data"
 import { ExpensesPageClient } from "@/components/expenses-page-client"
@@ -28,14 +27,11 @@ export default async function ExpensesPage() {
     redirect("/login")
   }
 
-  const topCategoryIds = computeTopCategoryIds(expenses, categories)
-
   return (
     <main className="container mx-auto px-4 py-6 max-w-2xl">
       <ExpensesPageClient
         initialExpenses={expenses}
         initialCategories={categories}
-        initialTopCategoryIds={topCategoryIds}
         initialBudgets={budgets && { month, rows: [...budgets.budgets, ...budgets.allowances] }}
       />
     </main>

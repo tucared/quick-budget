@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"template_amount": number | null,"updated_at": string
+                    "cap_amount": number | null,"created_at": string,"exclude_from_budget_total": boolean,"household_id": string,"icon": string,"id": string,"is_active": boolean,"name": string,"owner_id": string | null,"position": number | null,"template_amount": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"template_amount"?: number | null,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id": string,"icon": string,"id"?: string,"is_active"?: boolean,"name": string,"owner_id"?: string | null,"position"?: number | null,"template_amount"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"template_amount"?: number | null,"updated_at"?: string
+                    "cap_amount"?: number | null,"created_at"?: string,"exclude_from_budget_total"?: boolean,"household_id"?: string,"icon"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"owner_id"?: string | null,"position"?: number | null,"template_amount"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -232,7 +232,7 @@ isOneToOne: false
           Views: {
             "budget_summary": {
                   Row: {
-                    "allocated_amount": number,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"currency": string,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number
+                    "allocated_amount": number,"budget_month": string | null,"category_icon": string,"category_id": string | null,"category_name": string,"category_owner_id": string | null,"category_position": number | null,"currency": string,"exclude_from_budget_total": boolean,"household_id": string | null,"id": string | null,"percent_spent": number | null,"remaining_amount": number | null,"spent_amount": number
                   }
                   ComputedFields: never
                   Relationships: [
@@ -255,6 +255,9 @@ isOneToOne: false
                            },
 "save_budget_template":
 { Args: { "p_amounts": Json,"p_clear_target"?: boolean,"p_household_id": string,"p_target_amount"?: number }; Returns: undefined
+                           },
+"save_category_order":
+{ Args: { "p_category_ids": (string)[],"p_household_id": string }; Returns: undefined
                            },
 "save_expense":
 { Args: { "p_converted_currency": string,"p_currency": string,"p_description"?: string,"p_exchange_rate": number,"p_expense_date": string,"p_expense_ids"?: (string)[],"p_household_id": string,"p_is_cash": boolean,"p_parts": Json }; Returns: {

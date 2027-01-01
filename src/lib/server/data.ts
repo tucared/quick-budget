@@ -1,11 +1,9 @@
 import { cache } from "react"
 import { createServerSupabaseClient } from "@/lib/supabase"
-import { format, subDays } from "date-fns"
 import { partitionBudgetSummary } from "@/lib/budget-utils"
-import { fetchExpensePage, fetchMonthlyExpenses } from "@/lib/client/data"
+import { fetchCategories, fetchExpensePage, fetchMonthlyExpenses } from "@/lib/client/data"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import { readLedger } from "@/lib/tricount/ledger"
-import { CATEGORY_TILE_COUNT } from "@/lib/types"
 import type {
   BudgetSummary,
   Category,
@@ -96,7 +94,6 @@ export async function getBudgetAndAllowanceSummary(
     .from("budget_summary")
     .select("*")
     .eq("budget_month", budgetMonth)
-    .order("category_name", { ascending: true })
 
   if (error) {
     throw new Error("Failed to fetch budget summary", { cause: error })
@@ -141,7 +138,7 @@ export async function getExpensesAndCategories(
 
   const [expenses, categories] = await Promise.all([
     budgetMonth ? fetchMonthlyExpenses(supabase, budgetMonth) : fetchExpensePage(supabase, null),
-    supabase.from("categories").select("*").eq("is_active", true),
+    getServerUser().then((user) => fetchCategories(supabase, user?.id)),
   ])
 
   const error = expenses.error ?? categories.error
@@ -230,35 +227,4 @@ export async function getTricountLinkBalances(): Promise<Record<string, Tricount
     result[linkId] = { paid: acc.paid / 100, share: acc.share / 100 }
   }
   return result
-}
-
-/**
- * Compute the most-used category IDs from a set of recent expenses.
- * Counts active categories used within the last 30 days, ordered by
- * frequency. Runs in TypeScript on already-fetched data — no extra DB
- * round-trip.
- *
- * Note: if the caller passes fewer than 30 days' worth of expenses, the
- * result is based on whatever window those expenses cover.
- */
-export function computeTopCategoryIds(
-  expenses: ExpenseWithDetails[],
-  activeCategories: Category[],
-  limit = CATEGORY_TILE_COUNT
-): string[] {
-  const activeIds = new Set(activeCategories.map((c) => c.id))
-  const cutoff = format(subDays(new Date(), 30), "yyyy-MM-dd")
-
-  const counts = new Map<string, number>()
-  for (const e of expenses) {
-    if (!e.category_id) continue
-    if (!activeIds.has(e.category_id)) continue
-    if (e.expense_date < cutoff) continue
-    counts.set(e.category_id, (counts.get(e.category_id) ?? 0) + 1)
-  }
-
-  return Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([id]) => id)
 }

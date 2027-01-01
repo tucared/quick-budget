@@ -689,3 +689,45 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOLEAN) TO authenticated;
+
+-- ============================================================================
+-- SAVE CATEGORY ORDER
+-- ============================================================================
+-- Places shared categories in the order of the array. One that isn't listed keeps
+-- its place: the form lists neither the Tricount category nor inactive ones.
+CREATE OR REPLACE FUNCTION public.save_category_order(
+  p_household_id UUID,
+  p_category_ids UUID[]
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_category_ids IS NULL THEN
+    RAISE EXCEPTION 'Category ids must not be null';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM unnest(p_category_ids) AS listed(id)
+    WHERE NOT EXISTS (
+      SELECT 1 FROM categories c
+      WHERE c.id = listed.id
+        AND c.household_id = p_household_id
+        AND NOT c.exclude_from_budget_total
+    )
+  ) THEN
+    RAISE EXCEPTION 'Not a shared category of the household';
+  END IF;
+
+  UPDATE categories c
+  SET position = listed.place
+  FROM unnest(p_category_ids) WITH ORDINALITY AS listed(id, place)
+  WHERE c.id = listed.id
+    AND c.household_id = p_household_id;
+END;
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.save_category_order(UUID, UUID[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.save_category_order(UUID, UUID[]) TO authenticated;

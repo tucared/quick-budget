@@ -22,14 +22,12 @@ const leftRows = new WeakMap<ExpenseWithDetails[], ExpenseRows>()
 interface ExpensesPageClientProps {
   initialExpenses: ExpenseWithDetails[]
   initialCategories: Category[]
-  initialTopCategoryIds: string[]
   initialBudgets: { month: string; rows: BudgetSummary[] } | null
 }
 
 export function ExpensesPageClient({
   initialExpenses,
   initialCategories,
-  initialTopCategoryIds,
   initialBudgets,
 }: ExpensesPageClientProps) {
   const [state, dispatch] = useReducer(
@@ -165,7 +163,6 @@ export function ExpensesPageClient({
           <ExpenseForm
             onSaved={handleExpenseSaved}
             categories={initialCategories}
-            topCategoryIds={initialTopCategoryIds}
             initialBudgets={initialBudgets}
             externalRefreshSignal={refreshSignal}
           />

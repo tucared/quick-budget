@@ -17,6 +17,7 @@ import { ViewHeader } from "@/components/view-header"
 import { Button } from "@/components/ui/button"
 
 interface EditBudgetFormProps {
+  /** In the order to show them. */
   categories: Category[]
   householdId: string
   budgetMonth: string // yyyy-MM-dd
@@ -70,8 +71,7 @@ function EditBudgetForm({
   onSaved,
   onBack,
 }: EditBudgetFormProps) {
-  // By name, as on the budget page and in the template.
-  const [active] = useState(() => categories.filter((c) => c.is_active).sort((a, b) => a.name.localeCompare(b.name)))
+  const [active] = useState(() => categories.filter((c) => c.is_active))
   const amounts = useAmounts(() => ({
     targetCents: toCents(target?.target_amount),
     cents: Object.fromEntries(

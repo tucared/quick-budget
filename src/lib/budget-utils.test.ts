@@ -18,6 +18,8 @@ function mkBudgetRow(
     category_id: `cat-${id}`,
     category_name: `Category ${id}`,
     category_icon: "🛒",
+    category_position: null,
+    category_owner_id: null,
     budget_month: "2026-05-01",
     household_id: "hh-1",
     currency: "EUR",
@@ -61,7 +63,7 @@ describe("unallocatedPool", () => {
 })
 
 describe("emptySharedRows", () => {
-  it("lists active shared categories by name, with nothing allocated", () => {
+  it("lists active shared categories, with nothing allocated", () => {
     const category = (name: string, overrides: Partial<Category> = {}) =>
       ({ id: name, name, icon: "🛒", household_id: "hh-1", is_active: true, exclude_from_budget_total: false, ...overrides }) as Category
     const rows = emptySharedRows(
@@ -73,7 +75,7 @@ describe("emptySharedRows", () => {
       ],
       "2026-05-01"
     )
-    expect(rows.map((r) => r.category_id)).toEqual(["Dining", "Groceries"])
+    expect(rows.map((r) => r.category_id)).toEqual(["Groceries", "Dining"])
     expect(rows[0]).toMatchObject({ budget_month: "2026-05-01", allocated_amount: 0, remaining_amount: 0 })
   })
 })
