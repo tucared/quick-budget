@@ -127,8 +127,8 @@ export default function AppLayoutClient({
         {/* The main button of a view (ViewFooter) */}
         <div id={FOOTER_ID} className="shrink-0" />
 
-        {/* Bottom tab bar — hidden when mobile keyboard is open */}
-        {!isKeyboardVisible && <nav className="shrink-0 bg-card border-t">
+        {/* Bottom tab bar: stays on top of the keyboard, where the frame ends */}
+        <nav className="shrink-0 bg-card border-t">
           <div className="flex">
             {tabs.map(({ href, label, icon: Icon }) => {
               // Passkeys is opened from Settings, though its address is not under it.
@@ -154,7 +154,7 @@ export default function AppLayoutClient({
               )
             })}
           </div>
-        </nav>}
+        </nav>
       </div>
     </UserProvider>
   )
