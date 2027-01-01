@@ -209,9 +209,6 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   }
   const loadingBudget = monthBudgets === undefined
 
-  // Convert string date to Date object for DatePicker
-  const dateAsObject = expenseDate ? new Date(expenseDate + "T00:00:00") : undefined
-
   // Helper functions for tracking usage recency (timestamp-based)
   const getUsageMap = (key: string): Record<string, number> => {
     try {
@@ -600,14 +597,8 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
         <div className="flex items-center gap-3">
           <div className="flex-1">
             <DatePicker
-              date={dateAsObject}
-              onDateChange={(date) => {
-                if (date) {
-                  const picked = format(date, 'yyyy-MM-dd')
-                  setPickedDate(picked === today && !editing ? null : picked)
-                }
-              }}
-              placeholder="Select expense date"
+              value={expenseDate}
+              onValueChange={(day) => setPickedDate(day === today && !editing ? null : day)}
               aria-label="Expense date"
             />
           </div>
