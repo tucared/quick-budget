@@ -42,7 +42,7 @@ export function CategoryTileSelector({ categories, value, onValueChange }: Categ
 
   return (
     <>
-      {/* One row: four tiles, and one for "…" */}
+      {/* One row: TILE_COUNT (category-order.ts) columns, and one for "…" */}
       <div className="grid grid-cols-5 gap-1.5">
         {tiles.map((category) => (
           <button

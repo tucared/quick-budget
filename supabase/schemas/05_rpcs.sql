@@ -693,8 +693,9 @@ GRANT EXECUTE ON FUNCTION public.save_budget_template(UUID, JSONB, DECIMAL, BOOL
 -- ============================================================================
 -- SAVE CATEGORY ORDER
 -- ============================================================================
--- Places shared categories in the order of the array. One that isn't listed keeps
--- its place: the form lists neither the Tricount category nor inactive ones.
+-- Places the household's shared categories, the listed ones in the order of the
+-- array. Another, such as an inactive one, stays where it is between them: older
+-- months still show it. The Tricount category loses its place, so it comes last.
 CREATE OR REPLACE FUNCTION public.save_category_order(
   p_household_id UUID,
   p_category_ids UUID[]
@@ -721,11 +722,31 @@ BEGIN
     RAISE EXCEPTION 'Not a shared category of the household';
   END IF;
 
+  WITH slots AS (
+    SELECT c.id, listed.place,
+      row_number() OVER (ORDER BY c.position NULLS LAST, c.name, c.id) AS slot
+    FROM categories c
+    LEFT JOIN unnest(p_category_ids) WITH ORDINALITY AS listed(id, place) ON listed.id = c.id
+    WHERE c.household_id = p_household_id
+      AND NOT c.exclude_from_budget_total
+      AND NOT EXISTS (SELECT 1 FROM tricount_links l WHERE l.default_category_id = c.id)
+  ),
+  -- The listed categories share out the slots they had among themselves.
+  listed_slots AS (
+    SELECT slot, row_number() OVER (ORDER BY slot) AS nth FROM slots WHERE place IS NOT NULL
+  ),
+  listed_ids AS (
+    SELECT id, row_number() OVER (ORDER BY place) AS nth FROM slots WHERE place IS NOT NULL
+  ),
+  placed AS (
+    SELECT id, slot FROM listed_ids JOIN listed_slots USING (nth)
+    UNION ALL
+    SELECT id, slot FROM slots WHERE place IS NULL
+  )
   UPDATE categories c
-  SET position = listed.place
-  FROM unnest(p_category_ids) WITH ORDINALITY AS listed(id, place)
-  WHERE c.id = listed.id
-    AND c.household_id = p_household_id;
+  SET position = (SELECT slot FROM placed WHERE placed.id = c.id)
+  WHERE c.household_id = p_household_id
+    AND NOT c.exclude_from_budget_total;
 END;
 $$;
 

@@ -12,8 +12,8 @@ type CategoryRow = Tables['categories']['Row']
 // Base entity types derived from generated database schema
 export type User = Tables['users']['Row']
 export interface Category extends CategoryRow {
-  /** Whether only the Tricount sync files expenses under it. Undefined when the source doesn't say. */
-  isSynced?: boolean
+  /** Whether this is the Tricount category. Undefined when the source doesn't say. */
+  isTricount?: boolean
 }
 export type Expense = Tables['expenses']['Row']
 export type BudgetAllocation = Tables['budget_allocations']['Row']
@@ -64,7 +64,7 @@ export function getStorageKeys(householdId: string) {
   return {
     LAST_CATEGORY: `${prefix}:last_category`,
     LAST_CURRENCY: `${prefix}:last_currency`,
-    LAST_OVERFLOW: `${prefix}:last_overflow`,
+    PICKED_OVERFLOW: `${prefix}:picked_overflow`,
   } as const
 }
 

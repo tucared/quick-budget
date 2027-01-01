@@ -200,9 +200,9 @@ CREATE TABLE categories (
   -- The category's amount in the budget template, in base currency. NULL: none.
   -- Only shared categories have one: allowances are not part of the template.
   template_amount DECIMAL(12, 2) CHECK (template_amount > 0),
-  -- The place in the category order, from 1, written by save_category_order. NULL:
-  -- not placed, so after the placed ones, by name. That holds for a new category,
-  -- the Tricount category and every allowance.
+  -- The place in the category order, from 1, written by save_category_order, which
+  -- gives none to an allowance or the Tricount category. NULL: not placed, as a new
+  -- category, so after the placed ones, by name.
   position INTEGER,
   -- The member an allowance belongs to, set with SQL (docs/operations.md). NULL on
   -- a shared category. UNIQUE: a member has one allowance at most.

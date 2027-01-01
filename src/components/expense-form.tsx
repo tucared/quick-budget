@@ -111,11 +111,23 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, i
     if (opened?.entry.overflowCategoryId) return opened.entry.overflowCategoryId
     if (typeof window === "undefined" || !householdId) return null
     try {
-      return localStorage.getItem(getStorageKeys(householdId).LAST_OVERFLOW)
+      return localStorage.getItem(getStorageKeys(householdId).PICKED_OVERFLOW)
     } catch {
       return null
     }
   })
+
+  // Remembered at the tap and not at the save: a default nobody picked must not
+  // win from the member's own allowance later.
+  function pickOverflow(id: string) {
+    setSelectedOverflowId(id)
+    if (!storageKeys) return
+    try {
+      localStorage.setItem(storageKeys.PICKED_OVERFLOW, id)
+    } catch {
+      // localStorage might be disabled
+    }
+  }
 
   // Ref for the amount input — used to refocus after currency toggles
   const amountInputRef = useRef<AmountInputHandle | null>(null)
@@ -159,7 +171,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, i
 
   // Only the sync files under the Tricount category. One already filed there by hand shows it.
   const pickableCategories = useMemo(
-    () => categories.filter((c) => !c.isSynced || c.id === opened?.entry.categoryId),
+    () => categories.filter((c) => !c.isTricount || c.id === opened?.entry.categoryId),
     [categories, opened],
   )
 
@@ -338,16 +350,6 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, i
         return
       }
       onSaved(saved)
-
-      // Remember the chosen allowance for the next split entry, unless this split
-      // stays in a deactivated one: that would replace a preference that works.
-      if (storageKeys && allowanceCategories.some((c) => c.id === parts[1]?.category_id)) {
-        try {
-          localStorage.setItem(storageKeys.LAST_OVERFLOW, parts[1].category_id)
-        } catch {
-          // localStorage might be disabled
-        }
-      }
 
       const fallbackNotice = "Saved with an approximate exchange rate — live rate unavailable"
 
@@ -547,7 +549,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, i
                               <button
                                 type="button"
                                 key={a.id}
-                                onClick={() => setSelectedOverflowId(a.id)}
+                                onClick={() => pickOverflow(a.id)}
                                 className={`h-6 w-6 rounded text-sm border flex items-center justify-center transition-colors ${
                                   active
                                     ? "bg-primary text-primary-foreground border-primary"
