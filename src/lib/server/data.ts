@@ -83,8 +83,8 @@ export const getServerUser = cache(async (): Promise<UserData | null> => {
  * so the budget_summary view is hit once per page load instead of twice.
  * RLS filters by the caller's household — no explicit household_id needed.
  *
- * Throws on error, unlike the functions below: an empty month would prefill the
- * budget editor with zeros, and saving those deletes the month's allocations.
+ * Throws on error, unlike the functions below: an empty month would open the
+ * budget editor with zeros, and the member would type a new budget over the one there is.
  */
 export async function getBudgetAndAllowanceSummary(
   budgetMonth: string
