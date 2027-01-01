@@ -250,46 +250,33 @@ export function ExpenseListClient({
       <ExpenseDays
         monthLines
         rows={visibleItems.map((item) => {
-          if (isSplitGroup(item)) {
-            const { primary, overflow } = partitionSplitSiblings(item, categoryExcludeFlags)
-            // The two halves share everything but their category and amounts.
-            const whole = {
-              ...primary,
-              amount: Number(primary.amount) + Number(overflow.amount),
-              converted_amount: Number(primary.converted_amount) + Number(overflow.converted_amount),
-            }
-            return {
-              key: item.splitGroupId,
-              date: primary.expense_date,
-              render: (day) => (
-                <ExpenseCard
-                  expense={whole}
-                  category={primary.category_id ? categories.get(primary.category_id) : null}
-                  otherCategory={overflow.category_id ? categories.get(overflow.category_id) : null}
-                  day={day}
-                  isShowingDelete={showingDeleteId === primary.id}
-                  isDeleting={deletingIds.has(primary.id) || deletingIds.has(overflow.id)}
-                  onCardClick={handleCardClick}
-                  onEdit={onEdit}
-                  onDelete={(_id, e) => handleDelete(primary, e)}
-                />
-              ),
-            }
-          }
+          const halves = isSplitGroup(item) ? partitionSplitSiblings(item, categoryExcludeFlags) : null
+          // The two halves of a split share everything but their category and amounts:
+          // its row is the primary half with the amounts of both.
+          const expense = isSplitGroup(item) ? halves!.primary : item
+          const shown = halves
+            ? {
+                ...expense,
+                amount: Number(expense.amount) + Number(halves.overflow.amount),
+                converted_amount: Number(expense.converted_amount) + Number(halves.overflow.converted_amount),
+              }
+            : expense
+          const otherCategoryId = halves?.overflow.category_id
           return {
-            key: item.id,
-            date: item.expense_date,
+            key: isSplitGroup(item) ? item.splitGroupId : item.id,
+            date: expense.expense_date,
             render: (day) => (
               <ExpenseCard
-                expense={item}
-                category={item.category_id ? categories.get(item.category_id) : null}
+                expense={shown}
+                category={expense.category_id ? categories.get(expense.category_id) : null}
+                otherCategory={otherCategoryId ? categories.get(otherCategoryId) : null}
                 day={day}
-                isShowingDelete={showingDeleteId === item.id}
-                isDeleting={deletingIds.has(item.id)}
-                importedFrom={item.syncedFrom}
+                isShowingDelete={showingDeleteId === expense.id}
+                isDeleting={deletingIds.has(expense.id) || (!!halves && deletingIds.has(halves.overflow.id))}
+                syncedFrom={expense.syncedFrom}
                 onCardClick={handleCardClick}
                 onEdit={onEdit}
-                onDelete={(_id, e) => handleDelete(item, e)}
+                onDelete={(_id, e) => handleDelete(expense, e)}
               />
             ),
           }
