@@ -87,7 +87,7 @@ describe("computeTopCategoryIds", () => {
     expect(result).toHaveLength(2)
   })
 
-  it("defaults limit to 7 when not provided", () => {
+  it("defaults to as many as there are tiles", () => {
     const cats = Array.from({ length: 10 }, (_, i) => category(`cat-${i}`))
     // Build expenses with distinct counts: cat-0 gets 10, cat-1 gets 9, ..., cat-9 gets 1
     const expenses: ExpenseWithDetails[] = []
@@ -97,7 +97,7 @@ describe("computeTopCategoryIds", () => {
       }
     })
     const result = computeTopCategoryIds(expenses, cats)
-    expect(result).toHaveLength(7)
-    expect(result).toEqual(["cat-0", "cat-1", "cat-2", "cat-3", "cat-4", "cat-5", "cat-6"])
+    expect(result).toHaveLength(5)
+    expect(result).toEqual(["cat-0", "cat-1", "cat-2", "cat-3", "cat-4"])
   })
 })
