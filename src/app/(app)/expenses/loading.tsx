@@ -8,9 +8,11 @@ export default function ExpensesLoading() {
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-9 w-24" />
       </div>
-      <div className="space-y-2">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-12 w-full" />
+      <div className="divide-y divide-border">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div key={i} className="h-[46px] px-1 pt-1.5">
+            <Skeleton className="h-5 w-full" />
+          </div>
         ))}
       </div>
     </main>
