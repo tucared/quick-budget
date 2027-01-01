@@ -54,7 +54,7 @@ export function isSplitGroup(item: ExpenseListItem): item is SplitGroup {
 }
 
 /** How many categories the expense form shows as tiles, beside "…": one row. */
-export const CATEGORY_TILES = 5
+export const CATEGORY_TILE_COUNT = 5
 
 // Local storage keys for remembering defaults, namespaced by household
 export function getStorageKeys(householdId: string) {

@@ -5,7 +5,7 @@ import { partitionBudgetSummary } from "@/lib/budget-utils"
 import { fetchExpensePage, fetchMonthlyExpenses } from "@/lib/client/data"
 import { verifyAccessToken } from "@/lib/server/jwt-verify"
 import { readLedger } from "@/lib/tricount/ledger"
-import { CATEGORY_TILES } from "@/lib/types"
+import { CATEGORY_TILE_COUNT } from "@/lib/types"
 import type {
   BudgetSummary,
   Category,
@@ -244,7 +244,7 @@ export async function getTricountLinkBalances(): Promise<Record<string, Tricount
 export function computeTopCategoryIds(
   expenses: ExpenseWithDetails[],
   activeCategories: Category[],
-  limit = CATEGORY_TILES
+  limit = CATEGORY_TILE_COUNT
 ): string[] {
   const activeIds = new Set(activeCategories.map((c) => c.id))
   const cutoff = format(subDays(new Date(), 30), "yyyy-MM-dd")
