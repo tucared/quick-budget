@@ -48,6 +48,8 @@ interface CategoryTileSelectorProps {
   value?: string
   onValueChange: (value: string) => void
   allOptions: GroupedOption[]
+  /** PROTOTYPE: five tiles and "…" in one row. */
+  oneRow?: boolean
 }
 
 export function CategoryTileSelector({
@@ -56,16 +58,17 @@ export function CategoryTileSelector({
   value,
   onValueChange,
   allOptions,
+  oneRow = false,
 }: CategoryTileSelectorProps) {
   const [otherOpen, setOtherOpen] = React.useState(false)
 
   // Get up to 5 tile categories from the ranked list
   const tileCategories = React.useMemo(() => {
     return topCategoryIds
-      .slice(0, 7)
+      .slice(0, oneRow ? 5 : 7)
       .map((id) => categories.find((c) => c.id === id))
       .filter((c): c is Category => c != null)
-  }, [topCategoryIds, categories])
+  }, [topCategoryIds, categories, oneRow])
 
   // Group options for the "Other" dialog (same logic as GroupedCombobox)
   const groupedOptions = React.useMemo(() => {
@@ -89,7 +92,7 @@ export function CategoryTileSelector({
 
   return (
     <>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className={cn("grid gap-1.5", oneRow ? "grid-cols-6" : "grid-cols-4")}>
         {tileCategories.map((category) => (
           <button
             key={category.id}

@@ -22,6 +22,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value"
 import { useMonthBudgets } from "@/lib/hooks/use-month-budgets"
 import { useSaveError } from "@/lib/hooks/use-save-error"
 import { ViewFooter } from "@/components/view-footer"
+import { PrototypeForm, useVariant, type FormPieces } from "@/components/expense-form-prototype"
 
 // Settles while typing. Nothing shows at once: after a save, the budget already has
 // the amount, which would count twice meanwhile.
@@ -60,6 +61,9 @@ interface ExpenseFormProps {
  */
 export function ExpenseForm({ categories: currentCategories, onSaved, editing, topCategoryIds, initialBudgets = null, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
+  // PROTOTYPE: the layout of a new expense. An opened one keeps today's.
+  const asked = useVariant()
+  const variant = editing ? "now" : asked
   // The household's accounting + secondary currency drive the form's currency
   // toggle, conversion target, and all displayed amounts. Default to EUR/BRL
   // without a user.
@@ -313,6 +317,19 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
     }
 
     const data = result.data
+
+    // PROTOTYPE: a new expense is not saved. Show what a save looks like.
+    if (!editing) {
+      setShowSuccess(true)
+      if (successTimerRef.current) clearTimeout(successTimerRef.current)
+      successTimerRef.current = setTimeout(() => setShowSuccess(false), 1500)
+      setCentsRaw(0)
+      setDescription("")
+      setApplyCap(true)
+      amountInputRef.current?.focus()
+      return
+    }
+
     setLoading(true)
 
     if (!householdId) {
@@ -436,8 +453,9 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
     }
   }
 
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="space-y-3">
+  const pieces: FormPieces = {
+    notices: (
+    <>
       {error && (
         <div className="p-3 text-sm text-destructive bg-destructive/10 rounded-md">
           {error}
@@ -449,7 +467,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           {rateWarning}
         </div>
       )}
-
+    </>
+  ),
+    amount: (
+    <>
       {/* Amount - hero cents-first input with inline currency toggle */}
       <div>
         <AmountInputWithCurrency
@@ -468,8 +489,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           <p className="text-sm text-destructive mt-1">{formErrors.amount}</p>
         )}
       </div>
-
-      {/* Category - tile grid for quick selection */}
+    </>
+  ),
+    categories: (oneRow) => (
+    <>
       <div aria-label="Category">
         <CategoryTileSelector
           categories={categories}
@@ -477,12 +500,18 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           value={categoryId}
           onValueChange={(value) => setCategoryId(value)}
           allOptions={getCategoryOptions()}
+          oneRow={oneRow}
         />
         {formErrors.category_id && (
           <p className="text-sm text-destructive mt-1.5">
             {formErrors.category_id}
           </p>
         )}
+      </div>
+    </>
+  ),
+    budgets: (
+    <>
         {/* Budget status preview - compact, labelled bar(s) sit directly under
             the category tiles for immediate feedback. When the amount exceeds a
             category's cap, an explicit labelled control between the bars lets
@@ -568,8 +597,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
             </div>
           </div>
         </div>
-      </div>
-
+    </>
+  ),
+    description: (
+    <>
       {/* Description (optional) */}
       <div>
         <Textarea
@@ -579,6 +610,13 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           className="min-h-0 resize-none overflow-hidden"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
+          // PROTOTYPE: Enter closes the keyboard, instead of a new line.
+          enterKeyHint={variant === "now" ? undefined : "done"}
+          onKeyDown={(e) => {
+            if (variant === "now" || e.key !== "Enter") return
+            e.preventDefault()
+            e.currentTarget.blur()
+          }}
           onInput={(e) => {
             const el = e.currentTarget
             el.style.height = "auto"
@@ -591,7 +629,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           </p>
         )}
       </div>
-
+    </>
+  ),
+    date: (
+    <>
       {/* Date + Cash checkbox inline */}
       <div>
         <div className="flex items-center gap-3">
@@ -618,7 +659,10 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           </p>
         )}
       </div>
-
+    </>
+  ),
+    save: (
+    <>
       {editing ? (
         <ViewFooter>
           {/* Saved, but kept open for the rate notice. This form still holds the
@@ -631,7 +675,8 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
         <>
           {/* Submit Button - Large touch target for mobile */}
           <Button
-            type="submit"
+            type="button"
+            onClick={onSubmit}
             className="w-full h-11 text-base font-semibold transition-colors"
             disabled={loading || showSuccess}
           >
@@ -651,6 +696,13 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
           </div>
         </>
       )}
+    </>
+  ),
+  }
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="space-y-3">
+      <PrototypeForm variant={variant} pieces={pieces} />
     </form>
   )
 }
