@@ -61,13 +61,13 @@ export function DatePicker({
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0">
-        {/* Quick picks section */}
-        <div className="p-3 space-y-1 border-b">
+        {/* Quick picks section. On one line: on a phone, a taller popover runs off the screen. */}
+        <div className="p-3 flex gap-1 border-b">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            className="w-full justify-start font-normal"
+            className="flex-1 font-normal"
             onClick={() => handleQuickPick(0)}
           >
             Today
@@ -76,19 +76,10 @@ export function DatePicker({
             type="button"
             variant="ghost"
             size="sm"
-            className="w-full justify-start font-normal"
+            className="flex-1 font-normal"
             onClick={() => handleQuickPick(1)}
           >
             Yesterday
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start font-normal"
-            onClick={() => handleQuickPick(2)}
-          >
-            2 days ago
           </Button>
         </div>
 
