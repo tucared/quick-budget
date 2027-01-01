@@ -12,7 +12,7 @@
 //
 // CLIENT DATA LAYER (src/lib/client/data.ts): Pass-through. Return the raw
 // { data, error } tuple from Supabase unchanged. Callers (e.g.
-// budget-page-content.tsx) are responsible for checking .error and calling
+// use-budget-month.ts) are responsible for checking .error and calling
 // getErrorMessage() before surfacing it to the user. Do not swallow errors
 // here — the consumer decides what to do with them.
 //
