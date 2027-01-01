@@ -12,7 +12,7 @@ import type {
 } from "@/lib/types"
 
 // What client components load again on realtime / mutation success. The server loads
-// the expenses with these same functions. The budget summary and the target have their
+// the expenses and categories with these same functions. The budget summary and the target have their
 // counterparts in src/lib/server/data.ts: keep those two in sync. RLS limits every
 // query to the household; some take a householdId as well, for clarity.
 

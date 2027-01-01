@@ -16,10 +16,10 @@
 // getErrorMessage() before surfacing it to the user. Do not swallow errors
 // here — the consumer decides what to do with them.
 //
-// MUTATION LAYER (dialogs and forms): Surface immediately. Destructure
+// MUTATION LAYER (forms): Surface immediately. Destructure
 // { error } from the Supabase call, then: if (error) { setError(getErrorMessage(error)); return }.
 // Always use getErrorMessage() — never hardcode strings or bypass it in catch
-// blocks. Keep the dialog/form open on error so the user can retry.
+// blocks. Keep the form open on error so the user can retry.
 
 type ErrorType = "auth" | "validation" | "network" | "database" | "unknown"
 

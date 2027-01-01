@@ -102,6 +102,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Failed to save Tricount link" }, { status: 500 })
   }
 
+  // Without a link it was an ordinary category, and may have been given a place.
+  // No reason to fail the link: saving the category order clears it too.
+  const { error: placeError } = await supabase.from("categories").update({ position: null }).eq("id", categoryId)
+  if (placeError) console.error("Failed to clear the Tricount category's place:", placeError)
+
   return NextResponse.json({ link })
 }
 
