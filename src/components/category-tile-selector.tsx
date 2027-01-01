@@ -33,7 +33,7 @@ export function CategoryTileSelector({ categories, value, onValueChange }: Categ
     else if (tile.right > view.right) row.current.scrollBy({ left: tile.right - view.right })
   }, [value])
 
-  const tile = (category: Category, className: string) => (
+  const tile = (category: Category, className?: string) => (
     <button
       key={category.id}
       ref={category.id === value && category !== own ? picked : undefined}
@@ -55,17 +55,28 @@ export function CategoryTileSelector({ categories, value, onValueChange }: Categ
   )
 
   return (
-    <div className="flex gap-1.5">
-      {/* Four and a half tiles wide: the cut one shows that there are more. Fewer fill the row. */}
+    <div className="grid grid-cols-6 gap-1.5">
+      {/* Shows whole tiles only, and stops between them after a swipe. Fewer fill the row. */}
       <div
         ref={row}
-        className="flex flex-1 min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain motion-safe:scroll-smooth [scrollbar-width:none]"
+        className={cn(
+          "flex min-w-0 gap-1.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory motion-safe:scroll-smooth [scrollbar-width:none]",
+          own ? "col-span-5" : "col-span-6"
+        )}
       >
         {categories
           .filter((c) => c !== own)
-          .map((c) => tile(c, "grow shrink-0 basis-[calc((100%-4*0.375rem)/4.5)]"))}
+          .map((c) =>
+            tile(
+              c,
+              cn(
+                "snap-start grow shrink-0",
+                own ? "basis-[calc((100%-4*0.375rem)/5)]" : "basis-[calc((100%-5*0.375rem)/6)]"
+              )
+            )
+          )}
       </div>
-      {own && tile(own, "w-14 shrink-0")}
+      {own && tile(own)}
     </div>
   )
 }
