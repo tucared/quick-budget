@@ -7,8 +7,8 @@ import { getScroller } from "@/lib/app-shell"
 import { isSplitGroup } from "@/lib/types"
 import { groupSplitSiblings, partitionSplitSiblings } from "@/lib/split-utils"
 import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
-import { ExpenseCard, SplitExpenseCard } from "@/components/expense-card"
-import { ExpenseDay } from "@/components/expense-day"
+import { ExpenseCard } from "@/components/expense-card"
+import { ExpenseDays } from "@/components/expense-days"
 import { Input } from "@/components/ui/input"
 import { EXPENSE_COLUMNS, withSyncedFrom } from "@/lib/client/data"
 import { createClient } from "@/lib/supabase"
@@ -175,20 +175,6 @@ export function ExpenseListClient({
     [visibleExpenses],
   )
 
-  // Group items by date (using the primary row's date for split groups).
-  const groupedItems: { date: string; items: ExpenseListItem[] }[] = []
-  const seenDates = new Map<string, number>()
-
-  for (const item of visibleItems) {
-    const sampleExpense = isSplitGroup(item) ? item.siblings[0] : item
-    const dateKey = sampleExpense.expense_date
-    if (!seenDates.has(dateKey)) {
-      seenDates.set(dateKey, groupedItems.length)
-      groupedItems.push({ date: dateKey, items: [] })
-    }
-    groupedItems[seenDates.get(dateKey)!].items.push(item)
-  }
-
   const isEmpty = visibleItems.length === 0
 
   return (
@@ -261,43 +247,54 @@ export function ExpenseListClient({
         <div className="text-center py-8 text-sm text-muted-foreground">Searching…</div>
       )}
 
-      {groupedItems.map(({ date, items }) => (
-        <ExpenseDay key={date} date={date}>
-            {items.map((item) => {
-              if (isSplitGroup(item)) {
-                const { primary, overflow } = partitionSplitSiblings(item, categoryExcludeFlags)
-                const isAnyDeleting = deletingIds.has(primary.id) || deletingIds.has(overflow.id)
-                return (
-                  <SplitExpenseCard
-                    key={item.splitGroupId}
-                    primary={primary}
-                    overflow={overflow}
-                    primaryCategory={primary.category_id ? categories.get(primary.category_id) : null}
-                    overflowCategory={overflow.category_id ? categories.get(overflow.category_id) : null}
-                    isShowingDelete={showingDeleteId === primary.id}
-                    isDeleting={isAnyDeleting}
-                    onCardClick={handleCardClick}
-                    onEdit={onEdit}
-                    onDelete={(_id, e) => handleDelete(primary, e)}
-                  />
-                )
-              }
-              return (
+      <ExpenseDays
+        monthLines
+        rows={visibleItems.map((item) => {
+          if (isSplitGroup(item)) {
+            const { primary, overflow } = partitionSplitSiblings(item, categoryExcludeFlags)
+            // The two halves share everything but their category and amounts.
+            const whole = {
+              ...primary,
+              amount: Number(primary.amount) + Number(overflow.amount),
+              converted_amount: Number(primary.converted_amount) + Number(overflow.converted_amount),
+            }
+            return {
+              key: item.splitGroupId,
+              date: primary.expense_date,
+              render: (day) => (
                 <ExpenseCard
-                  key={item.id}
-                  expense={item}
-                  category={item.category_id ? categories.get(item.category_id) : null}
-                  isShowingDelete={showingDeleteId === item.id}
-                  isDeleting={deletingIds.has(item.id)}
-                  importedFrom={item.syncedFrom}
+                  expense={whole}
+                  category={primary.category_id ? categories.get(primary.category_id) : null}
+                  otherCategory={overflow.category_id ? categories.get(overflow.category_id) : null}
+                  day={day}
+                  isShowingDelete={showingDeleteId === primary.id}
+                  isDeleting={deletingIds.has(primary.id) || deletingIds.has(overflow.id)}
                   onCardClick={handleCardClick}
                   onEdit={onEdit}
-                  onDelete={(_id, e) => handleDelete(item, e)}
+                  onDelete={(_id, e) => handleDelete(primary, e)}
                 />
-              )
-            })}
-        </ExpenseDay>
-      ))}
+              ),
+            }
+          }
+          return {
+            key: item.id,
+            date: item.expense_date,
+            render: (day) => (
+              <ExpenseCard
+                expense={item}
+                category={item.category_id ? categories.get(item.category_id) : null}
+                day={day}
+                isShowingDelete={showingDeleteId === item.id}
+                isDeleting={deletingIds.has(item.id)}
+                importedFrom={item.syncedFrom}
+                onCardClick={handleCardClick}
+                onEdit={onEdit}
+                onDelete={(_id, e) => handleDelete(item, e)}
+              />
+            ),
+          }
+        })}
+      />
 
       {!isSearchMode && hasMore && (
         <div ref={sentinelRef} className="py-4 text-center">

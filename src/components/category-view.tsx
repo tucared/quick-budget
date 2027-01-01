@@ -7,7 +7,7 @@ import { useExpenseDelete } from "@/lib/hooks/use-expense-delete"
 import { Button } from "@/components/ui/button"
 import { BurndownChart } from "@/components/burndown-chart"
 import { ExpenseCard } from "@/components/expense-card"
-import { ExpenseDay } from "@/components/expense-day"
+import { ExpenseDays } from "@/components/expense-days"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
 import { ViewHeader } from "@/components/view-header"
 import { useCurrency } from "@/lib/contexts/user-context"
@@ -46,14 +46,20 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
   })
 
   const category = categories.find((c) => c.id === budget.category_id)
-  const days = useMemo(() => {
-    const byDate = new Map<string, ExpenseWithDetails[]>()
-    for (const expense of allExpenses) {
-      if (expense.category_id !== budget.category_id || deletedIds.has(expense.id)) continue
-      byDate.set(expense.expense_date, [...(byDate.get(expense.expense_date) ?? []), expense])
-    }
-    return [...byDate].sort(([a], [b]) => b.localeCompare(a))
-  }, [budget.category_id, allExpenses, deletedIds])
+  const expenses = useMemo(
+    () =>
+      allExpenses
+        .filter((e) => e.category_id === budget.category_id && !deletedIds.has(e.id))
+        .sort((a, b) => b.expense_date.localeCompare(a.expense_date)),
+    [budget.category_id, allExpenses, deletedIds],
+  )
+
+  // The category of the other half of a split, which this list doesn't show.
+  const otherCategory = (expense: ExpenseWithDetails) => {
+    if (!expense.split_group_id) return null
+    const other = allExpenses.find((e) => e.split_group_id === expense.split_group_id && e.id !== expense.id)
+    return categories.find((c) => c.id === other?.category_id)
+  }
 
   return (
     <>
@@ -80,27 +86,29 @@ export function CategoryView({ budget, budgetMonth, allExpenses, categories, onB
           {deleteError && (
             <div className="mb-3 p-3 text-sm text-destructive bg-destructive/10 rounded-md">{deleteError}</div>
           )}
-          {days.length === 0 && (
+          {expenses.length === 0 && (
             <p className="text-sm text-center py-8 text-muted-foreground">No expenses in this category for this month</p>
           )}
-          {days.map(([date, expenses]) => (
-            <ExpenseDay key={date} date={date}>
-              {expenses.map((expense) => (
+          <ExpenseDays
+            rows={expenses.map((expense) => ({
+              key: expense.id,
+              date: expense.expense_date,
+              render: (day) => (
                 <ExpenseCard
-                  key={expense.id}
                   expense={expense}
                   category={category}
+                  otherCategory={otherCategory(expense)}
+                  day={day}
                   isShowingDelete={showingDeleteId === expense.id}
                   isDeleting={deletingIds.has(expense.id)}
-                  showSplitBadge
                   importedFrom={expense.syncedFrom}
                   onCardClick={handleCardClick}
                   onEdit={onEditExpense}
                   onDelete={(_id, e) => handleDelete(expense, e)}
                 />
-              ))}
-            </ExpenseDay>
-          ))}
+              ),
+            }))}
+          />
         </div>
       </div>
     </>

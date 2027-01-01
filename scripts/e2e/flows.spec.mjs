@@ -118,7 +118,7 @@ test("Expense above the cap overflows to an allowance", async ({ page, db, descr
   await addExpense(page, { digits: "2550", category: "Dining Out", description })
   const card = expenseCard(page, description)
   await expect(card).toContainText("€25,50")
-  await expect(card).toContainText("Allowance")
+  await expect(card.getByRole("img", { name: /Split with .*Allowance/ })).toBeVisible()
 
   const [overflow, capped] = await savedRows(db, description)
   expect(capped).toMatchObject({ converted_amount: 10, categories: { name: "Dining Out" } })

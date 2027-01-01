@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
-import { dayLabel, isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate, todayIn } from "@/lib/date-utils"
+import { dayMarks, isValidIsoDate, monthPrefix, nextMonthString, parseLocalDate, todayIn } from "@/lib/date-utils"
 
-describe("dayLabel", () => {
-  it("names today and yesterday, also across a month and a year", () => {
-    expect(dayLabel("2026-05-12", "2026-05-12", "PPP")).toBe("Today")
-    expect(dayLabel("2026-04-30", "2026-05-01", "PPP")).toBe("Yesterday")
-    expect(dayLabel("2025-12-31", "2026-01-01", "PPP")).toBe("Yesterday")
+describe("dayMarks", () => {
+  const marks = (dates: string[], today = "2026-05-12") => dayMarks(dates, today)
+
+  it("names a day on its first row only", () => {
+    expect(marks(["2026-05-12", "2026-05-12", "2026-05-08"]).map((m) => m.day)).toEqual(["Tue 12", null, "Fri 8"])
   })
 
-  it("gives the date of any other day, tomorrow included", () => {
-    expect(dayLabel("2026-05-10", "2026-05-12", "EEE, MMM d")).toBe("Sun, May 10")
-    expect(dayLabel("2026-05-13", "2026-05-12", "EEE, MMM d")).toBe("Wed, May 13")
+  it("names a month where the list moves into it", () => {
+    expect(marks(["2026-05-01", "2026-04-30", "2026-04-02"]).map((m) => m.month)).toEqual([null, "April", null])
+  })
+
+  it("names the month of the first row when it isn't today's", () => {
+    expect(marks(["2026-04-30"])[0].month).toBe("April")
+  })
+
+  it("adds the year of another year", () => {
+    expect(marks(["2026-01-03", "2025-12-31"], "2026-01-05").map((m) => m.month)).toEqual([null, "December 2025"])
   })
 })
 

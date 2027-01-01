@@ -5,7 +5,7 @@
 // for users west of UTC. Subsequent .getMonth()/format()/startOfMonth() calls
 // then operate in local time and read back the wrong month.
 
-import { format, isSameDay, subDays } from "date-fns"
+import { format } from "date-fns"
 
 /**
  * Parse a "yyyy-MM-dd" string into a Date at LOCAL midnight on that calendar
@@ -48,11 +48,28 @@ export function isValidIsoDate(s: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
 }
 
-/** What to call a day: "Today", "Yesterday", or its date in a date-fns pattern. */
-export function dayLabel(day: string, today: string, pattern: string): string {
-  if (day === today) return "Today"
-  const date = parseLocalDate(day)
-  return isSameDay(date, subDays(parseLocalDate(today), 1)) ? "Yesterday" : format(date, pattern)
+/** What stands beside one row of a list of expenses, newest first. */
+export interface DayMark {
+  /** "Fri 10", on the first row of a day. */
+  day: string | null
+  /** The month's name above this row, where the list moves into another month. With the year when it isn't today's. */
+  month: string | null
+}
+
+/**
+ * The marks of a list, from the dates of its rows in order. The first row has a
+ * month only when that isn't today's.
+ */
+export function dayMarks(dates: string[], today: string): DayMark[] {
+  return dates.map((date, i) => {
+    const previous = dates[i - 1]
+    const newMonth = monthPrefix(date) !== monthPrefix(previous ?? today)
+    const sameYear = date.slice(0, 4) === today.slice(0, 4)
+    return {
+      day: date === previous ? null : format(parseLocalDate(date), "EEE d"),
+      month: newMonth ? format(parseLocalDate(date), sameYear ? "MMMM" : "MMMM yyyy") : null,
+    }
+  })
 }
 
 /** Holds the device's IANA time zone, for the server. Set by TodayProvider. */
