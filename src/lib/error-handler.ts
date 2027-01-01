@@ -6,9 +6,9 @@
 // console.error and return [] or null. The page renders with empty data rather
 // than crashing. This is intentional for a household app where a transient DB
 // error should degrade gracefully rather than show an error page. Exceptions, where
-// a fallback would be saved: getBudgetAndAllowanceSummary throws, because its rows
-// prefill the budget editor and an empty month saved from there deletes the
-// allocations, and getServerUser throws without the household's currencies.
+// a fallback leads to wrong data being saved: getBudgetAndAllowanceSummary throws,
+// because the budget editor would open with zeros and the member would type a new
+// budget over the one there is, and getServerUser throws without the household's currencies.
 //
 // CLIENT DATA LAYER (src/lib/client/data.ts): Pass-through. Return the raw
 // { data, error } tuple from Supabase unchanged. Callers (e.g.

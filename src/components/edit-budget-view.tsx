@@ -38,9 +38,10 @@ interface EditBudgetViewProps extends EditBudgetFormProps {
 }
 
 /**
- * Sets the month's target and allocations. The form copies the amounts and its Save
- * writes them all, so it waits for the newest. Once it is there it stays: a reload
- * must not overwrite what is being typed.
+ * Sets the month's target and allocations. The form copies the amounts, and its Save
+ * writes those that were changed. It waits for the newest, so that the member doesn't
+ * change old ones. Once it is there it stays: a reload must not overwrite what is
+ * being typed.
  */
 export function EditBudgetView({ stale, failed, ...form }: EditBudgetViewProps) {
   const [ready, setReady] = useState(!stale)
@@ -71,15 +72,13 @@ function EditBudgetForm({
 }: EditBudgetFormProps) {
   // By name, as on the budget page and in the template.
   const [active] = useState(() => categories.filter((c) => c.is_active).sort((a, b) => a.name.localeCompare(b.name)))
-  // Without one, 0 says nothing: the other member may have set one since.
-  const [hadTarget] = useState(!!target)
   const amounts = useAmounts(() => ({
     targetCents: toCents(target?.target_amount),
     cents: Object.fromEntries(
       active.map((c) => [c.id, toCents(allocations.find((a) => a.category_id === c.id)?.allocated_amount)])
     ),
   }))
-  const { targetCents, cents, setTargetCents, setCents } = amounts
+  const { setTargetCents, setCents } = amounts
   const [saving, setSaving] = useState(false)
   const [error, setError] = useSaveError()
 
@@ -99,11 +98,12 @@ function EditBudgetForm({
     setSaving(true)
     setError("")
     onSaving()
+    const changes = amounts.changes()
     const { error: failed } = await createClient().rpc("save_budget", {
       p_household_id: householdId,
       p_budget_month: budgetMonth,
-      p_allocations: active.map((c) => ({ category_id: c.id, amount: cents[c.id] / 100 })),
-      ...(targetCents > 0 ? { p_target_amount: targetCents / 100 } : { p_clear_target: hadTarget }),
+      p_allocations: changes.amounts,
+      ...changes.target,
     })
     onSaved()
     if (failed) {

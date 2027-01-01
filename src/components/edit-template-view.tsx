@@ -49,25 +49,17 @@ function TemplateForm({ template, householdId, onBack }: EditTemplateViewProps &
     targetCents: toCents(template.targetAmount),
     cents: Object.fromEntries(template.categories.map((c) => [c.id, toCents(c.template_amount)])),
   }))
-  const { initial, targetCents, cents } = amounts
   const [saving, setSaving] = useState(false)
   const [error, setError] = useSaveError()
 
-  // Only what was changed is saved: the rest stays as the other member may have set it since.
   async function save() {
     setSaving(true)
     setError("")
-    const changed = template.categories.filter((c) => cents[c.id] !== initial.cents[c.id])
-    const target =
-      targetCents === initial.targetCents
-        ? {}
-        : targetCents > 0
-          ? { p_target_amount: targetCents / 100 }
-          : { p_clear_target: true }
+    const changes = amounts.changes()
     const { error: failed } = await createClient().rpc("save_budget_template", {
       p_household_id: householdId,
-      p_amounts: changed.map((c) => ({ category_id: c.id, amount: cents[c.id] / 100 })),
-      ...target,
+      p_amounts: changes.amounts,
+      ...changes.target,
     })
     if (failed) {
       setError(getErrorMessage(failed))

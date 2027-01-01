@@ -101,8 +101,8 @@ export function BudgetPageContent({
 
   // Other amounts than the ones held: another month, a refresh, or a page Next kept.
   // Take them while rendering, not in an effect: those run after the new month is on
-  // screen, and the budget editor would copy the old month's amounts and save them
-  // under the new one.
+  // screen, and the budget editor would copy the old month's amounts into the
+  // new one.
   if (state.budgetMonth !== budgetMonth) {
     setState({ ...fromServer, order: openedAnother(state.order, kept), error: "" })
   } else if (state.initialBudgets !== initialBudgets) {
