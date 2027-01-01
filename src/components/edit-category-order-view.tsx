@@ -41,7 +41,7 @@ export function EditCategoryOrderView({ householdId, onBack }: EditCategoryOrder
       {categories ? (
         <OrderForm
           // The Tricount category can't be picked in the expense form, and stays last.
-          initial={categories.filter((c) => !c.exclude_from_budget_total && !c.isSynced)}
+          initial={categories.filter((c) => !c.exclude_from_budget_total && !c.isTricount)}
           tileCount={sharedTileCount(categories, userId)}
           householdId={householdId}
           onBack={onBack}

@@ -61,7 +61,7 @@ export async function fetchCategories(
   if (error || !data) return { data: null, error }
 
   const categories = (data as (Category & { tricount_links: { id: string }[] })[]).map(
-    ({ tricount_links: links, ...category }) => ({ ...category, isSynced: links.length > 0 })
+    ({ tricount_links: links, ...category }) => ({ ...category, isTricount: links.length > 0 })
   )
   return { data: orderCategories(categories, userId), error: null }
 }

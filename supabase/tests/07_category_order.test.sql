@@ -40,10 +40,19 @@ SELECT set_config('request.jwt.claims', (private.custom_access_token_hook(
 SET LOCAL ROLE authenticated;
 
 SELECT pg_temp.save('a0000000-0000-0000-0000-00000000000c', 'a0000000-0000-0000-0000-00000000000d');
-SELECT is(pg_temp.placed(), 'Groceries 1, Dining 2', 'save places the categories in the order given');
+SELECT is(pg_temp.placed(), 'Groceries 1, Dining 2, New 3', 'save places the categories in the order given');
 
 SELECT pg_temp.save('a0000000-0000-0000-0000-00000000000d', 'a0000000-0000-0000-0000-00000000000c');
-SELECT is(pg_temp.placed(), 'Dining 1, Groceries 2', 'and again in another order');
+SELECT is(pg_temp.placed(), 'Dining 1, Groceries 2, New 3', 'and again in another order');
+
+UPDATE categories SET is_active = FALSE WHERE name = 'Groceries';
+SELECT pg_temp.save('a0000000-0000-0000-0000-00000000000f', 'a0000000-0000-0000-0000-00000000000d');
+SELECT is(pg_temp.placed(), 'New 1, Groceries 2, Dining 3', 'a category not listed stays where it is');
+
+INSERT INTO tricount_links (household_id, public_identifier_token, default_category_id)
+  VALUES ('a0000000-0000-0000-0000-000000000000', 'token', 'a0000000-0000-0000-0000-00000000000f');
+SELECT pg_temp.save('a0000000-0000-0000-0000-00000000000f', 'a0000000-0000-0000-0000-00000000000d');
+SELECT is(pg_temp.placed(), 'Groceries 1, Dining 2', 'the Tricount category gets no place');
 
 SELECT throws_ok($$SELECT pg_temp.save('a0000000-0000-0000-0000-00000000000e')$$,
   'Not a shared category of the household');
