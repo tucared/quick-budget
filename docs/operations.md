@@ -40,7 +40,7 @@ There is no signup in the app, so you create the user in Supabase. This needs th
 
 ## Set the owner of an allowance
 
-Each member sees their own allowance first, and it gets a tile in the expense form. The app has no screen for this, so run it in the project's SQL Editor, once per member:
+Each member sees their own allowance first, and it has a fixed place in the expense form. The app has no screen for this, so run it in the project's SQL Editor, once per member:
 
 ```sql
 UPDATE categories

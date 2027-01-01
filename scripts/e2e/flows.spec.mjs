@@ -61,8 +61,7 @@ const test = base.extend({
 
 async function addExpense(page, { digits, currency, category, description }) {
   await page.goto("/expenses")
-  await page.getByRole("button", { name: "Other", exact: true }).click()
-  await page.getByRole("option", { name: category }).click()
+  await page.getByRole("group", { name: "Category" }).getByRole("button", { name: category, exact: true }).click()
   if (currency) await page.getByRole("button", { name: currency, exact: true }).click()
   await page.getByLabel("Amount", { exact: true }).fill(digits)
   await page.getByPlaceholder("Expense description").fill(description)
