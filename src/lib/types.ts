@@ -7,9 +7,14 @@ import type { Database } from './database.types'
 type Tables = Database['public']['Tables']
 type Views = Database['public']['Views']
 
+type CategoryRow = Tables['categories']['Row']
+
 // Base entity types derived from generated database schema
 export type User = Tables['users']['Row']
-export type Category = Tables['categories']['Row']
+export interface Category extends CategoryRow {
+  /** Whether only the Tricount sync files expenses under it. Undefined when the source doesn't say. */
+  isSynced?: boolean
+}
 export type Expense = Tables['expenses']['Row']
 export type BudgetAllocation = Tables['budget_allocations']['Row']
 export type MonthlyBudgetTarget = Tables['monthly_budget_targets']['Row']
@@ -53,16 +58,12 @@ export function isSplitGroup(item: ExpenseListItem): item is SplitGroup {
   return (item as SplitGroup).splitGroupId !== undefined
 }
 
-/** How many categories the expense form shows as tiles, beside "…": one row. */
-export const CATEGORY_TILE_COUNT = 5
-
 // Local storage keys for remembering defaults, namespaced by household
 export function getStorageKeys(householdId: string) {
   const prefix = `qb:${householdId}`
   return {
     LAST_CATEGORY: `${prefix}:last_category`,
     LAST_CURRENCY: `${prefix}:last_currency`,
-    CATEGORY_USAGE: `${prefix}:category_usage`,
     LAST_OVERFLOW: `${prefix}:last_overflow`,
   } as const
 }

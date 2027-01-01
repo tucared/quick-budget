@@ -24,8 +24,12 @@ _Avoid_: Envelope, bucket
 A category whose allocation counts toward the household's monthly budget ("our spending").
 _Avoid_: Regular category, joint category
 
+**Category order**:
+The order in which a household lists its shared categories, the same for every member. A category without a place in it comes last. Allowances are not part of it: each member sees their own first.
+_Avoid_: Ranking, sorting, priority
+
 **Allowance**:
-A category belonging to one member for personal spending, kept outside the monthly budget total. It stands on its own: no money moves between it and another category.
+A category belonging to one member for personal spending, kept outside the monthly budget total. A member has one at most. It stands on its own: no money moves between it and another category.
 _Avoid_: Personal category, pocket money
 
 **Allocation**:
@@ -124,7 +128,7 @@ The portion of a Tricount entry attributable to participants mapped to household
 _Avoid_: Our part, split
 
 **Tricount category**:
-The built-in shared category populated only by the sync.
+The built-in shared category populated only by the sync: no one picks it when logging an expense. It has no place in the category order.
 _Avoid_: Trip category
 
 **Synced expense**:

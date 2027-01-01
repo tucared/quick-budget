@@ -13,7 +13,7 @@ import { capAfterPicking, openExpense, planExpense } from "@/lib/expense-plan"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { CategoryBudgetCard } from "@/components/category-budget-card"
-import { CategoryTileSelector, buildCategoryOptions } from "@/components/category-tile-selector"
+import { CategoryTileSelector } from "@/components/category-tile-selector"
 import { AmountInputWithCurrency, type AmountInputHandle } from "@/components/amount-input-with-currency"
 import { DatePicker } from "@/components/ui/date-picker"
 import { useToday } from "@/lib/contexts/today-context"
@@ -31,6 +31,7 @@ function useBarAmount(amount: number) {
 }
 
 interface ExpenseFormProps {
+  /** In the order to show them. */
   categories: Category[]
   /** What the form wrote. */
   onSaved: (rows: Expense[]) => void
@@ -42,8 +43,6 @@ interface ExpenseFormProps {
     /** The person is finished with this expense. */
     onDone: () => void
   }
-  /** The categories to put on the tiles first, the most used first. */
-  topCategoryIds?: string[]
   /** The server's current month, so the first bar needs no request. */
   initialBudgets?: { month: string; rows: BudgetSummary[] } | null
   /**
@@ -58,7 +57,7 @@ interface ExpenseFormProps {
  * The form of an expense, new or opened to edit. A new one starts from the last
  * category and currency, and is emptied for the next one once saved.
  */
-export function ExpenseForm({ categories: currentCategories, onSaved, editing, topCategoryIds, initialBudgets = null, externalRefreshSignal }: ExpenseFormProps) {
+export function ExpenseForm({ categories: currentCategories, onSaved, editing, initialBudgets = null, externalRefreshSignal }: ExpenseFormProps) {
   const { user } = useUser()
   // The household's accounting + secondary currency drive the form's currency
   // toggle, conversion target, and all displayed amounts. Default to EUR/BRL
@@ -68,7 +67,6 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   // Kept from the first render: a refresh must not reorder the tiles, or remove
   // the picked one, while the form is being filled in.
   const [categories] = useState(currentCategories)
-  const [rankedCategoryIds] = useState(() => topCategoryIds ?? [])
   // The expense as it was on opening. Kept from the first render, so that the
   // halves never swap, and "unchanged" always means since then.
   const [opened] = useState(() => (editing ? openExpense(editing.rows, currentCategories) : undefined))
@@ -106,9 +104,9 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   const [prevCapCategory, setPrevCapCategory] = useState(opened?.entry.categoryId ?? "")
   // The allowance the overflow portion lands in when the cap toggle is ON.
   // Initialised from the overflow row of an opened split, or from the last pick
-  // stored in localStorage; falls back to the first allowance at render time. Sticky across category changes and
-  // submits — the user explicitly picks via pill buttons when they want a
-  // different target.
+  // stored in localStorage; falls back to the first allowance, the member's own,
+  // at render time. Sticky across category changes and submits — the user
+  // explicitly picks via pill buttons when they want a different target.
   const [selectedOverflowId, setSelectedOverflowId] = useState<string | null>(() => {
     if (opened?.entry.overflowCategoryId) return opened.entry.overflowCategoryId
     if (typeof window === "undefined" || !householdId) return null
@@ -157,6 +155,12 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   const selectedCategoryObj = useMemo(
     () => categories.find((c) => c.id === categoryId) ?? null,
     [categories, categoryId],
+  )
+
+  // Only the sync files under the Tricount category. One already filed there by hand shows it.
+  const pickableCategories = useMemo(
+    () => categories.filter((c) => !c.isSynced || c.id === opened?.entry.categoryId),
+    [categories, opened],
   )
 
   // Allowance categories in the household — used to render the per-log
@@ -209,32 +213,6 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
   }
   const loadingBudget = monthBudgets === undefined
 
-  // Helper functions for tracking usage recency (timestamp-based)
-  const getUsageMap = (key: string): Record<string, number> => {
-    try {
-      const stored = localStorage.getItem(key)
-      return stored ? JSON.parse(stored) : {}
-    } catch {
-      return {}
-    }
-  }
-
-  const recordUsage = (key: string, id: string) => {
-    try {
-      const usageMap = getUsageMap(key)
-      usageMap[id] = Date.now() // Store timestamp of last use
-      localStorage.setItem(key, JSON.stringify(usageMap))
-    } catch {
-      // localStorage might be disabled
-    }
-  }
-
-  const getCategoryOptions = () =>
-    buildCategoryOptions(
-      categories,
-      storageKeys ? getUsageMap(storageKeys.CATEGORY_USAGE) : {}
-    )
-
   // Restore the last category and currency (namespaced by household). After
   // mount and not during render: the server can't read localStorage, so the
   // first client render would not match its HTML.
@@ -246,7 +224,7 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
       const lastCategory = localStorage.getItem(keys.LAST_CATEGORY)
       const lastCurrency = localStorage.getItem(keys.LAST_CURRENCY)
 
-      if (lastCategory) {
+      if (lastCategory && pickableCategories.some((c) => c.id === lastCategory)) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- only after mount, see above
         setCategoryId(lastCategory)
       }
@@ -385,15 +363,13 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
       // In the same render as the amount is cleared, so the bar stays where it is.
       addExpenses(saved, categories)
 
-      // Save defaults to localStorage and track usage (namespaced by household)
+      // Save defaults to localStorage (namespaced by household)
       try {
         if (storageKeys) {
           localStorage.setItem(storageKeys.LAST_CATEGORY, data.category_id)
           if (data.currency) {
             localStorage.setItem(storageKeys.LAST_CURRENCY, data.currency)
           }
-          // Track usage frequency
-          recordUsage(storageKeys.CATEGORY_USAGE, data.category_id)
         }
       } catch (_err) {
         // localStorage might be disabled, silently fail
@@ -502,11 +478,9 @@ export function ExpenseForm({ categories: currentCategories, onSaved, editing, t
       {/* Category - one row of tiles for quick selection */}
       <div aria-label="Category">
         <CategoryTileSelector
-          categories={categories}
-          topCategoryIds={rankedCategoryIds}
+          categories={pickableCategories}
           value={categoryId}
           onValueChange={(value) => setCategoryId(value)}
-          allOptions={getCategoryOptions()}
         />
         {formErrors.category_id && (
           <p className="text-sm text-destructive mt-1.5">

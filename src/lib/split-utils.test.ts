@@ -13,6 +13,8 @@ function makeCategory(overrides: Partial<Category> = {}): Category {
     is_active: true,
     cap_amount: null,
     template_amount: null,
+    position: null,
+    owner_id: null,
     created_at: "2026-05-15T00:00:00Z",
     updated_at: "2026-05-15T00:00:00Z",
     ...overrides,

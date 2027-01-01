@@ -3,31 +3,9 @@
 import * as React from "react"
 import { Check, MoreHorizontal } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { CATEGORY_TILE_COUNT, type Category } from "@/lib/types"
-
-export interface GroupedOption {
-  value: string
-  label: string
-  icon?: string
-  group: string
-  frequency?: number // Higher = more recently/frequently used
-}
-
-// Build the GroupedOption shape consumed by CategoryTileSelector. Pass a
-// usageMap (id -> last-used timestamp) to surface recently-used categories
-// first; omit it to leave frequency at 0.
-export function buildCategoryOptions(
-  categories: Category[],
-  usageMap: Record<string, number> = {}
-): GroupedOption[] {
-  return categories.map((c) => ({
-    value: c.id,
-    label: c.name,
-    icon: c.icon || undefined,
-    group: c.exclude_from_budget_total ? "Allowances" : "Spending",
-    frequency: usageMap[c.id] || 0,
-  }))
-}
+import { tileCategories } from "@/lib/category-order"
+import { useUser } from "@/lib/contexts/user-context"
+import type { Category } from "@/lib/types"
 import {
   Dialog,
   DialogContent,
@@ -43,56 +21,30 @@ import {
 } from "@/components/ui/command"
 
 interface CategoryTileSelectorProps {
+  /** In the order to show them. */
   categories: Category[]
-  topCategoryIds: string[]
   value?: string
   onValueChange: (value: string) => void
-  allOptions: GroupedOption[]
 }
 
-export function CategoryTileSelector({
-  categories,
-  topCategoryIds,
-  value,
-  onValueChange,
-  allOptions,
-}: CategoryTileSelectorProps) {
+export function CategoryTileSelector({ categories, value, onValueChange }: CategoryTileSelectorProps) {
+  const { user } = useUser()
   const [otherOpen, setOtherOpen] = React.useState(false)
 
-  // The ranked ones, then others until the row is full: few may have been used lately.
-  const tileCategories = React.useMemo(() => {
-    const ranked = topCategoryIds
-      .map((id) => categories.find((c) => c.id === id))
-      .filter((c): c is Category => c != null)
-    const others = categories.filter((c) => !topCategoryIds.includes(c.id))
-    return [...ranked, ...others].slice(0, CATEGORY_TILE_COUNT)
-  }, [topCategoryIds, categories])
+  const tiles = tileCategories(categories, user?.id)
+  const groups = [
+    { heading: "Spending", options: categories.filter((c) => !c.exclude_from_budget_total) },
+    { heading: "Allowances", options: categories.filter((c) => c.exclude_from_budget_total) },
+  ].filter((group) => group.options.length > 0)
 
-  // Group options for the "Other" dialog (same logic as GroupedCombobox)
-  const groupedOptions = React.useMemo(() => {
-    const groups: Record<string, GroupedOption[]> = {}
-    allOptions.forEach((option) => {
-      if (!groups[option.group]) groups[option.group] = []
-      groups[option.group].push(option)
-    })
-    Object.keys(groups).forEach((key) => {
-      groups[key].sort((a, b) => {
-        const freqDiff = (b.frequency || 0) - (a.frequency || 0)
-        return freqDiff !== 0 ? freqDiff : a.label.localeCompare(b.label)
-      })
-    })
-    return groups
-  }, [allOptions])
-
-  const tileCategoryIds = tileCategories.map((c) => c.id)
-  const isSelectedInTiles = tileCategoryIds.includes(value || "")
+  const isSelectedInTiles = tiles.some((c) => c.id === value)
   const selectedCategory = value ? categories.find((c) => c.id === value) : null
 
   return (
     <>
-      {/* One row: CATEGORY_TILE_COUNT columns, and one for "…" */}
-      <div className="grid grid-cols-6 gap-1.5">
-        {tileCategories.map((category) => (
+      {/* One row: four tiles, and one for "…" */}
+      <div className="grid grid-cols-5 gap-1.5">
+        {tiles.map((category) => (
           <button
             key={category.id}
             type="button"
@@ -137,26 +89,26 @@ export function CategoryTileSelector({
             <CommandInput placeholder="Search categories..." />
             <CommandList className="max-h-64">
               <CommandEmpty>No category found.</CommandEmpty>
-              {Object.entries(groupedOptions).map(([group, options]) => (
-                <CommandGroup key={group} heading={group}>
+              {groups.map(({ heading, options }) => (
+                <CommandGroup key={heading} heading={heading}>
                   {options.map((option) => (
                     <CommandItem
-                      key={option.value}
-                      value={option.value}
-                      keywords={[option.label]}
+                      key={option.id}
+                      value={option.id}
+                      keywords={[option.name]}
                       onSelect={() => {
-                        onValueChange(option.value)
+                        onValueChange(option.id)
                         setOtherOpen(false)
                       }}
                     >
                       <Check
                         className={cn(
                           "mr-2 h-4 w-4 shrink-0",
-                          value === option.value ? "opacity-100" : "opacity-0"
+                          value === option.id ? "opacity-100" : "opacity-0"
                         )}
                       />
                       {option.icon && <span className="mr-2">{option.icon}</span>}
-                      {option.label}
+                      {option.name}
                     </CommandItem>
                   ))}
                 </CommandGroup>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useOptimistic, useTransition, type ReactNode } from "react"
+import { useCallback, useMemo, useOptimistic, useTransition, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { Pencil } from "lucide-react"
 import type { BudgetSummary, Category, ExpenseWithDetails, MonthlyBudgetTarget } from "@/lib/types"
@@ -16,8 +16,9 @@ import { Button } from "@/components/ui/button"
 import { useBudgetMonth } from "@/lib/hooks/use-budget-month"
 import { usePageView } from "@/lib/hooks/use-page-view"
 import { useToday } from "@/lib/contexts/today-context"
-import { useCurrency } from "@/lib/contexts/user-context"
+import { useCurrency, useUser } from "@/lib/contexts/user-context"
 import { monthPrefix } from "@/lib/date-utils"
+import { orderBudgets } from "@/lib/category-order"
 import { emptySharedRows, unallocatedPool } from "@/lib/budget-utils"
 
 interface BudgetPageContentProps {
@@ -41,6 +42,7 @@ export function BudgetPageContent({
   householdId,
   budgetMonth,
 }: BudgetPageContentProps) {
+  const { user } = useUser()
   const { baseCurrency } = useCurrency()
   const { view, open, back } = usePageView()
   const { month, stale, reloadNow, onSaving, onSaved, onOpeningAnother } = useBudgetMonth(householdId, budgetMonth, {
@@ -53,7 +55,9 @@ export function BudgetPageContent({
     },
     expenses: initialExpenses,
   })
-  const { budgets, allowances, target, template, expenses, error } = month
+  const { target, template, expenses, error } = month
+  const budgets = useMemo(() => orderBudgets(month.budgets, user?.id), [month.budgets, user?.id])
+  const allowances = useMemo(() => orderBudgets(month.allowances, user?.id), [month.allowances, user?.id])
 
   // The month's name changes at the tap, before its amounts are here. Until then the
   // old ones are dimmed, and can't be tapped.

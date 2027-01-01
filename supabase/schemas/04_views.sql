@@ -37,6 +37,8 @@ SELECT ba.id,
   c.name AS category_name,
   c.icon AS category_icon,
   c.exclude_from_budget_total,
+  c.position AS category_position,
+  c.owner_id AS category_owner_id,
   COALESCE(ba.allocated_amount, 0::numeric) AS allocated_amount,
   COALESCE(ba.currency, 'EUR') AS currency,
   -- Never null, but only COALESCE tells the generated types.

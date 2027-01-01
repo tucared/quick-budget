@@ -37,29 +37,34 @@ export function unallocatedPool(
   return cents / 100
 }
 
+/** The `budget_summary` row of a category without allocation and expenses, which the view skips. */
+function emptyRow(category: Category, budgetMonth: string): BudgetSummary {
+  return {
+    id: null,
+    household_id: category.household_id,
+    budget_month: budgetMonth,
+    category_id: category.id,
+    category_name: category.name,
+    category_icon: category.icon,
+    category_position: category.position,
+    category_owner_id: category.owner_id,
+    exclude_from_budget_total: category.exclude_from_budget_total,
+    allocated_amount: 0,
+    currency: "EUR", // as budget_summary does without an allocation
+    spent_amount: 0,
+    remaining_amount: 0,
+    percent_spent: 0,
+  }
+}
+
 /**
- * Rows for the shared categories in a month where none has one: `budget_summary`
- * skips a category without allocation and expenses. With these, a target can be
- * divided from the page itself.
+ * Rows for the shared categories in a month where none has one. With these, a target
+ * can be divided from the page itself.
  */
 export function emptySharedRows(categories: Category[], budgetMonth: string): BudgetSummary[] {
   return categories
     .filter((c) => c.is_active && !c.exclude_from_budget_total)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((c) => ({
-      id: null,
-      household_id: c.household_id,
-      budget_month: budgetMonth,
-      category_id: c.id,
-      category_name: c.name,
-      category_icon: c.icon,
-      exclude_from_budget_total: false,
-      allocated_amount: 0,
-      currency: "EUR", // as budget_summary does without an allocation
-      spent_amount: 0,
-      remaining_amount: 0,
-      percent_spent: 0,
-    }))
+    .map((c) => emptyRow(c, budgetMonth))
 }
 
 /**
@@ -74,26 +79,7 @@ export function addSpending(
 ): BudgetSummary[] {
   const category = categories.find((c) => c.id === expense.category_id)
   const known = rows.some((row) => row.category_id === expense.category_id)
-  const all =
-    known || !category
-      ? rows
-      : [
-          ...rows,
-          {
-            id: null,
-            household_id: category.household_id,
-            budget_month: month,
-            category_id: category.id,
-            category_name: category.name,
-            category_icon: category.icon,
-            exclude_from_budget_total: category.exclude_from_budget_total,
-            allocated_amount: 0,
-            currency: "EUR", // as budget_summary does without an allocation
-            spent_amount: 0,
-            remaining_amount: 0,
-            percent_spent: 0,
-          },
-        ]
+  const all = known || !category ? rows : [...rows, emptyRow(category, month)]
   return all.map((row) => {
     if (row.category_id !== expense.category_id) return row
     const allocated = toCents(row.allocated_amount)

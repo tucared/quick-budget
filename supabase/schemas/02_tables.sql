@@ -200,12 +200,22 @@ CREATE TABLE categories (
   -- The category's amount in the budget template, in base currency. NULL: none.
   -- Only shared categories have one: allowances are not part of the template.
   template_amount DECIMAL(12, 2) CHECK (template_amount > 0),
+  -- The place in the category order, from 1, written by save_category_order. NULL:
+  -- not placed, so after the placed ones, by name. That holds for a new category,
+  -- the Tricount category and every allowance.
+  position INTEGER,
+  -- The member an allowance belongs to, set with SQL (docs/operations.md). NULL on
+  -- a shared category. UNIQUE: a member has one allowance at most.
+  owner_id UUID UNIQUE REFERENCES users(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CONSTRAINT categories_cap_positive CHECK (
     cap_amount IS NULL OR cap_amount > 0
   ),
-  CONSTRAINT categories_icon_not_empty CHECK (btrim(icon) <> '')
+  CONSTRAINT categories_icon_not_empty CHECK (btrim(icon) <> ''),
+  CONSTRAINT categories_owner_only_on_allowance CHECK (
+    owner_id IS NULL OR exclude_from_budget_total
+  )
 );
 
 CREATE INDEX idx_categories_household ON categories(household_id);
